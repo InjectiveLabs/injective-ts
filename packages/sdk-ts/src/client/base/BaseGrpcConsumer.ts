@@ -16,6 +16,7 @@ import {
 } from '@injectivelabs/utils'
 import { GrpcStatusCode } from '../../types/stream.js'
 import { GrpcWebRpcTransport } from './GrpcWebRpcTransport.js'
+import { isGrpcWebNetworkError } from '../../utils/grpcNetworkError.js'
 import type { RetryOptions } from '@injectivelabs/utils'
 import type { UnaryCall, RpcOptions } from '@protobuf-ts/runtime-rpc'
 import type { ErrorContextMetadata } from '@injectivelabs/exceptions'
@@ -356,6 +357,7 @@ export default class BaseGrpcConsumer {
       rawErrorMessage: error?.message,
       rawErrorCode: isRpcError ? e.code : this.getErrorScalar(e, 'code'),
       grpcStatusCode,
+      networkError: isGrpcWebNetworkError(e) || undefined,
       grpcStatusName: isRpcError ? this.getGrpcStatusName(e.code) : undefined,
       isRetryableGrpcStatus:
         grpcStatusCode === undefined

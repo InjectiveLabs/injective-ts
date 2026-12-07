@@ -498,6 +498,7 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
       throw new TransactionException(e as Error, {
         context: 'TxGrpcApi.simulate',
         skipParsing: true,
+        metadata: (e as GrpcUnaryRequestException).metadata,
       })
     } finally {
       cancellation.dispose()

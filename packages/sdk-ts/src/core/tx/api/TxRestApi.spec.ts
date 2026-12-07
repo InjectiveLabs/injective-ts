@@ -336,3 +336,54 @@ describe('TxRestApi.broadcast event inclusion', () => {
     expect(onFallback).toHaveBeenCalledOnce()
   })
 })
+
+describe('TxRestApi network error marker', () => {
+  const createNetworkError = () =>
+    Object.assign(new Error('Network Error'), {
+      isAxiosError: true,
+      code: 'ERR_NETWORK',
+      request: {},
+    })
+
+  it.each([
+    ['getRaw', 'get'],
+    ['postRaw', 'post'],
+  ] as const)(
+    '%s marks a request with no response as a network error',
+    async (method, httpMethod) => {
+      const api = new TxRestApi('http://localhost:1317')
+
+      vi.spyOn((api as any).httpClient, httpMethod).mockRejectedValue(
+        createNetworkError(),
+      )
+
+      try {
+        await (api as any)[method]('/path')
+        expect.unreachable('Expected the request to fail')
+      } catch (e: unknown) {
+        expect(e).toBeInstanceOf(HttpRequestException)
+        expect((e as HttpRequestException).metadata?.networkError).toBe(true)
+        expect((e as HttpRequestException).originalMessage).toBe(
+          'The request to /path has failed.',
+        )
+        expect((e as HttpRequestException).code).toBe(400)
+      }
+    },
+  )
+
+  it('simulate keeps the network error marker on the TransactionException', async () => {
+    const api = new TxRestApi('http://localhost:1317')
+
+    vi.spyOn((api as any).httpClient, 'post').mockRejectedValue(
+      createNetworkError(),
+    )
+
+    try {
+      await api.simulate(makeTxRaw())
+      expect.unreachable('Expected the simulation to fail')
+    } catch (e: unknown) {
+      expect(e).toBeInstanceOf(TransactionException)
+      expect((e as TransactionException).metadata?.networkError).toBe(true)
+    }
+  })
+})
