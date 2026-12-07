@@ -639,3 +639,19 @@ describe('TxGrpcApi.broadcast event ordering', () => {
     expect(onFallback).toHaveBeenCalledOnce()
   })
 })
+
+describe('TxGrpcApi.simulate network error marker', () => {
+  it('keeps the marker on the TransactionException when fetch rejects', async () => {
+    const api = new TxGrpcApi('http://localhost:9090', {
+      fetch: () => Promise.reject(new TypeError('Failed to fetch')),
+    })
+
+    try {
+      await api.simulate(CosmosTxV1Beta1TxPb.TxRaw.create())
+      expect.unreachable('Expected the simulation to fail')
+    } catch (e: unknown) {
+      expect(e).toBeInstanceOf(TransactionException)
+      expect((e as TransactionException).metadata?.networkError).toBe(true)
+    }
+  })
+})

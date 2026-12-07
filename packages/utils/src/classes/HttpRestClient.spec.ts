@@ -910,3 +910,50 @@ describe('HttpRestClient', () => {
     })
   })
 })
+
+describe('HttpRestClient network error marker', () => {
+  const createClient = (error: unknown) => {
+    const { adapter } = createRejectingAdapter(() => error)
+
+    return new HttpRestClient('http://api.test', { adapter })
+  }
+  const catchError = async (promise: Promise<unknown>) => {
+    try {
+      await promise
+    } catch (e) {
+      return e as HttpRequestException
+    }
+
+    return expect.unreachable('Expected the request to fail')
+  }
+  const createAxiosError = (props: Record<string, unknown>) =>
+    Object.assign(new Error('Network Error'), { isAxiosError: true, ...props })
+
+  it.each(['get', 'post'] as const)(
+    '%s marks a request with no response as a network error',
+    async (method) => {
+      const client = createClient(
+        createAxiosError({ code: 'ERR_NETWORK', request: {} }),
+      )
+      const error = await catchError(client[method]('/path'))
+
+      expect(error).toBeInstanceOf(HttpRequestException)
+      expect(error.metadata?.networkError).toBe(true)
+      expect(error.originalMessage).toBe('The request to /path has failed.')
+      expect(error.code).toBe(StatusCodes.BAD_REQUEST)
+    },
+  )
+
+  it.each(['get', 'post'] as const)(
+    '%s does not mark a timeout',
+    async (method) => {
+      const client = createClient(
+        createAxiosError({ code: 'ECONNABORTED', request: {} }),
+      )
+      const error = await catchError(client[method]('/path'))
+
+      expect(error.code).toBe(StatusCodes.REQUEST_TOO_LONG)
+      expect(error.metadata?.networkError).toBeUndefined()
+    },
+  )
+})
