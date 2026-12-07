@@ -100,6 +100,7 @@ export class IndexerGrpcDerivativeTransformer {
       cumulativePrice: perpetualMarketFunding.cumulativePrice,
       cumulativeFunding: perpetualMarketFunding.cumulativeFunding,
       lastTimestamp: Number(perpetualMarketFunding.lastTimestamp),
+      lastFundingRate: perpetualMarketFunding.lastFundingRate,
     }
   }
 
