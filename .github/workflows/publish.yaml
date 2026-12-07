@@ -44,6 +44,10 @@ jobs:
   publish:
     name: 'Publish'
     runs-on: ubuntu-latest
+    env:
+      # Hooks (type-check + lint + build) would re-run on every push below;
+      # a step below runs type-check and lint before any publish instead.
+      HUSKY: '0'
     permissions:
       contents: write
       id-token: write
@@ -85,32 +89,17 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      # Node from .nvmrc bundles npm >= 11.5.1, which OIDC trusted publishing needs
       - name: Using Node from .nvmrc
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
           registry-url: 'https://registry.npmjs.org'
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.9.0
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      # OIDC trusted publishing requires npm 11.5.1+
-      - name: Update npm for OIDC trusted publishing
-        run: npm install -g npm@11
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Set up Git user
         run: |
@@ -242,15 +231,29 @@ jobs:
       - name: Install dependencies
         run: |
           node etc/bootstrapEnv
-          pnpm install
+          pnpm install --frozen-lockfile
 
       - name: Build
         run: pnpm build
+
+      # ci.yaml is not a required check and does not run on feature-branch pushes, and the
+      # pre-push hook is off, so gate every publish here (prepare runs publish nothing).
+      - name: Type check and lint
+        if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
+        run: |
+          pnpm type-check
+          pnpm lint --concurrency=1
 
       - name: Version packages
         if: steps.determine-publish-type.outputs.mode != 'publish_release'
         run: |
           pnpm exec lerna version ${{ steps.determine-publish-type.outputs.version_args }}
+
+      # The pre-commit hook used to refresh this (HUSKY=0 now); create-pull-request
+      # commits the change with `git add -A`.
+      - name: Refresh OFAC list
+        if: steps.determine-publish-type.outputs.mode == 'prepare_release_pr'
+        run: pnpm --dir packages/sdk-ts fetch:ofac
 
       - name: Create or update release PR
         if: steps.determine-publish-type.outputs.mode == 'prepare_release_pr'
@@ -284,6 +287,16 @@ jobs:
         run: |
           git push origin HEAD --follow-tags
 
+      # etc/publish.cjs packs everything first, skips versions already on npm (so
+      # "re-run failed jobs" publishes only what is missing), then publishes and writes
+      # pnpm-publish-summary.json for the Slack step.
+      - name: Publish to npm (OIDC)
+        if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
+        env:
+          DIST_TAG: ${{ steps.determine-publish-type.outputs.dist_tag }}
+          MODE: ${{ steps.determine-publish-type.outputs.mode }}
+        run: node etc/publish.cjs
+
       - name: Create and push release tag
         if: github.ref == 'refs/heads/master' && steps.determine-publish-type.outputs.mode == 'publish_release'
         run: |
@@ -297,54 +310,18 @@ jobs:
             git push origin "refs/tags/$TAG"
           fi
 
-      # pnpm pack resolves catalog: protocol, npm publish handles OIDC authentication
-      - name: Publish to npm (OIDC)
-        if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
-        run: |
-          DIST_TAG="${{ steps.determine-publish-type.outputs.dist_tag }}"
-          PUBLISHED_PACKAGES="[]"
-          ROOT_DIR="$(pwd)"
-          PUBLISH_COUNT=0
-
-          for pkg_json in packages/*/package.json packages/wallets/*/package.json; do
-            pkg_dir=$(dirname "$pkg_json")
-            pkg_name=$(node -p "require('./$pkg_json').name")
-            pkg_version=$(node -p "require('./$pkg_json').version")
-
-            echo "📦 Publishing $pkg_name@$pkg_version"
-
-            # Pack with pnpm to resolve catalog: dependencies
-            pnpm --dir "$pkg_dir" pack --pack-destination "$ROOT_DIR"
-
-            tarball_name=$(echo "$pkg_name" | sed 's/@//;s/\//-/')-$pkg_version.tgz
-
-            if [ -f "$tarball_name" ]; then
-              if npm publish "$tarball_name" --access public --tag "$DIST_TAG" --provenance; then
-                PUBLISHED_PACKAGES=$(echo "$PUBLISHED_PACKAGES" | node -p "JSON.stringify([...JSON.parse(require('fs').readFileSync('/dev/stdin','utf8')), {name:'$pkg_name',version:'$pkg_version'}])")
-                PUBLISH_COUNT=$((PUBLISH_COUNT + 1))
-              fi
-              rm -f "$tarball_name"
-            else
-              echo "⚠️ No tarball found for $pkg_name"
-            fi
-          done
-
-          echo "{\"publishedPackages\":$PUBLISHED_PACKAGES}" > pnpm-publish-summary.json
-
-          if [ "$PUBLISH_COUNT" -eq 0 ]; then
-            echo "::error::No packages were published. Check npm OIDC trusted publisher configuration."
-            exit 1
-          fi
-
-          echo "✅ Successfully published $PUBLISH_COUNT packages"
-
+      # Also runs when an earlier step failed (to alert on partial/failed publishes), but only
+      # once the mode is known, so early failures and prepare-only runs stay quiet.
+      # etc/slack.cjs always exits 0 so it cannot block the GitHub Release step.
       - name: Broadcast published versions on Slack
-        if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
-        run: node etc/slack.cjs --api="$SLACK_API" --actor="$GIT_ACTOR" --commit-message="$GIT_LATEST_COMMIT_MESSAGE"
+        if: ${{ !cancelled() && (steps.determine-publish-type.outputs.mode == 'direct_publish' || steps.determine-publish-type.outputs.mode == 'publish_release') }}
+        run: node etc/slack.cjs
         env:
           GIT_ACTOR: ${{ github.actor }}
           SLACK_API: ${{ secrets.SLACK_API }}
           GIT_LATEST_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       # Run last so a failure here can't block the actual publish (npm) or
       # the Slack broadcast. The release is a nice-to-have artifact; if this
