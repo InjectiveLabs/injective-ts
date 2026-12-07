@@ -1,8 +1,9 @@
 import { INJ_DENOM } from '@injectivelabs/utils'
 import { mockFactory } from '@injectivelabs/utils/test-utils'
 import { Network, getNetworkEndpoints } from '@injectivelabs/networks'
+import * as InjectiveArchiverRpcPb from '@injectivelabs/indexer-proto-ts-v2/generated/injective_archiver_rpc_pb'
 import { IndexerGrpcArchiverApi } from './IndexerGrpcArchiverApi.js'
-import type { IndexerGrpcArchiverTransformer } from '../transformers/index.js'
+import { IndexerGrpcArchiverTransformer } from '../transformers/index.js'
 
 const account = mockFactory.injectiveAddress
 const resolution = '1D'
@@ -11,6 +12,92 @@ const endDate = '1625097600'
 const limit = 10
 const endpoints = getNetworkEndpoints(Network.MainnetSentry)
 const indexerGrpcArchiverApi = new IndexerGrpcArchiverApi(endpoints.indexer)
+
+describe('IndexerGrpcArchiverApi.fetchAccountFirstSeen offline', () => {
+  test.each([true, false])(
+    'preserves exact=%s and timestamp precision',
+    (exact) => {
+      const response = InjectiveArchiverRpcPb.AccountFirstSeenResponse.create({
+        account,
+        firstSeen: '2026-10-01T00:00:00.123456789Z',
+        exact,
+      })
+
+      expect(
+        IndexerGrpcArchiverTransformer.grpcAccountFirstSeenResponseToAccountFirstSeen(
+          response,
+        ),
+      ).toStrictEqual({
+        account,
+        firstSeen: '2026-10-01T00:00:00.123456789Z',
+        exact,
+      })
+    },
+  )
+
+  test('dispatches AccountFirstSeen and forwards request options', async () => {
+    const api = new IndexerGrpcArchiverApi('https://localhost')
+    const response = InjectiveArchiverRpcPb.AccountFirstSeenResponse.create({
+      account,
+      firstSeen: '2026-10-01T00:00:00Z',
+      exact: true,
+    })
+    const transport = api.getTransport()
+    const unary = vi
+      .spyOn(transport, 'unary')
+      .mockReturnValue(
+        Promise.resolve({ response }) as unknown as ReturnType<
+          typeof transport.unary
+        >,
+      )
+    const executeGrpcCall = vi.spyOn(api as any, 'executeGrpcCall')
+    const options = { signal: new AbortController().signal }
+
+    await expect(
+      api.fetchAccountFirstSeen(account, options),
+    ).resolves.toStrictEqual({
+      account,
+      firstSeen: response.firstSeen,
+      exact: true,
+    })
+    expect(executeGrpcCall).toHaveBeenCalledWith(
+      InjectiveArchiverRpcPb.AccountFirstSeenRequest.create({ account }),
+      expect.any(Function),
+      options,
+    )
+    expect(unary).toHaveBeenCalledOnce()
+    expect(unary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'AccountFirstSeen',
+        service: expect.objectContaining({
+          typeName: 'injective_archiver_rpc.InjectiveArchiverRPC',
+        }),
+      }),
+      InjectiveArchiverRpcPb.AccountFirstSeenRequest.create({ account }),
+      expect.any(Object),
+    )
+  })
+
+  test('propagates RPC failures instead of returning empty history', async () => {
+    const api = new IndexerGrpcArchiverApi('https://localhost')
+    const error = new Error('account not found')
+    vi.spyOn(api as any, 'executeGrpcCall').mockRejectedValue(error)
+
+    await expect(api.fetchAccountFirstSeen(account)).rejects.toBe(error)
+  })
+
+  test('rejects an aborted request before dispatch', async () => {
+    const api = new IndexerGrpcArchiverApi('https://localhost')
+    const executeGrpcCall = vi.spyOn(api as any, 'executeGrpcCall')
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(
+      api.fetchAccountFirstSeen(account, { signal: controller.signal }),
+    ).rejects.toBeDefined()
+    expect(executeGrpcCall).not.toHaveBeenCalled()
+  })
+})
 
 describe('IndexerGrpcArchiverApi', () => {
   test('fetchHistoricalBalance', async () => {

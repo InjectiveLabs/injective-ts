@@ -53,6 +53,12 @@ export interface AccountStats {
   volume: number
 }
 
+export interface AccountFirstSeen {
+  account: string
+  firstSeen: string
+  exact: boolean
+}
+
 export interface SpotAverageEntry {
   marketId: string
   averageEntryPrice: string

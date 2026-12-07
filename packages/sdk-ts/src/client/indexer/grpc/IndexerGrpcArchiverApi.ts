@@ -15,6 +15,22 @@ export class IndexerGrpcArchiverApi extends BaseIndexerGrpcConsumer {
     return this.initClient(InjectiveArchiverRPCClient)
   }
 
+  async fetchAccountFirstSeen(account: string, options?: RequestOptions) {
+    throwIfAborted(options?.signal)
+    const request = InjectiveArchiverRpcPb.AccountFirstSeenRequest.create({
+      account,
+    })
+
+    const response = await this.executeGrpcCall<
+      InjectiveArchiverRpcPb.AccountFirstSeenRequest,
+      InjectiveArchiverRpcPb.AccountFirstSeenResponse
+    >(request, this.client.accountFirstSeen.bind(this.client), options)
+
+    return IndexerGrpcArchiverTransformer.grpcAccountFirstSeenResponseToAccountFirstSeen(
+      response,
+    )
+  }
+
   async fetchHistoricalBalance(
     {
       account,

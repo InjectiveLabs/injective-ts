@@ -6,6 +6,7 @@ import type {
   LeaderboardRow,
   PnlLeaderboard,
   VolLeaderboard,
+  AccountFirstSeen,
   SpotAverageEntry,
   HistoricalBalance,
   HistoricalVolumes,
@@ -15,6 +16,16 @@ import type {
  * @category Indexer Grpc Transformer
  */
 export class IndexerGrpcArchiverTransformer {
+  static grpcAccountFirstSeenResponseToAccountFirstSeen(
+    response: InjectiveArchiverRpcPb.AccountFirstSeenResponse,
+  ): AccountFirstSeen {
+    return {
+      account: response.account,
+      firstSeen: response.firstSeen,
+      exact: response.exact,
+    }
+  }
+
   static grpcHistoricalBalanceToHistoricalBalance(
     historicalBalance: InjectiveArchiverRpcPb.HistoricalBalance,
   ): HistoricalBalance {
