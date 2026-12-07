@@ -63,6 +63,7 @@ export interface PerpetualMarketFunding {
   periodStart?: number
   lastPremium?: string
   lastSampleTimestamp?: number
+  lastFundingRate?: string
 }
 
 /** chain v1.21+, `referencePriceSource` is the proto ReferencePriceSource enum value */
