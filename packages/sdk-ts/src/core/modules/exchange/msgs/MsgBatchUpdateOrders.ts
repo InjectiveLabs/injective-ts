@@ -2,6 +2,7 @@ import { toChainFormat } from '@injectivelabs/utils'
 import * as InjectiveExchangeV1Beta1TxPb from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v1beta1/tx_pb'
 import * as InjectiveExchangeV1Beta1ExchangePb from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v1beta1/exchange_pb'
 import { MsgBase } from '../../MsgBase.js'
+import { toAminoJson } from '../../../tx/amino/toAminoJson.js'
 import { objectKeysToEip712Types } from '../../../tx/eip712/maps.js'
 import { assertNoBinaryOptionsOrders } from './utils/binaryOptions.js'
 
@@ -320,115 +321,12 @@ export default class MsgBatchUpdateOrders extends MsgBase<
   }
 
   public toEip712() {
-    const { params } = this
-    const amino = this.toAmino()
-    const msgValue = amino.value as Record<string, any>
-
-    const spotOrderToEip712 = (order: any, args: SpotOrderToCreate) => ({
-      market_id: order.market_id,
-      order_info: {
-        subaccount_id: order.order_info.subaccount_id,
-        fee_recipient: order.order_info.fee_recipient,
-        price: toChainFormat(args.price).toFixed(),
-        quantity: toChainFormat(args.quantity).toFixed(),
-        cid: order.order_info.cid,
-      },
-      order_type: order.order_type,
-      trigger_price: toChainFormat(args.triggerPrice || '0').toFixed(),
-    })
-
-    const derivativeOrderToEip712 = (
-      order: any,
-      args: DerivativeOrderToCreate,
-    ) => ({
-      market_id: order.market_id,
-      order_info: {
-        subaccount_id: order.order_info.subaccount_id,
-        fee_recipient: order.order_info.fee_recipient,
-        price: toChainFormat(args.price).toFixed(),
-        quantity: toChainFormat(args.quantity).toFixed(),
-        cid: order.order_info.cid,
-      },
-      order_type: order.order_type,
-      margin: toChainFormat(args.margin).toFixed(),
-      trigger_price: toChainFormat(args.triggerPrice || '0').toFixed(),
-    })
-
-    // A cancel-by-cid has no order_hash, so that field stays off the signed value.
-    const cancelToEip712 = (order: any) => {
-      const entry: Record<string, string | number> = {
-        market_id: order.market_id,
-        subaccount_id: order.subaccount_id,
-      }
-
-      if (order.order_hash) {
-        entry.order_hash = order.order_hash
-      }
-
-      if (order.cid) {
-        entry.cid = order.cid
-      }
-
-      return entry
-    }
-
-    const result: Record<string, any> = {
-      sender: msgValue.sender,
-    }
-
-    // createMsgAndCancelOrders only sets subaccount_id for a cancel-all.
-    if (msgValue.subaccount_id) {
-      result.subaccount_id = msgValue.subaccount_id
-    }
-
-    const copyIfPresent = (key: string) => {
-      if (msgValue[key]?.length > 0) {
-        result[key] = msgValue[key]
-      }
-    }
-
-    copyIfPresent('spot_market_ids_to_cancel_all')
-    copyIfPresent('derivative_market_ids_to_cancel_all')
-    copyIfPresent('binary_options_market_ids_to_cancel_all')
-
-    if (msgValue.spot_orders_to_cancel?.length > 0) {
-      result.spot_orders_to_cancel =
-        msgValue.spot_orders_to_cancel.map(cancelToEip712)
-    }
-
-    if (msgValue.derivative_orders_to_cancel?.length > 0) {
-      result.derivative_orders_to_cancel =
-        msgValue.derivative_orders_to_cancel.map(cancelToEip712)
-    }
-
-    if (msgValue.binary_options_orders_to_cancel?.length > 0) {
-      result.binary_options_orders_to_cancel =
-        msgValue.binary_options_orders_to_cancel.map(cancelToEip712)
-    }
-
-    if (params.spotOrdersToCreate && params.spotOrdersToCreate.length > 0) {
-      result.spot_orders_to_create = params.spotOrdersToCreate.map((args, i) =>
-        spotOrderToEip712(msgValue.spot_orders_to_create[i], args),
-      )
-    }
-
-    if (
-      params.derivativeOrdersToCreate &&
-      params.derivativeOrdersToCreate.length > 0
-    ) {
-      result.derivative_orders_to_create = params.derivativeOrdersToCreate.map(
-        (args, i) =>
-          derivativeOrderToEip712(
-            msgValue.derivative_orders_to_create[i],
-            args,
-          ),
-      )
-    }
-
-    return {
-      type: amino.type,
-      value: result,
-    }
+    // Chain-scaled decimals, proto field order, and omitted empty lists come
+    // from the amino-json of the proto. Amino and Web3Gw stay on toAmino().
+    return toAminoJson(
+      InjectiveExchangeV1Beta1TxPb.MsgBatchUpdateOrders,
+      this.toProto(),
+    )
   }
 
   public toEip712Types() {
@@ -438,8 +336,9 @@ export default class MsgBatchUpdateOrders extends MsgBase<
       messageType: eip712.type,
     })
 
-    // The chain declares order_mask on every cancel entry, and omits the
-    // default from the signed value. Same shape as expiration_block on creates.
+    // The chain schema lists order_mask on every cancel entry and omits the
+    // zero default from the value. Declaring it here keeps individual cancels
+    // on the omitted-field check instead of signing a fabricated zero.
     const orderMask = { name: 'order_mask', type: 'int32' }
 
     for (const key of [
