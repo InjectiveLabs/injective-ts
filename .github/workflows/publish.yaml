@@ -94,7 +94,7 @@ jobs:
 
       # Node from .nvmrc bundles npm >= 11.5.1, which OIDC trusted publishing needs
       - name: Using Node from .nvmrc
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           registry-url: 'https://registry.npmjs.org'
