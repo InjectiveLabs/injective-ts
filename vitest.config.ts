@@ -12,6 +12,7 @@ export default defineConfig({
     include: [
       'packages/**/__tests__/**/*.[jt]s?(x)',
       'packages/**/?(*.)+(spec|test).[tj]s?(x)',
+      'etc/*.spec.mjs',
     ],
     exclude: [
       '**/node_modules/**',
