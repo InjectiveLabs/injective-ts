@@ -179,11 +179,13 @@ describe('MsgBatchUpdateOrders', () => {
     })
     const amino = message.toAmino()
     const web3 = message.toWeb3Gw()
+    // toAmino() is declared as the camelCase proto type. The chain value is snake_case.
+    const aminoValue = amino.value as Record<string, any>
 
-    expect(amino.value.spot_orders_to_create[0].order_info.price).toBe('1.5')
-    expect(amino.value.binary_options_orders_to_cancel).toEqual([])
-    expect(amino.value.binary_options_market_ids_to_cancel_all).toEqual([])
-    expect(amino.value.binary_options_orders_to_create).toEqual([])
+    expect(aminoValue.spot_orders_to_create[0].order_info.price).toBe('1.5')
+    expect(aminoValue.binary_options_orders_to_cancel).toEqual([])
+    expect(aminoValue.binary_options_market_ids_to_cancel_all).toEqual([])
+    expect(aminoValue.binary_options_orders_to_create).toEqual([])
     expect(web3).toMatchObject({
       '@type': '/injective.exchange.v1beta1.MsgBatchUpdateOrders',
       binary_options_orders_to_cancel: [],
