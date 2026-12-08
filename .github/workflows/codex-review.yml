@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Resolve review request
         id: request
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ github.token }}
           script: |
@@ -71,7 +71,7 @@ jobs:
         if: always() && steps.request.outputs.pull-request-number != ''
         continue-on-error: true
         timeout-minutes: 2
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ACTION_OUTCOME: ${{ steps.codex_review.outcome }}
           CANDIDATE_COUNT: ${{ steps.codex_review.outputs.candidate-count }}
