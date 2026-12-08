@@ -3,7 +3,16 @@ import type { ErrorCode, ErrorContextCode } from './codes.js'
 export type ErrorContextMetadata = Record<
   string,
   string | number | boolean | undefined
->
+> & {
+  /**
+   * True for a transport-level failure for which no response was available,
+   * typically a failed connection. Best effort: a fetch `TypeError` from a bad
+   * URL or a faulty custom fetch is also marked. The request may still have
+   * reached the server, so this is not a signal that retrying is safe.
+   * Timeouts and cancellations are not marked.
+   */
+  networkError?: boolean
+}
 
 export const HttpRequestMethod = {
   Get: 'GET',

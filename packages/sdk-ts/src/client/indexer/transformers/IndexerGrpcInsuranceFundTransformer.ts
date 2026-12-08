@@ -1,3 +1,4 @@
+import { OracleTypeMap } from '../../../types/light.js'
 import type * as InjectiveInsuranceRpcPb from '@injectivelabs/indexer-proto-ts-v2/generated/injective_insurance_rpc_pb'
 import type * as InjectiveOracleV1Beta1OraclePb from '@injectivelabs/core-proto-ts-v2/generated/injective/oracle/v1beta1/oracle_pb'
 import type {
@@ -8,6 +9,18 @@ import type {
   GrpcIndexerInsuranceFund,
   GrpcIndexerRedemptionSchedule,
 } from '../types/insurance-funds.js'
+
+const oracleTypeFromIndexer = (oracleType: string) => {
+  const match = Object.entries(OracleTypeMap).find(
+    ([name, value]) =>
+      typeof value === 'number' &&
+      name.toLowerCase() === oracleType.toLowerCase(),
+  )
+
+  return (
+    match ? match[1] : Number(oracleType)
+  ) as InjectiveOracleV1Beta1OraclePb.OracleType
+}
 
 /**
  * @category Indexer Grpc Transformer
@@ -56,9 +69,7 @@ export class IndexerGrpcInsuranceFundTransformer {
       marketTicker: grpcInsuranceFund.marketTicker,
       oracleBase: grpcInsuranceFund.oracleBase,
       oracleQuote: grpcInsuranceFund.oracleQuote,
-      oracleType: Number(
-        grpcInsuranceFund.oracleType,
-      ) as InjectiveOracleV1Beta1OraclePb.OracleType,
+      oracleType: oracleTypeFromIndexer(grpcInsuranceFund.oracleType),
       expiry: Number(grpcInsuranceFund.expiry),
     }
   }

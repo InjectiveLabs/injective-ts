@@ -68,6 +68,11 @@ export interface MsgBroadcasterWithPkOptions {
   useFixedGas?: boolean
 }
 
+export type MsgBroadcasterPreparedTx = {
+  txRaw: CosmosTxV1Beta1TxPb.TxRaw
+  accountDetails: AccountDetails
+}
+
 /**
  * This class is used to broadcast transactions
  * using a privateKey as a signer
@@ -128,14 +133,6 @@ export class MsgBroadcasterWithPk {
     transaction: MsgBroadcasterTxOptions,
     accountDetails?: AccountDetails,
   ) {
-    const { privateKey } = this
-
-    if (ofacList.includes(privateKey.toHex())) {
-      throw new GeneralException(
-        new Error('You cannot execute this transaction'),
-      )
-    }
-
     const { txRaw } = await this.prepareTxForBroadcast(
       transaction,
       accountDetails,
@@ -161,11 +158,7 @@ export class MsgBroadcasterWithPk {
 
     const ethereumWallet = this.privateKey.toHex()
 
-    if (ofacList.includes(ethereumWallet)) {
-      throw new GeneralException(
-        new Error('You cannot execute this transaction'),
-      )
-    }
+    this.assertNotSanctioned()
 
     const msgs = Array.isArray(transaction.msgs)
       ? transaction.msgs
@@ -249,13 +242,7 @@ export class MsgBroadcasterWithPk {
   ) {
     const { privateKey, endpoints, chainId } = this
 
-    const ethereumWallet = this.privateKey.toHex()
-
-    if (ofacList.includes(ethereumWallet)) {
-      throw new GeneralException(
-        new Error('You cannot execute this transaction'),
-      )
-    }
+    this.assertNotSanctioned()
 
     const tx = {
       ...transaction,
@@ -343,10 +330,21 @@ export class MsgBroadcasterWithPk {
     return simulationResponse
   }
 
-  private async prepareTxForBroadcast(
+  /**
+   * Builds and signs the transaction without submitting it.
+   *
+   * Runs the OFAC check first. May make read-only network calls (account
+   * details, latest block and, when estimating gas, a simulation).
+   * Nothing is submitted to the node.
+   *
+   * @returns the signed `TxRaw` and the account details used to build it
+   */
+  public async prepareTxForBroadcast(
     transaction: MsgBroadcasterTxOptions,
     accountDetails?: AccountDetails,
-  ) {
+  ): Promise<MsgBroadcasterPreparedTx> {
+    this.assertNotSanctioned()
+
     const { chainId, privateKey } = this
     const msgs = Array.isArray(transaction.msgs)
       ? transaction.msgs
@@ -393,6 +391,16 @@ export class MsgBroadcasterWithPk {
     txRaw.signatures = [signature]
 
     return { txRaw, accountDetails: actualAccountDetails }
+  }
+
+  private assertNotSanctioned() {
+    const address = this.privateKey.toHex().toLowerCase()
+
+    if (ofacList.some((entry) => entry.toLowerCase() === address)) {
+      throw new GeneralException(
+        new Error('You cannot execute this transaction'),
+      )
+    }
   }
 
   private async getAccountDetails(
@@ -469,7 +477,22 @@ export class MsgBroadcasterWithPk {
     return toBigNumber(latestHeight.toString()).plus(txTimeout)
   }
 
-  private async broadcastTxRaw(txRaw: CosmosTxV1Beta1TxPb.TxRaw) {
+  /**
+   * Submits a signed `TxRaw` and waits for its inclusion. This is the only
+   * step that submits to the node.
+   *
+   * Runs the OFAC check on this broadcaster's key, not on the signer of
+   * `txRaw`. The outcome is unknown when this rejects: treat any rejection
+   * as possibly submitted (some failures, e.g. in the inclusion-wait setup of
+   * `TxGrpcApi.broadcast`, happen before submission).
+   *
+   * A non-zero node response `code` is thrown by `TxGrpcApi.broadcast` as a
+   * `TransactionException`. The `GeneralException` thrown here is only a
+   * fallback if a response with a non-zero `code` still gets through.
+   */
+  public async broadcastTxRaw(txRaw: CosmosTxV1Beta1TxPb.TxRaw) {
+    this.assertNotSanctioned()
+
     const { endpoints, txTimeout } = this
     const txResponse = await new TxGrpcApi(endpoints.grpc).broadcast(txRaw, {
       broadcastEndpoint: endpoints.broadcastGrpc,

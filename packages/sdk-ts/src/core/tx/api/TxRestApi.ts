@@ -17,6 +17,7 @@ import {
   createAbortError,
   combineAbortSignals,
   DEFAULT_TX_POLL_INTERVAL_MS,
+  getAxiosNetworkErrorMetadata,
   DEFAULT_BLOCK_TIMEOUT_HEIGHT,
   DEFAULT_BLOCK_TIME_IN_SECONDS,
   DEFAULT_TX_POLL_CALL_TIMEOUT_MS,
@@ -348,7 +349,10 @@ export class TxRestApi implements TxConcreteApi {
         throw createAbortError(signal)
       }
 
-      throw new TransactionException(e as Error, { skipParsing: true })
+      throw new TransactionException(e as Error, {
+        skipParsing: true,
+        metadata: (e as HttpRequestException).metadata,
+      })
     } finally {
       cancellation.dispose()
     }
@@ -533,6 +537,7 @@ export class TxRestApi implements TxConcreteApi {
 
         throw new HttpRequestException(new Error(message), {
           context: endpoint,
+          metadata: getAxiosNetworkErrorMetadata(error),
           code: error.response
             ? error.response.status
             : StatusCodes.BAD_REQUEST,
@@ -579,6 +584,7 @@ export class TxRestApi implements TxConcreteApi {
             ? error.response.status
             : StatusCodes.BAD_REQUEST,
           context: endpoint,
+          metadata: getAxiosNetworkErrorMetadata(error),
           contextModule: HttpRequestMethod.Post,
         })
       }

@@ -65,4 +65,25 @@ describe('IndexerGrpcDerivativeTransformer', () => {
       operationType: 'delete',
     })
   })
+
+  it('keeps lastFundingRate of a perpetual market', () => {
+    const funding =
+      InjectiveDerivativeExchangeRpcPb.PerpetualMarketFunding.create({
+        cumulativeFunding: '-2126596.417026847411',
+        cumulativePrice: '0',
+        lastTimestamp: 1796616000n,
+        lastFundingRate: '0.00000416666',
+      })
+
+    expect(
+      IndexerGrpcDerivativeTransformer.grpcPerpetualMarketFundingToPerpetualMarketFunding(
+        funding,
+      ),
+    ).toEqual({
+      cumulativeFunding: '-2126596.417026847411',
+      cumulativePrice: '0',
+      lastTimestamp: 1796616000,
+      lastFundingRate: '0.00000416666',
+    })
+  })
 })

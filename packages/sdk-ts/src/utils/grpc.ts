@@ -1,4 +1,5 @@
 import { GrpcWebFetchTransport } from '@protobuf-ts/grpcweb-transport'
+import { withNetworkErrorMarker } from './grpcNetworkError.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { GrpcWebTransportAdditionalOptions } from '../types/index.js'
 
@@ -17,6 +18,9 @@ export const getGrpcWebTransport = (
   return new GrpcWebFetchTransport({
     baseUrl,
     ...options,
+    fetch: withNetworkErrorMarker(
+      options?.fetch as typeof globalThis.fetch | undefined,
+    ),
   })
 }
 

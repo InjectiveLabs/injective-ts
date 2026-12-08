@@ -6,6 +6,7 @@ import {
   UnspecifiedErrorCode,
 } from '@injectivelabs/exceptions'
 import HttpClient from './HttpClient.js'
+import { getAxiosNetworkErrorMetadata } from '../networkError.js'
 import { createRetryRequestConfig } from './RetryRequestConfig.js'
 import {
   AbortError,
@@ -117,6 +118,7 @@ export default class HttpRestClient {
 
         throw new HttpRequestException(new Error(message), {
           context: endpoint,
+          metadata: getAxiosNetworkErrorMetadata(error),
           code: error.response
             ? error.response.status
             : StatusCodes.BAD_REQUEST,
@@ -261,6 +263,7 @@ export default class HttpRestClient {
             ? error.response.status
             : StatusCodes.BAD_REQUEST,
           context: endpoint,
+          metadata: getAxiosNetworkErrorMetadata(error),
           contextModule: HttpRequestMethod.Post,
         })
       }

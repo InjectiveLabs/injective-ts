@@ -8,6 +8,7 @@ import {
 } from '@injectivelabs/exceptions'
 import BaseGrpcConsumer from './BaseGrpcConsumer.js'
 import { GrpcStatusCode } from '../../types/stream.js'
+import { ChainGrpcGovApi } from '../chain/grpc/ChainGrpcGovApi.js'
 import type { RetryOptions } from '@injectivelabs/utils'
 import type { UnaryCall, RpcOptions } from '@protobuf-ts/runtime-rpc'
 
@@ -708,5 +709,132 @@ describe('BaseGrpcConsumer', () => {
         expect(exception.originalMessage).toBe('chain failure')
       }
     })
+  })
+})
+
+describe('BaseGrpcConsumer network error marker', () => {
+  const encoder = new TextEncoder()
+  const frame = (flag: number, payload: Uint8Array) => {
+    const bytes = new Uint8Array(5 + payload.length)
+
+    bytes[0] = flag
+    new DataView(bytes.buffer).setUint32(1, payload.length)
+    bytes.set(payload, 5)
+
+    return bytes
+  }
+  const trailerFrame = (status: number, message?: string) =>
+    frame(
+      0x80,
+      encoder.encode(
+        `grpc-status:${status}\r\n${message ? `grpc-message:${message}\r\n` : ''}`,
+      ),
+    )
+  const textBody = (...frames: Uint8Array[]) => {
+    const bytes = new Uint8Array(frames.reduce((n, f) => n + f.length, 0))
+    let offset = 0
+
+    frames.forEach((f) => {
+      bytes.set(f, offset)
+      offset += f.length
+    })
+
+    return encoder.encode(Buffer.from(bytes).toString('base64'))
+  }
+  const textResponse = (body: BodyInit | null, headers = {}) =>
+    new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'application/grpc-web-text', ...headers },
+    })
+  const fetchProposal = (
+    fakeFetch: typeof globalThis.fetch,
+    abort?: AbortSignal,
+  ) =>
+    new ChainGrpcGovApi('http://localhost:9090', {
+      fetch: fakeFetch,
+      abort,
+    }).fetchProposal(1)
+  const catchError = async (promise: Promise<unknown>) => {
+    try {
+      await promise
+    } catch (e) {
+      return e
+    }
+
+    return expect.unreachable('Expected the request to fail')
+  }
+
+  it('marks a fetch rejection with a TypeError as a network error', async () => {
+    const error = (await catchError(
+      fetchProposal(() => Promise.reject(new TypeError('Failed to fetch'))),
+    )) as GrpcUnaryRequestException
+
+    expect(error).toBeInstanceOf(GrpcUnaryRequestException)
+    expect(error.metadata?.networkError).toBe(true)
+    expect(error.originalMessage).toBe('Failed to fetch')
+    expect(error.code).toBe(GrpcStatusCode.INTERNAL)
+  })
+
+  it('does not mark a Node connect timeout', async () => {
+    const timeout = Object.assign(new TypeError('fetch failed'), {
+      cause: { code: 'UND_ERR_CONNECT_TIMEOUT' },
+    })
+    const error = (await catchError(
+      fetchProposal(() => Promise.reject(timeout)),
+    )) as GrpcUnaryRequestException
+
+    expect(error).toBeInstanceOf(GrpcUnaryRequestException)
+    expect(error.originalMessage).toBe('fetch failed')
+    expect(error.metadata?.networkError).toBeUndefined()
+  })
+
+  it.each([
+    [5, "proposal 1 doesn't exist", GrpcStatusCode.NOT_FOUND],
+    [13, 'failed to fetch X', GrpcStatusCode.INTERNAL],
+  ])(
+    'does not mark a server-sent status %i',
+    async (status, message, expectedCode) => {
+      const error = (await catchError(
+        fetchProposal(async () =>
+          textResponse(null, {
+            'grpc-status': `${status}`,
+            'grpc-message': message,
+          }),
+        ),
+      )) as GrpcUnaryRequestException
+
+      expect(error).toBeInstanceOf(GrpcUnaryRequestException)
+      expect(error.code).toBe(expectedCode)
+      expect(error.originalMessage).toBe(message)
+      expect(error.metadata).not.toHaveProperty('networkError')
+    },
+  )
+
+  it('does not mark a server status sent in the trailer', async () => {
+    const error = (await catchError(
+      fetchProposal(async () =>
+        textResponse(textBody(trailerFrame(13, 'failed to fetch X'))),
+      ),
+    )) as GrpcUnaryRequestException
+
+    expect(error.originalMessage).toBe('failed to fetch X')
+    expect(error.metadata).not.toHaveProperty('networkError')
+  })
+
+  it('still throws AbortError when the signal is aborted', async () => {
+    const controller = new AbortController()
+    const fakeFetch = vi.fn(
+      (_input: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        }),
+    ) as unknown as typeof globalThis.fetch
+    const promise = catchError(fetchProposal(fakeFetch, controller.signal))
+
+    controller.abort()
+
+    expect(await promise).toBeInstanceOf(AbortError)
   })
 })
