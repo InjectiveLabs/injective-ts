@@ -1,53 +1,51 @@
+// Posts the publish result to Slack. Configured entirely through env vars:
+// SLACK_API, GIT_ACTOR, GIT_LATEST_COMMIT_MESSAGE, JOB_STATUS, RUN_URL.
+// Always exits 0 so a Slack problem never fails the workflow step.
 const fs = require('fs')
-const https = require('node:https')
 
-function getActor() {
-  const actorValue = process.argv.find((arg) => arg.startsWith('--actor'))
+const SUMMARY_PATH = './pnpm-publish-summary.json'
 
-  return actorValue.split('=').pop()
-}
-
-function getPublishedMessage() {
-  const actor = getActor()
-  const commitMessageIndex = process.argv.findIndex((arg) =>
-    arg.startsWith('--commit-message'),
-  )
-
-  if (commitMessageIndex === -1) {
-    return `Published packages: ${actor}`
+function readSummary() {
+  if (!fs.existsSync(SUMMARY_PATH)) {
+    return undefined
   }
 
-  return `${process.argv
-    .slice(commitMessageIndex)
-    .join(' ')
-    .split('=')
-    .pop()} (${actor})`
+  return JSON.parse(fs.readFileSync(SUMMARY_PATH, { encoding: 'utf8' }))
 }
 
-function getSlackAPI() {
-  const apiValue = process.argv.find((arg) => arg.startsWith('--api='))
+const formatPackage = ({ name, version }) => `${name}@${version}`
 
-  if (!apiValue) {
-    return
+function buildFailureMessage(summary) {
+  const { RUN_URL, GIT_ACTOR } = process.env
+  const run = `<${RUN_URL}|Run>`
+  const actor = GIT_ACTOR ? ` (${GIT_ACTOR})` : ''
+  const published = summary?.publishedPackages ?? []
+  const failed = summary?.failedPackages ?? []
+
+  let detail
+
+  if (failed.length > 0) {
+    const total = published.length + failed.length
+
+    detail = `${published.length}/${total} published; failed: ${failed
+      .map((pkg) => `\`${formatPackage(pkg)}\``)
+      .join(', ')}`
+  } else if (summary) {
+    detail = `all ${published.length} published, a later step failed`
+  } else {
+    detail = 'failed before publishing'
   }
 
-  return apiValue.split('=').pop()
+  return { text: `Publish FAILED${actor}: ${detail}. ${run}` }
 }
 
-function formatPublishedItem({ packageName, name, version }) {
+function buildSuccessMessage(publishedPackages) {
+  const { GIT_ACTOR, GIT_LATEST_COMMIT_MESSAGE } = process.env
+  const title = GIT_LATEST_COMMIT_MESSAGE
+    ? `${GIT_LATEST_COMMIT_MESSAGE} (${GIT_ACTOR})`
+    : `Published packages: ${GIT_ACTOR}`
+
   return {
-    type: 'rich_text_section',
-    elements: [
-      {
-        type: 'text',
-        text: `${packageName || name}: ${version}`,
-      },
-    ],
-  }
-}
-
-function sendSlackMessage(webhookURL, publishedItems) {
-  const messageBody = JSON.stringify({
     text: 'Published packages',
     blocks: [
       {
@@ -55,103 +53,69 @@ function sendSlackMessage(webhookURL, publishedItems) {
         elements: [
           {
             type: 'rich_text_section',
-            elements: [
-              {
-                type: 'text',
-                text: getPublishedMessage(),
-                style: {
-                  bold: true,
-                },
-              },
-            ],
+            elements: [{ type: 'text', text: title, style: { bold: true } }],
           },
           {
             type: 'rich_text_list',
-            elements: publishedItems,
+            elements: publishedPackages.map((pkg) => ({
+              type: 'rich_text_section',
+              elements: [{ type: 'text', text: `${pkg.name}: ${pkg.version}` }],
+            })),
             style: 'bullet',
             indent: 0,
           },
         ],
       },
     ],
-  })
-
-  return new Promise((reject) => {
-    const requestOptions = {
-      method: 'POST',
-      header: {
-        'Content-Type': 'application/json',
-      },
-    }
-
-    const req = https.request(webhookURL, requestOptions)
-
-    req.on('error', (e) => {
-      reject(e)
-    })
-
-    req.write(messageBody)
-    req.end()
-  })
+  }
 }
 
-const main = async () => {
-  let publishedItems = []
+async function post(message) {
+  const response = await fetch(process.env.SLACK_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(message),
+  })
 
-  const api = getSlackAPI()
+  console.log(`Slack responded with HTTP ${response.status}`)
 
-  if (!api) {
+  if (!response.ok) {
+    console.log(
+      `::warning::Slack rejected the message: ${await response.text()}`,
+    )
+  }
+}
+
+async function main() {
+  if (!process.env.SLACK_API) {
     console.error('missing slack api endpoint')
 
     return
   }
 
-  try {
-    // Check for pnpm summary file first, then fall back to lerna
-    const pnpmSummaryPath = './pnpm-publish-summary.json'
-    const lernaSummaryPath = './lerna-publish-summary.json'
+  const summary = readSummary()
 
-    let content
-    if (fs.existsSync(pnpmSummaryPath)) {
-      const rawContent = JSON.parse(
-        fs.readFileSync(pnpmSummaryPath, { encoding: 'utf8' }),
-      )
-      // pnpm format: { publishedPackages: [{ name, version }] }
-      content = rawContent.publishedPackages || []
-    } else if (fs.existsSync(lernaSummaryPath)) {
-      // lerna format: [{ packageName, version }]
-      content = JSON.parse(
-        fs.readFileSync(lernaSummaryPath, { encoding: 'utf8' }),
-      )
-    } else {
-      console.log(
-        'No publish summary file found. This typically means no packages were published (they may have already been published).',
-      )
+  if (process.env.JOB_STATUS === 'failure') {
+    return post(buildFailureMessage(summary))
+  }
 
-      return
-    }
-
-    publishedItems = content.map(formatPublishedItem)
-
-    if (!publishedItems || publishedItems.length === 0) {
-      console.log('No packages were published according to the summary file.')
-
-      return
-    }
-  } catch (e) {
-    console.error('Error reading the latest published packages')
-    console.error(e.message)
+  if (!summary) {
+    console.log('No publish summary file found, nothing to broadcast.')
 
     return
   }
 
-  try {
-    sendSlackMessage(api, publishedItems).then(() =>
-      console.log('Broadcast packages to slack'),
-    )
-  } catch (e) {
-    console.error('There was a error with the request', e)
+  const published = summary.publishedPackages
+
+  if (published.length === 0) {
+    console.log('No packages were published according to the summary file.')
+
+    return
   }
+
+  return post(buildSuccessMessage(published))
 }
 
-main()
+main().catch((e) => {
+  console.log(`::warning::Slack broadcast failed: ${e.message}`)
+})
