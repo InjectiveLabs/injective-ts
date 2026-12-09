@@ -4,6 +4,7 @@ import type {
   GrpcOracle,
   OraclePriceV2,
   GrpcOraclePriceV2,
+  OracleListResponse,
 } from '../types/oracle.js'
 
 export class IndexerGrpcOracleTransformer {
@@ -15,6 +16,15 @@ export class IndexerGrpcOracleTransformer {
     return oracles.map((o) =>
       IndexerGrpcOracleTransformer.grpcOracleToOracle(o),
     )
+  }
+
+  static oracleListResponseToOracleList(
+    response: InjectiveOracleRpcPb.OracleListResponse,
+  ): OracleListResponse {
+    return {
+      oracles: IndexerGrpcOracleTransformer.oraclesResponseToOracles(response),
+      next: response.next,
+    }
   }
 
   static grpcOracleToOracle(grpcOracle: GrpcOracle): Oracle {

@@ -18,3 +18,17 @@ export interface OraclePriceV2Filter {
 export interface OraclePriceV2 extends GrpcOraclePriceV2 {
   //
 }
+
+export interface OracleListParams {
+  symbol?: string
+  /** Indexer oracle type as a lowercase string, e.g. 'pythpro', 'sedafast', 'provider'. This is not the chain OracleType enum. */
+  oracleType?: string
+  /** Max 200: larger values are clamped, because the indexer falls back to 20 above 200. */
+  perPage?: number
+  token?: string
+}
+
+export interface OracleListResponse {
+  oracles: Oracle[]
+  next: string[]
+}

@@ -3,11 +3,12 @@ import { throwIfAborted } from '@injectivelabs/utils'
 import * as InjectiveOracleRpcPb from '@injectivelabs/indexer-proto-ts-v2/generated/injective_oracle_rpc_pb'
 import { InjectiveOracleRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_oracle_rpc_pb.client'
 import { IndexerModule } from '../types/index.js'
+import { fetchAllWithTokenPagination } from '../../../utils/pagination.js'
 import BaseIndexerGrpcConsumer from '../../base/BaseIndexerGrpcConsumer.js'
 import { IndexerGrpcOracleTransformer } from '../transformers/IndexerGrpcOracleTransformer.js'
 import type { RequestOptions } from '@injectivelabs/utils'
-import type { OraclePriceV2Filter } from '../types/oracle.js'
 import type { DerivativeMarket } from '../types/derivatives.js'
+import type { OracleListParams, OraclePriceV2Filter } from '../types/oracle.js'
 
 export function derivativeMarketsToOraclePriceV2Filters(
   markets: DerivativeMarket[],
@@ -28,6 +29,9 @@ export function derivativeMarketsToOraclePriceV2Filters(
   })
 }
 
+/** The indexer falls back to 20 per page for any perPage above this. */
+const MAX_ORACLE_LIST_PER_PAGE = 200
+
 /**
  * @category Indexer Grpc API
  */
@@ -38,16 +42,65 @@ export class IndexerGrpcOracleApi extends BaseIndexerGrpcConsumer {
     return this.initClient(InjectiveOracleRPCClient)
   }
 
+  /**
+   * Sends no filters, so the indexer returns only the first page (up to 400 oracles).
+   * For filters or the full list, use `fetchOracleListWithPagination` or `fetchAllOracles`.
+   */
   async fetchOracleList(options?: RequestOptions) {
+    const { oracles } = await this.fetchOracleListWithPagination({}, options)
+
+    return oracles
+  }
+
+  /**
+   * @param params.oracleType - lowercase indexer oracle type (e.g. 'pythpro'), not the chain OracleType enum
+   * @param params.token - pass the previous response's `next[0]` to fetch the next page
+   * @param params.perPage - max 200 (larger values are clamped, since the indexer falls back to 20 above 200). Send the same value on every page: without it the indexer returns 400 on the first page but only 20 on later ones
+   */
+  async fetchOracleListWithPagination(
+    params: OracleListParams = {},
+    options?: RequestOptions,
+  ) {
     throwIfAborted(options?.signal)
+    const { symbol, oracleType, perPage, token } = params
     const request = InjectiveOracleRpcPb.OracleListRequest.create()
+
+    if (symbol) {
+      request.symbol = symbol
+    }
+
+    if (oracleType) {
+      request.oracleType = oracleType
+    }
+
+    if (perPage) {
+      request.perPage = Math.min(perPage, MAX_ORACLE_LIST_PER_PAGE)
+    }
+
+    if (token) {
+      request.token = token
+    }
 
     const response = await this.executeGrpcCall<
       InjectiveOracleRpcPb.OracleListRequest,
       InjectiveOracleRpcPb.OracleListResponse
     >(request, this.client.oracleList.bind(this.client), options)
 
-    return IndexerGrpcOracleTransformer.oraclesResponseToOracles(response)
+    return IndexerGrpcOracleTransformer.oracleListResponseToOracleList(response)
+  }
+
+  async fetchAllOracles(
+    params: Omit<OracleListParams, 'token'> = {},
+    options?: RequestOptions,
+  ) {
+    throwIfAborted(options?.signal)
+    const { perPage = MAX_ORACLE_LIST_PER_PAGE, ...filters } = params
+
+    return fetchAllWithTokenPagination(
+      { ...filters, perPage },
+      this.fetchOracleListWithPagination.bind(this),
+      options,
+    )
   }
 
   async fetchOraclePrice(
