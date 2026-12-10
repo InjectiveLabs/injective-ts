@@ -2,6 +2,8 @@ import { toChainFormat } from '@injectivelabs/utils'
 import * as InjectiveExchangeV1Beta1TxPb from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v1beta1/tx_pb'
 import * as InjectiveExchangeV1Beta1ExchangePb from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v1beta1/exchange_pb'
 import { MsgBase } from '../../MsgBase.js'
+import { toAminoJson } from '../../../tx/amino/toAminoJson.js'
+import { objectKeysToEip712Types } from '../../../tx/eip712/maps.js'
 import { assertNoBinaryOptionsOrders } from './utils/binaryOptions.js'
 
 type SnakeCaseKeys<T extends Record<string, any> | readonly any[]> = T
@@ -316,6 +318,54 @@ export default class MsgBatchUpdateOrders extends MsgBase<
       value:
         msg as unknown as SnakeCaseKeys<InjectiveExchangeV1Beta1TxPb.MsgBatchUpdateOrders>,
     }
+  }
+
+  public toEip712() {
+    // Chain-scaled decimals, proto field order, and omitted empty lists come
+    // from the amino-json of the proto. Amino and Web3Gw stay on toAmino().
+    return toAminoJson(
+      InjectiveExchangeV1Beta1TxPb.MsgBatchUpdateOrders,
+      this.toProto(),
+    )
+  }
+
+  public toEip712Types() {
+    const eip712 = this.toEip712()
+    const types = objectKeysToEip712Types({
+      object: eip712.value as Record<string, any>,
+      messageType: eip712.type,
+    })
+
+    // The chain schema lists order_mask on every cancel entry and omits the
+    // zero default from the value. Declaring it here keeps individual cancels
+    // on the omitted-field check instead of signing a fabricated zero.
+    const orderMask = { name: 'order_mask', type: 'int32' }
+
+    for (const key of [
+      'TypeSpotOrdersToCancel',
+      'TypeDerivativeOrdersToCancel',
+      'TypeBinaryOptionsOrdersToCancel',
+    ]) {
+      const fields = types.get(key)
+
+      if (!fields || fields.some((field) => field.name === 'order_mask')) {
+        continue
+      }
+
+      const orderHashIndex = fields.findIndex(
+        (field) => field.name === 'order_hash',
+      )
+      const insertAt =
+        orderHashIndex >= 0
+          ? orderHashIndex + 1
+          : fields.findIndex((field) => field.name === 'subaccount_id') + 1
+      const next = [...fields]
+
+      next.splice(Math.max(insertAt, 0), 0, orderMask)
+      types.set(key, next)
+    }
+
+    return types
   }
 
   public toWeb3Gw() {
