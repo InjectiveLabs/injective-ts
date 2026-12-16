@@ -409,3 +409,105 @@ export interface PlatformServicesCompetitionInvitee {
 export interface PlatformServicesListCompetitionReferrerInviteesResponse {
   invitees: PlatformServicesCompetitionInvitee[]
 }
+
+export interface PlatformServicesCampaignInflowTask {
+  done: boolean
+  source?: string
+  txHash?: string
+  token?: string
+  amount?: string
+  completedAt?: string
+}
+
+export interface PlatformServicesCampaignStakeTask {
+  done: boolean
+  staked: string
+  required: string
+}
+
+export interface PlatformServicesCampaignWindow {
+  start: string
+  end: string
+}
+
+export interface PlatformServicesCampaignSource {
+  source: string
+  syncedUntil?: string
+}
+
+export interface PlatformServicesCampaignStatusResponse {
+  accountAddress: string
+  eligible: boolean
+  task1?: PlatformServicesCampaignInflowTask
+  task2?: PlatformServicesCampaignStakeTask
+  window?: PlatformServicesCampaignWindow
+  sources: PlatformServicesCampaignSource[]
+}
+
+export interface PlatformServicesPortfolioBalanceParams {
+  address: string
+  period?: string
+}
+
+export interface PlatformServicesPortfolioPoint {
+  bank: string
+  bankUsdcAtOne: string
+  staking: string
+  unbonding: string
+  unpriced: number
+}
+
+export interface PlatformServicesPortfolioLive {
+  t: string
+  v: string
+  dv?: PlatformServicesPortfolioPoint
+  height: string
+  priceAge: string
+}
+
+export interface PlatformServicesPortfolioBalanceResponse {
+  t: string[]
+  v: string[]
+  dv: PlatformServicesPortfolioPoint[]
+  coverageStart: string
+  resolution: string
+  status: string
+  live?: PlatformServicesPortfolioLive
+  stakingCoverageStart: string
+}
+
+export interface PlatformServicesPricesParams {
+  network: string
+  denoms: string[]
+}
+
+export interface PlatformServicesPriceAtParams extends PlatformServicesPricesParams {
+  /** Close time in UNIX seconds. */
+  time: bigint
+}
+
+export interface PlatformServicesPricesAtParams extends PlatformServicesPricesParams {
+  /** Up to 400 close times in UNIX seconds, strictly ascending. */
+  times: bigint[]
+}
+
+export interface PlatformServicesDenomPrice {
+  denom: string
+  price: string
+  source: string
+  kind: string
+  timestampMs: string
+}
+
+export interface PlatformServicesPricesResponse {
+  prices: PlatformServicesDenomPrice[]
+}
+
+export interface PlatformServicesDenomPricePoints {
+  denom: string
+  prices: string[]
+}
+
+export interface PlatformServicesPricesAtResponse {
+  series: PlatformServicesDenomPricePoints[]
+}

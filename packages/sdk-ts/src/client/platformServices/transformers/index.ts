@@ -1,5 +1,8 @@
+import type * as PlatformServicesPricesPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_prices_service_pb'
 import type * as PlatformServicesPositionsPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_positions_service_pb'
+import type * as PlatformServicesPortfolioPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_portfolio_service_pb'
 import type * as PlatformServicesArchiverPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_injective_archiver_rpc_pb'
+import type * as PlatformServicesCampaignPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_injone_campaign_service_pb'
 import type * as PlatformServicesChartsPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_charts_trading_view_service_pb'
 import type * as PlatformServicesCompetitionPb from '@injectivelabs/platform-services-proto-ts-v2/generated/goagen_api_tc_competition_service_pb'
 import type {
@@ -8,9 +11,12 @@ import type {
   PlatformServicesRpnlResponse,
   PlatformServicesPositionTrade,
   PlatformServicesMarketHistory,
+  PlatformServicesPortfolioPoint,
+  PlatformServicesPricesResponse,
   PlatformServicesHistoricalRpnl,
   PlatformServicesBalanceResponse,
   PlatformServicesHistoricalTrade,
+  PlatformServicesPricesAtResponse,
   PlatformServicesHistoricalBalance,
   PlatformServicesSpotMarketSummary,
   PlatformServicesArchiverPriceLevel,
@@ -19,8 +25,10 @@ import type {
   PlatformServicesArchiverAccountStats,
   PlatformServicesListPositionsResponse,
   PlatformServicesHistoricalDetailedPnl,
+  PlatformServicesCampaignStatusResponse,
   PlatformServicesGetAccountCountResponse,
   PlatformServicesListAccountTagsResponse,
+  PlatformServicesPortfolioBalanceResponse,
   PlatformServicesHistoricalTradesResponse,
   PlatformServicesHistoricalDetailedBalance,
   PlatformServicesCompetitionTraderResponse,
@@ -33,6 +41,113 @@ import type {
   PlatformServicesArchiverListAccountStatsResponse,
   PlatformServicesListCompetitionReferrerInviteesResponse,
 } from '../types/index.js'
+
+export class PlatformServicesGrpcInjoneCampaignTransformer {
+  static grpcCampaignStatusToCampaignStatus(
+    response: PlatformServicesCampaignPb.GetCampaignStatusResponse,
+  ): PlatformServicesCampaignStatusResponse {
+    return {
+      accountAddress: response.accountAddress,
+      eligible: response.eligible,
+      task1: response.task1
+        ? {
+            done: response.task1.done,
+            source: response.task1.source,
+            txHash: response.task1.txHash,
+            token: response.task1.token,
+            amount: response.task1.amount,
+            completedAt: response.task1.completedAt,
+          }
+        : undefined,
+      task2: response.task2
+        ? {
+            done: response.task2.done,
+            staked: response.task2.staked,
+            required: response.task2.required,
+          }
+        : undefined,
+      window: response.window
+        ? { start: response.window.start, end: response.window.end }
+        : undefined,
+      sources: response.sources.map((source) => ({
+        source: source.source,
+        syncedUntil: source.syncedUntil,
+      })),
+    }
+  }
+}
+
+export class PlatformServicesGrpcPortfolioTransformer {
+  static grpcPortfolioPointToPortfolioPoint(
+    point: PlatformServicesPortfolioPb.PortfolioPoint,
+  ): PlatformServicesPortfolioPoint {
+    return {
+      bank: point.bank,
+      bankUsdcAtOne: point.bankUsdcAtOne,
+      staking: point.staking,
+      unbonding: point.unbonding,
+      unpriced: point.unpriced,
+    }
+  }
+
+  static grpcBalanceToBalance(
+    response: PlatformServicesPortfolioPb.BalanceResponse,
+  ): PlatformServicesPortfolioBalanceResponse {
+    return {
+      t: response.t.map((time) => time.toString()),
+      v: response.v,
+      dv: response.dv.map(
+        PlatformServicesGrpcPortfolioTransformer.grpcPortfolioPointToPortfolioPoint,
+      ),
+      coverageStart: response.coverageStart.toString(),
+      resolution: response.resolution,
+      status: response.status,
+      live: response.live
+        ? {
+            t: response.live.t.toString(),
+            v: response.live.v,
+            dv: response.live.dv
+              ? PlatformServicesGrpcPortfolioTransformer.grpcPortfolioPointToPortfolioPoint(
+                  response.live.dv,
+                )
+              : undefined,
+            height: response.live.height.toString(),
+            priceAge: response.live.priceAge.toString(),
+          }
+        : undefined,
+      stakingCoverageStart: response.stakingCoverageStart.toString(),
+    }
+  }
+}
+
+export class PlatformServicesGrpcPricesTransformer {
+  static grpcPricesToPrices(
+    response:
+      | PlatformServicesPricesPb.PriceAtResponse
+      | PlatformServicesPricesPb.LatestPricesResponse,
+  ): PlatformServicesPricesResponse {
+    return {
+      prices: response.prices.map((price) => ({
+        denom: price.denom,
+        price: price.price,
+        source: price.source,
+        kind: price.kind,
+        timestampMs: price.timestampMs.toString(),
+      })),
+    }
+  }
+
+  static grpcPricesAtToPricesAt(
+    response: PlatformServicesPricesPb.PricesAtResponse,
+  ): PlatformServicesPricesAtResponse {
+    return {
+      series: response.series.map((series) => ({
+        denom: series.denom,
+        prices: series.prices,
+      })),
+    }
+  }
+}
 
 export class PlatformServicesGrpcCompetitionTransformer {
   static grpcGetCurrentCompetitionToCurrentCompetition(
