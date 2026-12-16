@@ -22,7 +22,7 @@ import type { FieldInfo, MessageType } from '@protobuf-ts/runtime'
 
 type AnyMessage = Record<string, any>
 
-const LONG_SCALARS = new Set<number>([
+const LONG_SCALARS = /*#__PURE__*/ new Set<number>([
   ScalarType.INT64,
   ScalarType.UINT64,
   ScalarType.FIXED64,
@@ -64,7 +64,7 @@ const assertSupported = (type: MessageType<any>, field?: FieldInfo) => {
 }
 
 const ANY_TYPE_NAME = 'google.protobuf.Any'
-const UNSUPPORTED_WELL_KNOWN = new Set([
+const UNSUPPORTED_WELL_KNOWN = /*#__PURE__*/ new Set([
   'google.protobuf.Timestamp',
   'google.protobuf.Duration',
 ])
@@ -271,7 +271,7 @@ const encodeMessage = (
   return output
 }
 
-const checkedTypes = new WeakSet<MessageType<any>>()
+const checkedTypes = /*#__PURE__*/ new WeakSet<MessageType<any>>()
 
 export const toAminoJson = <T extends object>(
   type: MessageType<T>,

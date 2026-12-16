@@ -39,7 +39,9 @@ cancel a request. Create a fresh client to replace an aborted constructor signal
 `AbortError` and `isAbortError` are available from the SDK root and its `utils`
 subpath, and from `@injectivelabs/utils`. `RequestOptions` is available from the SDK
 root/types subpath and `@injectivelabs/utils`. Cancellation preserves its original
-reason even if it is not an `Error`. A remote gRPC cancellation or a deadline
+reason even if it is not an `Error`, where the runtime supports `AbortSignal.reason`
+(Node.js 17.2+, Chrome 98, Firefox 97, Safari / iOS 15.4; elsewhere `reason` is
+`undefined`, and `isAbortError` still works). A remote gRPC cancellation or a deadline
 failure is not automatically considered a caller-requested cancellation.
 
 Every local cancellation uses `code: 'ERR_CANCELED'`, including custom abort

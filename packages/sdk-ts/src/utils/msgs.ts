@@ -43,7 +43,7 @@ const batchExchangeGasPerOrder = {
 } as const
 
 const fixedExchangeType = /^\/injective\.exchange\.v(?:1beta1|2)\.(Msg\w+)$/
-const postOnlyOrderTypes = new Set<number>([
+const postOnlyOrderTypes = /*#__PURE__*/ new Set<number>([
   OrderTypeMap.BUY_PO,
   OrderTypeMap.SELL_PO,
 ])

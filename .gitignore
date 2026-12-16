@@ -202,3 +202,4 @@ typings/
 packages/**/patches
 bundle-analysis/reports/
 proto/gen/
+packages/sdk-ts/tsconfig.protos.json
