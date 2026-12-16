@@ -1,8 +1,5 @@
+import { getChainErrorMaps } from '../messages.js'
 import { UnspecifiedErrorCode } from '../types/index.js'
-import {
-  chainErrorMessagesMap,
-  chainModuleCodeErrorMessagesMap,
-} from '../messages.js'
 import type {
   ErrorContext,
   ErrorContextCode,
@@ -34,6 +31,7 @@ export const mapFailedTransactionMessageFromString = (
   module?: TransactionChainErrorModule
 } => {
   const parsedMessage = parseErrorMessage(message)
+  const { byMessage: chainErrorMessagesMap } = getChainErrorMaps()
   const messageInMapKey = (
     Object.keys(chainErrorMessagesMap) as Array<
       keyof typeof chainErrorMessagesMap
@@ -145,7 +143,7 @@ export const mapFailedTransactionMessage = (
     }
   }
 
-  const codespaceErrorMessages = chainModuleCodeErrorMessagesMap[contextModule]
+  const codespaceErrorMessages = getChainErrorMaps().byModuleCode[contextModule]
 
   if (!codespaceErrorMessages) {
     return {

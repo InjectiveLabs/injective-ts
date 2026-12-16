@@ -26,15 +26,15 @@ type EthereumTransactionEIP1559 = {
   maxPriorityFeePerGas: string
 }
 
-const signTypedDataMethods = new Set([
+const signTypedDataMethods = /*#__PURE__*/ new Set([
   'eth_signTypedData',
   'eth_signTypedData_v3',
   'eth_signTypedData_v4',
 ])
 
-const signMessageMethods = new Set(['eth_sign', 'personal_sign'])
+const signMessageMethods = /*#__PURE__*/ new Set(['eth_sign', 'personal_sign'])
 
-const sendTransactionMethods = new Set([
+const sendTransactionMethods = /*#__PURE__*/ new Set([
   'eth_sendTransaction',
   'wallet_sendTransaction',
 ])

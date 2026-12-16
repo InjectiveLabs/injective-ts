@@ -30,7 +30,7 @@ import type {
   ValidatorUptimeFromExplorerApiResponse,
 } from '../types/explorer-rest.js'
 
-const ZERO_IN_BASE = toBigNumber(0)
+const ZERO_IN_BASE = /*#__PURE__*/ toBigNumber(0)
 
 const getContractTransactionAmount = (
   ApiTransaction: ContractTransactionExplorerApiResponse,

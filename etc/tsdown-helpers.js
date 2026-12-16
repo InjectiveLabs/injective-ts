@@ -87,13 +87,13 @@ export function createSimpleOnSuccess() {
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/cjs/package.json',
-          JSON.stringify({ type: 'commonjs' }, null, 2),
+          JSON.stringify({ type: 'commonjs', sideEffects: false }, null, 2),
         )
       })
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/esm/package.json',
-          JSON.stringify({ type: 'module' }, null, 2),
+          JSON.stringify({ type: 'module', sideEffects: false }, null, 2),
         )
       })
     } catch (error) {
@@ -219,13 +219,13 @@ export function createNestedOnSuccess() {
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/cjs/package.json',
-          JSON.stringify({ type: 'commonjs' }, null, 2),
+          JSON.stringify({ type: 'commonjs', sideEffects: false }, null, 2),
         )
       })
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/esm/package.json',
-          JSON.stringify({ type: 'module' }, null, 2),
+          JSON.stringify({ type: 'module', sideEffects: false }, null, 2),
         )
       })
     } catch (error) {

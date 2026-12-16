@@ -36,7 +36,7 @@ export default defineConfig({
   clean: true,
   treeshake: true, // Enable tree-shaking
   platform: 'neutral',
-  target: 'es2018',
+  target: 'es2022',
   outDir: 'dist',
   external: [
     // External workspace dependencies
@@ -60,7 +60,6 @@ export default defineConfig({
     '@cosmjs/utils',
     // Other heavy external dependencies
     'axios',
-    'ethers',
     'rxjs',
     'type-fest',
   ],

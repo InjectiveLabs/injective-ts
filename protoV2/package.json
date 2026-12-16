@@ -1,0 +1,21 @@
+{
+  "name": "@injectivelabs/proto-pipeline",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.9.0",
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "build": "node scripts/build.mjs",
+    "verify": "node scripts/verify.mjs",
+    "publish-package": "node scripts/publish.mjs"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.73.0",
+    "@protobuf-ts/plugin": "2.11.1",
+    "@protobuf-ts/runtime": "2.11.1",
+    "@protobuf-ts/runtime-rpc": "2.11.1",
+    "esbuild": "0.28.1",
+    "protoc": "32.1.0",
+    "typescript": "5.9.3"
+  }
+}

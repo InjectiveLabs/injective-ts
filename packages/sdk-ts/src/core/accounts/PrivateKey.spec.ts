@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import { getDefaultStdFee } from '@injectivelabs/utils'
 import { Wallet, hashMessage, verifyMessage } from 'ethers'
 import { PrivateKey } from './PrivateKey.js'
@@ -13,6 +14,39 @@ const seedPhrase =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
 
 describe('PrivateKey', () => {
+  it('never exposes the key bytes when serialized or inspected', () => {
+    const hex = 'a1'.repeat(32)
+    const privateKey = PrivateKey.fromHex(hex)
+    const bytes = [...Buffer.from(hex, 'hex')].join(',')
+
+    for (const shown of [
+      JSON.stringify(privateKey),
+      JSON.stringify({ privateKey }),
+      inspect(privateKey, { depth: null, showHidden: true, getters: true }),
+    ]) {
+      expect(shown).not.toContain(hex)
+      expect(shown).not.toContain(bytes)
+      expect(shown).not.toContain('161, 161, 161')
+    }
+    expect(Object.keys(privateKey)).toEqual([])
+    expect(
+      Reflect.ownKeys(privateKey).map(
+        (key) => (privateKey as unknown as Record<PropertyKey, unknown>)[key],
+      ),
+    ).not.toContainEqual(expect.any(Uint8Array))
+  })
+
+  it('works when called through a Proxy (e.g. Vue reactive state)', () => {
+    const privateKey = PrivateKey.fromHex('a1'.repeat(32))
+    const proxied = new Proxy(privateKey, {})
+
+    expect(proxied.toHex()).toEqual(privateKey.toHex())
+    expect(proxied.toPrivateKeyHex()).toEqual(privateKey.toPrivateKeyHex())
+    expect(proxied.signHashed(new Uint8Array(32).fill(1))).toEqual(
+      privateKey.signHashed(new Uint8Array(32).fill(1)),
+    )
+  })
+
   it('returns the correct address derived from a mnemonic', () => {
     const privateKey = PrivateKey.fromMnemonic(seedPhrase)
 
