@@ -78,4 +78,32 @@ describe('light utils', () => {
       'Invalid chunk size, must be a positive integer',
     )
   })
+
+  it('shares the root Status class and StatusType object', () => {
+    expect(Status).toBe(RootStatus)
+    expect(StatusType).toBe(RootStatusType)
+    expect(new Status()).toBeInstanceOf(RootStatus)
+  })
+
+  it('matches root Status members', () => {
+    const members = (Class: object) =>
+      Object.getOwnPropertyNames(
+        (Class as { prototype: object }).prototype,
+      ).sort()
+
+    expect(members(Status)).toEqual(members(RootStatus))
+    expect(Object.keys(new Status())).toEqual(Object.keys(new RootStatus()))
+  })
+
+  it('keeps its own fee helpers and their serialised key order', () => {
+    expect(JSON.stringify(getDefaultStdFee())).toBe(
+      '{"amount":[{"denom":"inj","amount":"64000000000000"}],"gas":"400000","payer":"","granter":"","feePayer":""}',
+    )
+    expect(JSON.stringify(rootGetDefaultStdFee())).toBe(
+      '{"amount":[{"amount":"64000000000000","denom":"inj"}],"gas":"400000","payer":"","granter":"","feePayer":""}',
+    )
+    expect(JSON.stringify(DEFAULT_STD_FEE_BY_DENOM('usdt'))).toBe(
+      JSON.stringify(ROOT_DEFAULT_STD_FEE_BY_DENOM('usdt')),
+    )
+  })
 })

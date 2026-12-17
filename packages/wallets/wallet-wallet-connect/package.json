@@ -62,7 +62,8 @@
     "@injectivelabs/ts-types": "workspace:*",
     "@injectivelabs/wallet-base": "workspace:*",
     "@reown/appkit": "1.8.15",
-    "@reown/appkit-adapter-ethers": "1.8.15"
+    "@reown/appkit-adapter-ethers": "1.8.15",
+    "ethers": "catalog:"
   },
   "publishConfig": {
     "access": "public"

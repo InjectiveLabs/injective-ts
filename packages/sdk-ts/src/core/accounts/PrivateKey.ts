@@ -1,10 +1,14 @@
-import { generateMnemonic } from '@scure/bip39'
+import { HDKey } from '@scure/bip32'
 import { secp256k1 } from '@noble/curves/secp256k1'
-import { toBytes, keccak256, hashTypedData } from 'viem'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { GeneralException } from '@injectivelabs/exceptions'
 import { ChainId, EvmChainId } from '@injectivelabs/ts-types'
-import { Wallet, concat, getBytes, Signature, HDNodeWallet } from 'ethers'
+import { toBytes, keccak256, getAddress, hashTypedData } from 'viem'
+import {
+  generateMnemonic,
+  validateMnemonic,
+  mnemonicToSeedSync,
+} from '@scure/bip39'
 import * as InjectiveTypesV1Beta1TxExtPb from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/tx_ext_pb'
 import { Address } from './Address.js'
 import { PublicKey } from './PublicKey.js'
@@ -16,6 +20,7 @@ import {
   base64ToUint8Array,
 } from '../../utils/encoding.js'
 import {
+  publicKeyToAddress,
   DEFAULT_DERIVATION_PATH,
   TypedDataUtilsSanitizeData,
   recoverTypedSignaturePubKey,
@@ -23,16 +28,115 @@ import {
 import type { Hash, TypedDataDefinition } from 'viem'
 import type * as CosmosTxV1Beta1TxPb from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 
+const invalidArgument = (message: string, argument: string) =>
+  Object.assign(new TypeError(message), {
+    code: 'INVALID_ARGUMENT',
+    argument,
+    value: '[REDACTED]',
+  })
+
+const HARDENED_BIT = 0x80000000
+
+const digestBytes = (value: Uint8Array | string): Uint8Array => {
+  if (typeof value !== 'string') {
+    return value
+  }
+
+  if (!/^0x(?:[0-9a-f]{2})*$/i.test(value)) {
+    throw invalidArgument('invalid BytesLike value', 'value')
+  }
+
+  return hexToUint8Array(value)
+}
+
+const privateKeyBytes = (key: string): Uint8Array => {
+  const hex = key.startsWith('0x') ? key : `0x${key}`
+
+  if (!/^0x(?:[0-9a-f]{2})*$/i.test(hex)) {
+    throw invalidArgument('invalid BytesLike value', 'value')
+  }
+
+  if (hex.length !== 66) {
+    throw invalidArgument('invalid private key', 'privateKey')
+  }
+
+  const bytes = hexToUint8Array(hex)
+
+  secp256k1.getPublicKey(bytes)
+
+  return bytes
+}
+
+const privateKeyFromMnemonic = (words: string, path: string): Uint8Array => {
+  const list = words.toLowerCase().split(/\s+/g)
+
+  if (list.length % 3 !== 0 || list.length < 12 || list.length > 24) {
+    throw invalidArgument('invalid mnemonic length', 'mnemonic')
+  }
+
+  list.forEach((word, index) => {
+    if (!wordlist.includes(word.normalize('NFKD'))) {
+      throw invalidArgument(
+        `invalid mnemonic word at index ${index}`,
+        'mnemonic',
+      )
+    }
+  })
+
+  const phrase = list.map((word) => word.normalize('NFKD')).join(' ')
+
+  if (!validateMnemonic(phrase, wordlist)) {
+    throw invalidArgument('invalid mnemonic checksum', 'mnemonic')
+  }
+
+  const components = path.split('/')
+
+  if (components[0] === 'm') {
+    components.shift()
+  }
+
+  const node = components.reduce(
+    (parent, component, index) => {
+      const match = component.match(/^([0-9]+)('?)$/)
+
+      if (!match) {
+        throw invalidArgument('invalid path component', `path[${index}]`)
+      }
+
+      const childIndex = Number.parseInt(match[1])
+
+      if (childIndex >= HARDENED_BIT) {
+        throw invalidArgument('invalid path index', `path[${index}]`)
+      }
+
+      return parent.deriveChild(
+        match[2] ? HARDENED_BIT + childIndex : childIndex,
+      )
+    },
+    HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)),
+  )
+
+  return node.privateKey as Uint8Array
+}
+
+const keyBytes = new WeakMap<object, Uint8Array>()
+
+const keyOf = (privateKey: PrivateKey): Uint8Array =>
+  keyBytes.get(privateKey['wallet']) as Uint8Array
+
 /**
  * Class for wrapping SigningKey that is used for signature creation and public key derivation.
  *
  * @category Crypto Utility Classes
  */
 export class PrivateKey {
-  private wallet: Wallet
+  declare private readonly wallet: object
 
-  private constructor(wallet: Wallet) {
-    this.wallet = wallet
+  private constructor(privateKey: Uint8Array) {
+    const handle = Object.freeze({})
+
+    keyBytes.set(handle, privateKey)
+    Object.defineProperty(this, 'wallet', { value: handle })
   }
 
   /**
@@ -60,9 +164,9 @@ export class PrivateKey {
     words: string,
     path: string = DEFAULT_DERIVATION_PATH,
   ): PrivateKey {
-    const hdNodeWallet = HDNodeWallet.fromPhrase(words, undefined, path)
-
-    return new PrivateKey(new Wallet(hdNodeWallet.privateKey))
+    return new PrivateKey(
+      privateKeyFromMnemonic(words, path ?? DEFAULT_DERIVATION_PATH),
+    )
   }
 
   /**
@@ -74,7 +178,7 @@ export class PrivateKey {
    * @deprecated - use fromHex instead
    */
   static fromPrivateKey(privateKey: string): PrivateKey {
-    return new PrivateKey(new Wallet(privateKey))
+    return new PrivateKey(privateKeyBytes(privateKey))
   }
 
   /**
@@ -91,7 +195,7 @@ export class PrivateKey {
       ? hexToUint8Array(privateKeyHex.toString())
       : privateKey
 
-    return new PrivateKey(new Wallet(uint8ArrayToHex(privateKeyBuff)))
+    return new PrivateKey(privateKeyBytes(uint8ArrayToHex(privateKeyBuff)))
   }
 
   /**
@@ -99,9 +203,7 @@ export class PrivateKey {
    * @returns {string}
    **/
   toPrivateKeyHex(): string {
-    return this.wallet.privateKey.startsWith('0x')
-      ? this.wallet.privateKey
-      : `0x${this.wallet.privateKey}`
+    return `0x${uint8ArrayToHex(keyOf(this))}`
   }
 
   /**
@@ -109,7 +211,7 @@ export class PrivateKey {
    * @returns {PublicKey} a Public key that can be used to verify the signatures made with this PrivateKey
    **/
   toPublicKey(): PublicKey {
-    return PublicKey.fromPrivateKeyHex(this.wallet.privateKey)
+    return PublicKey.fromPrivateKeyHex(keyOf(this))
   }
 
   /**
@@ -117,9 +219,9 @@ export class PrivateKey {
    * @returns {string}
    */
   toHex(): string {
-    return this.wallet.address.startsWith('0x')
-      ? this.wallet.address
-      : `0x${this.wallet.address}`
+    const publicKey = secp256k1.getPublicKey(keyOf(this), false).slice(1)
+
+    return getAddress(`0x${uint8ArrayToHex(publicKeyToAddress(publicKey))}`)
   }
 
   /**
@@ -144,13 +246,9 @@ export class PrivateKey {
    * @returns {Uint8Array} a signature of this private key over the given message
    */
   sign(messageBytes: Uint8Array): Uint8Array {
-    const { wallet } = this
-
     const msgHash = keccak256(messageBytes)
-    const signature = wallet.signingKey.sign(msgHash)
-    const splittedSignature = Signature.from(signature)
 
-    return getBytes(concat([splittedSignature.r, splittedSignature.s]))
+    return secp256k1.sign(toBytes(msgHash), keyOf(this)).toCompactRawBytes()
   }
 
   /**
@@ -160,15 +258,9 @@ export class PrivateKey {
    */
 
   signEcda(messageBytes: Uint8Array): Uint8Array {
-    const { wallet } = this
-
     const msgHash = keccak256(messageBytes)
-    const privateKeyHex = wallet.privateKey.startsWith('0x')
-      ? wallet.privateKey.slice(2)
-      : wallet.privateKey
-    const privateKey = hexToUint8Array(privateKeyHex)
     // @noble/curves: sign() returns Signature object, use toCompactRawBytes() for compact format
-    const signature = secp256k1.sign(toBytes(msgHash), privateKey)
+    const signature = secp256k1.sign(toBytes(msgHash), keyOf(this))
 
     return signature.toCompactRawBytes()
   }
@@ -179,12 +271,13 @@ export class PrivateKey {
    * @returns {Uint8Array} a signature of this private key over the given message
    */
   signHashed(messageHashedBytes: Uint8Array): Uint8Array {
-    const { wallet } = this
+    const digest = digestBytes(messageHashedBytes as Uint8Array | string)
 
-    const signature = wallet.signingKey.sign(messageHashedBytes)
-    const splittedSignature = Signature.from(signature)
+    if (digest.length !== 32) {
+      throw invalidArgument('invalid digest length', 'digest')
+    }
 
-    return getBytes(concat([splittedSignature.r, splittedSignature.s]))
+    return secp256k1.sign(digest, keyOf(this)).toCompactRawBytes()
   }
 
   /**
@@ -193,14 +286,8 @@ export class PrivateKey {
    * @returns {Uint8Array} a signature of this private key over the given message
    */
   signHashedEcda(messageHashedBytes: Uint8Array): Uint8Array {
-    const { wallet } = this
-
-    const privateKeyHex = wallet.privateKey.startsWith('0x')
-      ? wallet.privateKey.slice(2)
-      : wallet.privateKey
-    const privateKey = hexToUint8Array(privateKeyHex)
     // @noble/curves: sign() returns Signature object
-    const signature = secp256k1.sign(messageHashedBytes, privateKey)
+    const signature = secp256k1.sign(messageHashedBytes, keyOf(this))
 
     return signature.toCompactRawBytes()
   }
@@ -213,19 +300,12 @@ export class PrivateKey {
   async signTypedData(
     eip712Data: TypedDataDefinition | any,
   ): Promise<Uint8Array> {
-    const { wallet } = this
-
-    const privateKeyHex = wallet.privateKey.startsWith('0x')
-      ? wallet.privateKey.slice(2)
-      : wallet.privateKey
-
     // Use viem's hashTypedData but with sanitized data to match @metamask/eth-sig-util behavior
     const sanitizedData = TypedDataUtilsSanitizeData(eip712Data)
     const msgHashBytes = hashTypedData(sanitizedData)
 
-    const privateKey = hexToUint8Array(privateKeyHex)
     // @noble/curves: sign() returns Signature object with recovery property
-    const sig = secp256k1.sign(toBytes(msgHashBytes), privateKey)
+    const sig = secp256k1.sign(toBytes(msgHashBytes), keyOf(this))
 
     // Append recovery ID to match @metamask/eth-sig-util format
     const signature = sig.toCompactRawBytes()
@@ -242,14 +322,8 @@ export class PrivateKey {
    * @returns {Uint8Array} a signature of this private key over the given message
    */
   signHashedTypedData(eip712Data: Uint8Array): Uint8Array {
-    const { wallet } = this
-
-    const privateKeyHex = wallet.privateKey.startsWith('0x')
-      ? wallet.privateKey.slice(2)
-      : wallet.privateKey
-    const privateKey = hexToUint8Array(privateKeyHex)
     // @noble/curves: sign() returns Signature object
-    const signature = secp256k1.sign(eip712Data, privateKey)
+    const signature = secp256k1.sign(eip712Data, keyOf(this))
 
     return signature.toCompactRawBytes()
   }

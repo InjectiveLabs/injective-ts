@@ -49,3 +49,6 @@ jobs:
 
       - name: Lint
         run: pnpm lint --concurrency=1
+
+      - name: Built-package tests
+        run: pnpm test:dist

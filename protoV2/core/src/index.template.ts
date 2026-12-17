@@ -83,16 +83,6 @@ export * as InjectiveInsuranceV1Beta1TxPb from "./generated/injective/insurance/
 export { MsgClient as InjectiveInsuranceV1Beta1MsgClient } from "./generated/injective/insurance/v1beta1/tx_pb.client.js";
 export { QueryClient as InjectiveInsuranceV1Beta1QueryClient } from "./generated/injective/insurance/v1beta1/query_pb.client.js";
 
-// ocr v1beta1
-export * as InjectiveOcrV1Beta1GenesisPb from "./generated/injective/ocr/v1beta1/genesis_pb.js";
-export * as InjectiveOcrV1Beta1OcrPb from "./generated/injective/ocr/v1beta1/ocr_pb.js";
-export * as InjectiveOcrV1Beta1QueryPb from "./generated/injective/ocr/v1beta1/query_pb.js";
-export * as InjectiveOcrV1Beta1TxPb from "./generated/injective/ocr/v1beta1/tx_pb.js";
-
-// ocr v1beta1 clients
-export { MsgClient as InjectiveOcrV1Beta1MsgClient } from "./generated/injective/ocr/v1beta1/tx_pb.client.js";
-export { QueryClient as InjectiveOcrV1Beta1QueryClient } from "./generated/injective/ocr/v1beta1/query_pb.client.js";
-
 // oracle v1beta1
 export * as InjectiveOracleV1Beta1EventsPb from "./generated/injective/oracle/v1beta1/events_pb.js";
 export * as InjectiveOracleV1Beta1GenesisPb from "./generated/injective/oracle/v1beta1/genesis_pb.js";
@@ -185,7 +175,6 @@ export * as InjectiveWasmxV1WasmxPb from "./generated/injective/wasmx/v1/wasmx_p
 
 // WASM clients
 export { MsgClient as InjectiveWasmV1MsgClient } from "./generated/injective/wasmx/v1/tx_pb.client.js";
-export { QueryClient as InjectiveWasmV1QueryClient } from "./generated/injective/wasmx/v1/query_pb.client.js";
 
 // cosmos/auth
 export * as CosmosAuthV1Beta1AuthPb from "./generated/cosmos/auth/v1beta1/auth_pb.js";

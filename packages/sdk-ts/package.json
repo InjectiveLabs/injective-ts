@@ -453,8 +453,7 @@
         "types": "./dist/cjs/service.d.cts",
         "default": "./dist/cjs/service.cjs"
       }
-    },
-    "./src/*": "./src/*"
+    }
   },
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.js",
@@ -485,9 +484,6 @@
     "@injectivelabs/abacus-proto-ts-v2": "1.17.5",
     "@injectivelabs/core-proto-ts-v2": "1.21.0",
     "@injectivelabs/exceptions": "workspace:*",
-    "@injectivelabs/grpc-web": "^0.0.1",
-    "@injectivelabs/grpc-web-node-http-transport": "^0.0.2",
-    "@injectivelabs/grpc-web-react-native-transport": "^0.0.2",
     "@injectivelabs/indexer-proto-ts-v2": "1.21.4",
     "@injectivelabs/mito-proto-ts-v2": "1.17.3",
     "@injectivelabs/networks": "workspace:*",
@@ -503,10 +499,10 @@
     "@protobuf-ts/runtime": "^2.11.1",
     "@protobuf-ts/runtime-rpc": "^2.11.1",
     "@scure/base": "catalog:",
+    "@scure/bip32": "catalog:",
     "@scure/bip39": "catalog:",
     "axios": "catalog:",
     "cosmjs-types": "0.11.0",
-    "ethers": "catalog:",
     "eventemitter3": "catalog:",
     "http-status-codes": "catalog:",
     "rxjs": "7.8.2",
@@ -518,5 +514,8 @@
   },
   "_moduleAliases": {
     "~sdk-ts": "dist"
+  },
+  "devDependencies": {
+    "ethers": "catalog:"
   }
 }

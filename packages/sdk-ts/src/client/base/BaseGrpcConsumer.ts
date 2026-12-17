@@ -50,7 +50,7 @@ const GRPC_STATUS_CODE_BY_NAME: Partial<Record<string, GrpcStatusCode>> = {
 }
 
 const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
-  Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
+  /*#__PURE__*/ Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
     (statusNameMap, [statusName, statusCode]) => {
       if (statusCode === undefined) {
         return statusNameMap
@@ -63,7 +63,7 @@ const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
     {} as Partial<Record<GrpcStatusCode, string>>,
   )
 
-const GRPC_RETRYABLE_STATUS_CODES = new Set<GrpcStatusCode>([
+const GRPC_RETRYABLE_STATUS_CODES = /*#__PURE__*/ new Set<GrpcStatusCode>([
   GrpcStatusCode.UNAVAILABLE,
   GrpcStatusCode.DEADLINE_EXCEEDED,
   GrpcStatusCode.RESOURCE_EXHAUSTED,

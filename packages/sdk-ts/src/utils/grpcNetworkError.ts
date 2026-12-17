@@ -5,7 +5,7 @@ import { RpcError } from '@protobuf-ts/runtime-rpc'
  * which is indistinguishable from a server-sent INTERNAL status. The marker is
  * set at the fetch boundary, where we still see the original `TypeError`.
  */
-const networkErrors = new WeakSet<RpcError>()
+const networkErrors = /*#__PURE__*/ new WeakSet<RpcError>()
 
 export const isGrpcWebNetworkError = (error: unknown): boolean =>
   error instanceof RpcError && networkErrors.has(error)

@@ -3,7 +3,7 @@ import type {
   TransactionChainErrorModule,
 } from '../types/index.js'
 
-interface ChainErrorDefinition {
+export interface ChainErrorDefinition {
   code: ErrorContextCode
   message: string
   match?: string

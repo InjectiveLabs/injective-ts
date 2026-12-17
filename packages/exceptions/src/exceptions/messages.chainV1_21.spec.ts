@@ -1,4 +1,6 @@
-import { chainModuleCodeErrorMessagesMap } from './messages.js'
+import { getChainErrorMaps } from './messages.js'
+
+const chainModuleCodeErrorMessagesMap = getChainErrorMaps().byModuleCode
 import { mapFailedTransactionMessageFromString } from './utils/maps.js'
 import {
   ChainCosmosErrorCode,
