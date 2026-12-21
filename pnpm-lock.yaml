@@ -259,8 +259,8 @@ importers:
         specifier: ^0.0.2
         version: 0.0.2(@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4))
       '@injectivelabs/indexer-proto-ts-v2':
-        specifier: 1.21.4
-        version: 1.21.4
+        specifier: 1.21.5
+        version: 1.21.5
       '@injectivelabs/mito-proto-ts-v2':
         specifier: 1.17.3
         version: 1.17.3
@@ -1200,8 +1200,8 @@ packages:
     peerDependencies:
       google-protobuf: ^3.14.0
 
-  '@injectivelabs/indexer-proto-ts-v2@1.21.4':
-    resolution: {integrity: sha512-Mw2n2FJdOCRizHhax/3/WzqlLYkClMgU4wkFFFGvo1xSzMi0gyETYbghTSxjQDWKq6431X3pVOdHWBdE2FemMQ==}
+  '@injectivelabs/indexer-proto-ts-v2@1.21.5':
+    resolution: {integrity: sha512-h+08KQqbU3LaOUcNj1E7cqMZ3Ip47nBu/6c3kfdGjqc/7+dqiBJO6A/lipUZmdIPTqmpC8R30/WVKGaDuUPggQ==}
 
   '@injectivelabs/mito-proto-ts-v2@1.17.3':
     resolution: {integrity: sha512-Fo6k1MCPT3CKUS9tbMbl/poGv7R8KHtA7RfU7mvxxVWS7MpF+LLZA6UgegfEA1iiJgIrhe+eEwEvhIOe6SiUzw==}
@@ -8689,7 +8689,7 @@ snapshots:
       browser-headers: 0.4.1
       google-protobuf: 3.21.4
 
-  '@injectivelabs/indexer-proto-ts-v2@1.21.4':
+  '@injectivelabs/indexer-proto-ts-v2@1.21.5':
     dependencies:
       '@protobuf-ts/grpcweb-transport': 2.11.1
       '@protobuf-ts/runtime': 2.11.1
