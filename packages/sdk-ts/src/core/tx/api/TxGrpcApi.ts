@@ -278,10 +278,9 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
   }
 
   /**
-   * Runs two staggered observations using the baseline Promise.all semantics:
-   * both branches settle, the first branch result is preferred (`a ?? b`), and
-   * a TransactionException from either branch fails the attempt even when the
-   * other branch already succeeded.
+   * Runs two staggered observations. The first branch that finds the
+   * transaction wins and aborts the other; a TransactionException from either
+   * branch fails the attempt; when both miss, the attempt resolves to `null`.
    *
    * Cancellation is separate from result selection: a fresh attempt controller
    * aborts both in-flight branches on caller cancellation or the attempt
@@ -316,7 +315,6 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
     const attemptSignal = attemptSignals.signal
 
     return new Promise<TxResponse | null>((resolve, reject) => {
-      const results: Array<TxResponse | null> = [null, null]
       let settled = false
       let finishedCount = 0
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -338,7 +336,7 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
         }
       }
 
-      function finishNull() {
+      function finishResolve(tx: TxResponse | null) {
         if (settled) {
           return
         }
@@ -346,7 +344,7 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
         settled = true
         abortAttempt()
         cleanup()
-        resolve(null)
+        resolve(tx)
       }
 
       function finishReject(error: Error) {
@@ -369,7 +367,7 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
 
         settled = true
         cleanup()
-        resolve(results[0] ?? results[1])
+        resolve(null)
       }
 
       function onAbort() {
@@ -393,7 +391,11 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
             return
           }
 
-          results[index] = tx ?? null
+          if (tx) {
+            finishResolve(tx)
+            return
+          }
+
           finishBranch()
         } catch (e: unknown) {
           if (settled) {
@@ -418,7 +420,6 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
             return
           }
 
-          results[index] = null
           finishBranch()
         }
       }
@@ -433,7 +434,7 @@ export class TxGrpcApi extends BaseGrpcConsumer implements TxConcreteApi {
       }
 
       timer = setTimeout(() => {
-        finishNull()
+        finishResolve(null)
       }, timeout)
 
       void runBranch(0)
