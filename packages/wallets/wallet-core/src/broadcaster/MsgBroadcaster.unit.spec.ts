@@ -1636,3 +1636,204 @@ describe('MsgBroadcaster direct sign fee delegation', () => {
     )
   })
 })
+
+describe('MsgBroadcaster gateway sequence and onBroadcast', () => {
+  const ethereumAddress = '0x0000000000000000000000000000000000000001'
+
+  const createGatewayBroadcaster = () => {
+    const walletStrategy = createMockWalletStrategy()
+
+    walletStrategy.wallet = Wallet.PrivateKey
+    ;(walletStrategy as any).signEip712TypedData = vi
+      .fn()
+      .mockResolvedValue('0xsignature')
+
+    return new MsgBroadcaster({ network: Network.Devnet, walletStrategy })
+  }
+
+  const mockGateway = (txHash = 'GATEWAY_HASH') => {
+    const prepareTxRequest = vi
+      .spyOn(IndexerGrpcWeb3GwApi.prototype, 'prepareTxRequest')
+      .mockResolvedValue({ data: '{}' } as any)
+    const broadcastTxRequest = vi
+      .spyOn(IndexerGrpcWeb3GwApi.prototype, 'broadcastTxRequest')
+      .mockResolvedValue({ txHash } as any)
+
+    return { prepareTxRequest, broadcastTxRequest }
+  }
+
+  it('passes the caller account details and skipSimulation to the gateway', async () => {
+    const broadcaster = createGatewayBroadcaster()
+    const { prepareTxRequest } = mockGateway()
+
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockResolvedValue(makeTxResponse('GATEWAY_HASH'))
+
+    await (broadcaster as any).broadcastEip712WithFeeDelegation({
+      msgs: makeFixedGasMessage(),
+      ethereumAddress,
+      injectiveAddress: 'inj1test',
+      latestHeight: 100,
+      gas: { gas: 150_000 },
+      skipGatewaySimulation: true,
+      accountDetails: makeBaseAccount({ sequence: 7, accountNumber: 3 }),
+    })
+
+    expect(prepareTxRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gasLimit: 150_000,
+        estimateGas: false,
+        skipSimulation: true,
+        sequence: 7,
+        accountNumber: 3,
+      }),
+    )
+  })
+
+  it('keeps gateway simulation and chain sequence by default', async () => {
+    const broadcaster = createGatewayBroadcaster()
+    const { prepareTxRequest } = mockGateway()
+
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockResolvedValue(makeTxResponse('GATEWAY_HASH'))
+
+    await (broadcaster as any).broadcastEip712WithFeeDelegation({
+      msgs: makeFixedGasMessage(),
+      ethereumAddress,
+      injectiveAddress: 'inj1test',
+      latestHeight: 100,
+      gas: { gas: 150_000 },
+    })
+
+    const args = prepareTxRequest.mock.calls[0][0]
+
+    expect(args.estimateGas).toBe(true)
+    expect(args.skipSimulation).toBe(false)
+    expect(args.sequence).toBeUndefined()
+    expect(args.accountNumber).toBeUndefined()
+    expect(args.gasLimit).not.toBe(150_000)
+  })
+
+  it('calls onBroadcast with the gateway tx hash before awaiting inclusion', async () => {
+    const broadcaster = createGatewayBroadcaster()
+    const order: string[] = []
+
+    mockGateway('GATEWAY_HASH')
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockImplementation(async () => {
+      order.push('inclusion')
+
+      return makeTxResponse('GATEWAY_HASH')
+    })
+
+    const onBroadcast = vi.fn((txHash: string) => {
+      order.push(`synced:${txHash}`)
+    })
+
+    await (broadcaster as any).broadcastEip712WithFeeDelegation({
+      msgs: makeFixedGasMessage(),
+      ethereumAddress,
+      injectiveAddress: 'inj1test',
+      latestHeight: 100,
+      onBroadcast,
+    })
+
+    expect(onBroadcast).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['synced:GATEWAY_HASH', 'inclusion'])
+    expect(broadcaster.walletStrategy.emit).toHaveBeenCalledWith(
+      WalletStrategyEmitterEventType.TransactionBroadcastSynced,
+    )
+  })
+
+  it('ignores errors thrown by onBroadcast', async () => {
+    const broadcaster = createGatewayBroadcaster()
+
+    mockGateway('GATEWAY_HASH')
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockResolvedValue(makeTxResponse('GATEWAY_HASH'))
+
+    await expect(
+      (broadcaster as any).broadcastEip712WithFeeDelegation({
+        msgs: makeFixedGasMessage(),
+        ethereumAddress,
+        injectiveAddress: 'inj1test',
+        latestHeight: 100,
+        onBroadcast: () => {
+          throw new Error('consumer bug')
+        },
+      }),
+    ).resolves.toMatchObject({ txHash: 'GATEWAY_HASH' })
+  })
+
+  it('calls onBroadcast with the tx hash on the direct sign route', async () => {
+    const broadcaster = new MsgBroadcaster({
+      network: Network.Devnet,
+      walletStrategy: createMockWalletStrategy(),
+      simulateTx: false,
+    })
+    const onBroadcast = vi.fn()
+
+    vi.mocked(broadcaster.walletStrategy.sendTransaction).mockImplementation(
+      async (_tx: any, options: any) => {
+        options.onBroadcast?.('DIRECT_HASH')
+
+        return makeTxResponse('DIRECT_HASH')
+      },
+    )
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'prepareTxInclusionWaiter',
+    ).mockResolvedValue({
+      wait: vi.fn().mockResolvedValue(makeTxResponse('DIRECT_HASH')),
+      close: vi.fn(),
+    })
+
+    await broadcaster.broadcastV2({
+      msgs: makeMessage(),
+      injectiveAddress: 'inj17gkuet8f6pssxd8nycm3qr9d9y699rupv6397z',
+      accountDetails: makeBaseAccount() as any,
+      latestHeight: 100,
+      onBroadcast,
+    })
+
+    expect(onBroadcast).toHaveBeenCalledWith('DIRECT_HASH')
+  })
+
+  it('calls onBroadcast from broadcastWithFeePayerSig', async () => {
+    const broadcaster = new MsgBroadcaster({
+      network: Network.Devnet,
+      walletStrategy: createMockWalletStrategy(),
+    })
+    const onBroadcast = vi.fn()
+
+    vi.spyOn(PrivateKey, 'fromHex').mockReturnValue({
+      toHex: () => '0x' + 'ab'.repeat(20),
+      sign: vi.fn().mockResolvedValue(new Uint8Array(64)),
+    } as any)
+    vi.spyOn(TxGrpcApi.prototype, 'broadcast').mockImplementation(
+      async (_txRaw, options) => {
+        options?.onBroadcast?.('FEE_PAYER_HASH')
+
+        return makeTxResponse('FEE_PAYER_HASH')
+      },
+    )
+
+    await broadcaster.broadcastWithFeePayerSig({
+      tx: makeValidTxRawBytes(),
+      privateKey: '0x' + 'ab'.repeat(32),
+      feePayerSig: 'bW9ja1NpZw==',
+      accountNumber: 1,
+      onBroadcast,
+    })
+
+    expect(onBroadcast).toHaveBeenCalledWith('FEE_PAYER_HASH')
+  })
+})

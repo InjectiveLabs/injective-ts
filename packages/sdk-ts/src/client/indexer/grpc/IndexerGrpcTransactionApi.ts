@@ -41,6 +41,18 @@ interface PrepareTxArgs {
   feePrice?: string
   /** Omitted = gateway default (v2). 'v3' needs the gateway's EIP712 v3 flag. */
   eip712Version?: EIP712WrapperVersion
+  /**
+   * Signer's sequence and account number. The gateway uses them only when
+   * both are set; otherwise it reads the committed values from the chain.
+   * Pass them to sign ahead of txs that are still waiting for inclusion.
+   */
+  sequence?: number
+  accountNumber?: number
+  /**
+   * Skip the gateway's gas simulation and use `gasLimit` as the tx gas.
+   * The gateway still caps it at its fee payer's maximum gas.
+   */
+  skipSimulation?: boolean
 }
 
 /**
@@ -66,6 +78,9 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
       feePrice = DEFAULT_BRIDGE_FEE_PRICE,
       timeoutHeight,
       eip712Version,
+      sequence,
+      accountNumber,
+      skipSimulation = false,
     } = args
     const txFeeAmount = CosmosBaseV1Beta1CoinPb.Coin.create()
     txFeeAmount.denom = feeDenom
@@ -74,7 +89,7 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
     const cosmosTxFee = InjectiveExchangeRpcPb.CosmosTxFee.create()
     cosmosTxFee.price = [txFeeAmount]
 
-    if (!estimateGas) {
+    if (!estimateGas || skipSimulation) {
       cosmosTxFee.gas = BigInt(gasLimit)
     }
 
@@ -100,6 +115,15 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
 
     if (eip712Version) {
       prepareTxRequest.eip712Wrapper = eip712Version
+    }
+
+    if (sequence !== undefined && accountNumber !== undefined) {
+      prepareTxRequest.sequence = BigInt(sequence)
+      prepareTxRequest.accountNumber = BigInt(accountNumber)
+    }
+
+    if (skipSimulation) {
+      prepareTxRequest.skipSimulation = true
     }
 
     const response = await this.executeGrpcCall<

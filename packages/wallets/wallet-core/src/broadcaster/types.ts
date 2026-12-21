@@ -25,6 +25,19 @@ export interface MsgBroadcasterTxOptions {
     feePayer?: string
     granter?: string
   }
+  /**
+   * Called with the tx hash once the node accepts the tx into its mempool
+   * (CheckTx passed), before inclusion is awaited. Errors it throws are
+   * ignored, so they can't fail a tx that is already broadcast.
+   */
+  onBroadcast?: (txHash: string) => void
+  /**
+   * Fee delegation through the Web3Gateway (EIP-712 wallets): skip the
+   * gateway's gas simulation and use the resolved gas limit (`gas.gas`, the
+   * fixed gas preset or the default for the messages). The gateway caps it
+   * at its fee payer's maximum gas. A tx with too little gas fails on chain.
+   */
+  skipGatewaySimulation?: boolean
 }
 
 export interface MsgBroadcasterTxOptionsWithAddresses extends MsgBroadcasterTxOptions {
