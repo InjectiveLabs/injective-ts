@@ -34,8 +34,10 @@ export interface MsgBroadcasterTxOptions {
   /**
    * Fee delegation through the Web3Gateway (EIP-712 wallets): skip the
    * gateway's gas simulation and use the resolved gas limit (`gas.gas`, the
-   * fixed gas preset or the default for the messages). The gateway caps it
-   * at its fee payer's maximum gas. A tx with too little gas fails on chain.
+   * fixed gas preset or the default for the messages). Fee delegation is
+   * required: the gateway rejects a gas limit above its fee payer's maximum
+   * instead of preparing a tx the signer pays for. A tx with too little gas
+   * fails on chain.
    */
   skipGatewaySimulation?: boolean
 }

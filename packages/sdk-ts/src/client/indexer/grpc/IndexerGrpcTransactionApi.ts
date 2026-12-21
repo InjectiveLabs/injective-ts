@@ -42,17 +42,25 @@ interface PrepareTxArgs {
   /** Omitted = gateway default (v2). 'v3' needs the gateway's EIP712 v3 flag. */
   eip712Version?: EIP712WrapperVersion
   /**
-   * Signer's sequence and account number. The gateway uses them only when
-   * both are set; otherwise it reads the committed values from the chain.
-   * Pass them to sign ahead of txs that are still waiting for inclusion.
+   * Signer's sequence and account number for the tx. Without them the
+   * gateway reads the committed values from the chain. Pass them to sign
+   * ahead of txs that are still waiting for inclusion.
    */
-  sequence?: number
-  accountNumber?: number
+  accountDetails?: {
+    sequence: number
+    accountNumber: number
+  }
   /**
    * Skip the gateway's gas simulation and use `gasLimit` as the tx gas.
-   * The gateway still caps it at its fee payer's maximum gas.
+   * Above the gateway's fee payer maximum gas the gateway drops fee
+   * delegation and the signer pays, unless `delegateFee` is set.
    */
   skipSimulation?: boolean
+  /**
+   * Require fee delegation: the gateway rejects the request instead of
+   * preparing a tx the signer pays for.
+   */
+  delegateFee?: boolean
 }
 
 /**
@@ -78,9 +86,9 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
       feePrice = DEFAULT_BRIDGE_FEE_PRICE,
       timeoutHeight,
       eip712Version,
-      sequence,
-      accountNumber,
+      accountDetails,
       skipSimulation = false,
+      delegateFee = false,
     } = args
     const txFeeAmount = CosmosBaseV1Beta1CoinPb.Coin.create()
     txFeeAmount.denom = feeDenom
@@ -91,6 +99,10 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
 
     if (!estimateGas || skipSimulation) {
       cosmosTxFee.gas = BigInt(gasLimit)
+    }
+
+    if (delegateFee) {
+      cosmosTxFee.delegateFee = true
     }
 
     const prepareTxRequest = InjectiveExchangeRpcPb.PrepareTxRequest.create()
@@ -117,9 +129,9 @@ export class IndexerGrpcTransactionApi extends BaseIndexerGrpcConsumer {
       prepareTxRequest.eip712Wrapper = eip712Version
     }
 
-    if (sequence !== undefined && accountNumber !== undefined) {
-      prepareTxRequest.sequence = BigInt(sequence)
-      prepareTxRequest.accountNumber = BigInt(accountNumber)
+    if (accountDetails) {
+      prepareTxRequest.sequence = BigInt(accountDetails.sequence)
+      prepareTxRequest.accountNumber = BigInt(accountDetails.accountNumber)
     }
 
     if (skipSimulation) {

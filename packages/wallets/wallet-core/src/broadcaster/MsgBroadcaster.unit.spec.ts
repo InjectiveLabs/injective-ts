@@ -3,10 +3,6 @@ import { Network } from '@injectivelabs/networks'
 import { PublicKey, PrivateKey } from '@injectivelabs/sdk-ts/core/accounts'
 import { IndexerGrpcWeb3GwApi } from '@injectivelabs/sdk-ts/client/indexer'
 import {
-  GeneralException,
-  TransactionException,
-} from '@injectivelabs/exceptions'
-import {
   Wallet,
   WalletStrategyEmitterEventType,
 } from '@injectivelabs/wallet-base'
@@ -27,6 +23,12 @@ import {
   isAbortError,
   DEFAULT_EXCHANGE_LIMIT,
 } from '@injectivelabs/utils'
+import {
+  GeneralException,
+  ChainCosmosErrorCode,
+  TransactionException,
+  TransactionChainErrorModule,
+} from '@injectivelabs/exceptions'
 import {
   TxClient,
   TxGrpcApi,
@@ -1686,8 +1688,8 @@ describe('MsgBroadcaster gateway sequence and onBroadcast', () => {
         gasLimit: 150_000,
         estimateGas: false,
         skipSimulation: true,
-        sequence: 7,
-        accountNumber: 3,
+        delegateFee: true,
+        accountDetails: { sequence: 7, accountNumber: 3 },
       }),
     )
   })
@@ -1713,8 +1715,8 @@ describe('MsgBroadcaster gateway sequence and onBroadcast', () => {
 
     expect(args.estimateGas).toBe(true)
     expect(args.skipSimulation).toBe(false)
-    expect(args.sequence).toBeUndefined()
-    expect(args.accountNumber).toBeUndefined()
+    expect(args.delegateFee).toBe(false)
+    expect(args.accountDetails).toBeUndefined()
     expect(args.gasLimit).not.toBe(150_000)
   })
 
@@ -1805,6 +1807,194 @@ describe('MsgBroadcaster gateway sequence and onBroadcast', () => {
     })
 
     expect(onBroadcast).toHaveBeenCalledWith('DIRECT_HASH')
+  })
+
+  const mempoolFullError = () =>
+    new TransactionException(new Error('mempool is full'), {
+      contextModule: TransactionChainErrorModule.CosmosSdk,
+      contextCode: ChainCosmosErrorCode.ErrMempoolIsFull,
+    })
+
+  const disableRetryDelay = (broadcaster: MsgBroadcaster) => {
+    Object.values(broadcaster.retriesOnError).forEach((config) => {
+      config.timeout = 0
+    })
+  }
+
+  it('does not sign when the gateway refuses the required delegation', async () => {
+    const broadcaster = createGatewayBroadcaster()
+
+    vi.spyOn(
+      IndexerGrpcWeb3GwApi.prototype,
+      'prepareTxRequest',
+    ).mockRejectedValue(
+      new GeneralException(
+        new Error(
+          'explicitly requested fee delegation, but fee delegation is not available',
+        ),
+      ),
+    )
+
+    await expect(
+      broadcaster.broadcastWithFeeDelegation({
+        msgs: makeFixedGasMessage(),
+        injectiveAddress: 'inj17gkuet8f6pssxd8nycm3qr9d9y699rupv6397z',
+        latestHeight: 100,
+        gas: { gas: 10_000_000 },
+        skipGatewaySimulation: true,
+      }),
+    ).rejects.toThrow('fee delegation is not available')
+    expect(
+      (broadcaster.walletStrategy as any).signEip712TypedData,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('routes a gateway retry after mempool full through onBroadcast and inclusion', async () => {
+    const broadcaster = createGatewayBroadcaster()
+    const order: string[] = []
+
+    disableRetryDelay(broadcaster)
+    vi.spyOn(
+      IndexerGrpcWeb3GwApi.prototype,
+      'prepareTxRequest',
+    ).mockResolvedValue({ data: '{}' } as any)
+    const broadcastTxRequest = vi
+      .spyOn(IndexerGrpcWeb3GwApi.prototype, 'broadcastTxRequest')
+      .mockRejectedValueOnce(mempoolFullError())
+      .mockResolvedValueOnce({ txHash: 'RETRIED_HASH' } as any)
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockImplementation(async () => {
+      order.push('inclusion')
+
+      return makeTxResponse('RETRIED_HASH')
+    })
+
+    const result = await (broadcaster as any).broadcastEip712WithFeeDelegation({
+      msgs: makeFixedGasMessage(),
+      ethereumAddress,
+      injectiveAddress: 'inj1test',
+      latestHeight: 100,
+      onBroadcast: (txHash: string) => order.push(`synced:${txHash}`),
+    })
+
+    expect(broadcastTxRequest).toHaveBeenCalledTimes(2)
+    expect(order).toEqual(['synced:RETRIED_HASH', 'inclusion'])
+    expect(result).toMatchObject({ txHash: 'RETRIED_HASH', height: 100 })
+    expect(broadcaster.walletStrategy.emit).toHaveBeenCalledWith(
+      WalletStrategyEmitterEventType.TransactionBroadcastEnd,
+    )
+  })
+
+  it('routes a direct sign fee delegation retry through onBroadcast and inclusion', async () => {
+    const walletStrategy = createMockWalletStrategy()
+    const broadcaster = new MsgBroadcaster({
+      network: Network.Devnet,
+      walletStrategy,
+      simulateTx: false,
+    })
+    const order: string[] = []
+    const close = vi.fn()
+
+    disableRetryDelay(broadcaster)
+    vi.spyOn(PublicKey, 'fromBase64').mockReturnValue({
+      toAddress: () => ({ address: 'inj1feepayer' }),
+      toBase64: () => 'mockFeePayerPubKeyBase64',
+    } as any)
+    vi.spyOn(ChainGrpcAuthApi.prototype, 'fetchAccount').mockResolvedValue({
+      baseAccount: { accountNumber: 2, sequence: 3 },
+    } as any)
+    vi.spyOn(broadcaster as any, 'fetchFeePayerPubKey').mockResolvedValue(
+      'mockFeePayerPubKeyBase64',
+    )
+    vi.spyOn(broadcaster as any, 'getTxWithSignersAndStdFee').mockResolvedValue(
+      { txRaw: CosmosTxV1Beta1TxPb.TxRaw.create(), stdFee: {} },
+    )
+    vi.spyOn(broadcaster as any, 'prepareTxInclusionWaiter').mockResolvedValue({
+      close,
+      wait: vi.fn(),
+    })
+    vi.spyOn(
+      broadcaster as any,
+      'waitForPreparedTxInclusion',
+    ).mockImplementation(async () => {
+      order.push('inclusion')
+
+      return makeTxResponse('RETRIED_HASH')
+    })
+    const broadcastCosmosTxRequest = vi
+      .spyOn(IndexerGrpcWeb3GwApi.prototype, 'broadcastCosmosTxRequest')
+      .mockRejectedValueOnce(mempoolFullError())
+      .mockResolvedValueOnce({ txHash: 'RETRIED_HASH' } as any)
+
+    const result = await (
+      broadcaster as any
+    ).broadcastDirectSignWithFeeDelegation({
+      msgs: makeMessage(),
+      ethereumAddress,
+      injectiveAddress: 'inj1test',
+      latestHeight: 100,
+      accountDetails: makeBaseAccount(),
+      onBroadcast: (txHash: string) => order.push(`synced:${txHash}`),
+    })
+
+    expect(broadcastCosmosTxRequest).toHaveBeenCalledTimes(2)
+    expect(close).not.toHaveBeenCalled()
+    expect(order).toEqual(['synced:RETRIED_HASH', 'inclusion'])
+    expect(result).toMatchObject({ txHash: 'RETRIED_HASH', height: 100 })
+  })
+
+  it('does not resubmit when inclusion fails after the tx was accepted', async () => {
+    const broadcaster = createGatewayBroadcaster()
+
+    disableRetryDelay(broadcaster)
+    const { broadcastTxRequest } = mockGateway('GATEWAY_HASH')
+
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockRejectedValue(mempoolFullError())
+
+    await expect(
+      (broadcaster as any).broadcastEip712WithFeeDelegation({
+        msgs: makeFixedGasMessage(),
+        ethereumAddress,
+        injectiveAddress: 'inj1test',
+        latestHeight: 100,
+      }),
+    ).rejects.toThrow('mempool is full')
+    expect(broadcastTxRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores rejections from an async onBroadcast', async () => {
+    const broadcaster = createGatewayBroadcaster()
+    const unhandled = vi.fn()
+
+    process.on('unhandledRejection', unhandled)
+    mockGateway('GATEWAY_HASH')
+    vi.spyOn(
+      MsgBroadcaster.prototype as any,
+      'waitForTxInclusion',
+    ).mockResolvedValue(makeTxResponse('GATEWAY_HASH'))
+
+    try {
+      await expect(
+        (broadcaster as any).broadcastEip712WithFeeDelegation({
+          msgs: makeFixedGasMessage(),
+          ethereumAddress,
+          injectiveAddress: 'inj1test',
+          latestHeight: 100,
+          onBroadcast: async () => {
+            throw new Error('async consumer bug')
+          },
+        }),
+      ).resolves.toMatchObject({ txHash: 'GATEWAY_HASH' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
   })
 
   it('calls onBroadcast from broadcastWithFeePayerSig', async () => {

@@ -506,9 +506,32 @@ export class MsgBroadcaster {
     )
 
     try {
-      tx.onBroadcast?.(txHash)
+      const result: unknown = tx.onBroadcast?.(txHash)
+
+      // An async callback fits the void type: drop its rejection too, without
+      // waiting for it before inclusion is tracked.
+      if (result instanceof Promise) {
+        result.catch(() => undefined)
+      }
     } catch {
       // Ignored: see the doc comment.
+    }
+  }
+
+  /**
+   * Submit a signed tx, retrying the submission alone on retryable errors
+   * (mempool full). Inclusion errors never reach here, so an accepted tx is
+   * never resubmitted.
+   */
+  private async submitWithRetry<T>(submit: () => Promise<T>): Promise<T> {
+    try {
+      return await submit()
+    } catch (e) {
+      if (isThrownException(e as Error)) {
+        return await this.retryOnException(e as ThrownException, submit)
+      }
+
+      throw e
     }
   }
 
@@ -929,8 +952,15 @@ export class MsgBroadcaster {
       gasLimit,
       estimateGas: estimateGas && !skipSimulation,
       skipSimulation,
-      sequence: tx.accountDetails?.sequence,
-      accountNumber: tx.accountDetails?.accountNumber,
+      /**
+       * Without simulation the gateway drops delegation for gas above its
+       * fee payer maximum. Require it, so the signer never pays unknowingly.
+       */
+      delegateFee: skipSimulation,
+      accountDetails: tx.accountDetails && {
+        sequence: tx.accountDetails.sequence,
+        accountNumber: tx.accountDetails.accountNumber,
+      },
       eip712Version: resolveEip712Version(
         walletStrategy.wallet,
         this.eip712Version,
@@ -960,7 +990,7 @@ export class MsgBroadcaster {
         WalletStrategyEmitterEventType.TransactionBroadcastStart,
       )
 
-      const response = await broadcast()
+      const response = await this.submitWithRetry(broadcast)
 
       this.emitBroadcastSynced(tx, response.txHash)
 
@@ -1013,8 +1043,6 @@ export class MsgBroadcaster {
 
           return await this.broadcastEip712WithFeeDelegation(tx)
         }
-
-        return await this.retryOnException(exception, broadcast)
       }
 
       throw e
@@ -1532,56 +1560,42 @@ export class MsgBroadcaster {
         },
       })
 
+    walletStrategy.emit(
+      WalletStrategyEmitterEventType.TransactionBroadcastStart,
+    )
+
+    const inclusionWaiter = await this.prepareTxInclusionWaiter({
+      tx,
+      txRawOrSignResponse: signedTxRaw,
+      timeout: txTimeoutTimeInMilliSeconds,
+    })
+
+    let response: Awaited<ReturnType<typeof broadcast>>
+
     try {
-      walletStrategy.emit(
-        WalletStrategyEmitterEventType.TransactionBroadcastStart,
-      )
-
-      const inclusionWaiter = await this.prepareTxInclusionWaiter({
-        tx,
-        txRawOrSignResponse: signedTxRaw,
-        timeout: txTimeoutTimeInMilliSeconds,
-      })
-
-      let response: Awaited<ReturnType<typeof broadcast>>
-
-      try {
-        response = await broadcast()
-      } catch (e) {
-        inclusionWaiter.close()
-        throw e
-      }
-
-      this.emitBroadcastSynced(tx, response.txHash)
-
-      // Re-enable tx gas check removed above
-      if (cosmosWallet?.enableGasCheck) {
-        cosmosWallet.enableGasCheck(chainId)
-      }
-
-      const confirmedTx = await this.waitForPreparedTxInclusion({
-        tx,
-        inclusionWaiter,
-        responseTxHash: response.txHash,
-        timeout: txTimeoutTimeInMilliSeconds,
-      })
-
-      walletStrategy.emit(
-        WalletStrategyEmitterEventType.TransactionBroadcastEnd,
-      )
-
-      return confirmedTx
+      response = await this.submitWithRetry(broadcast)
     } catch (e) {
-      const error = e as any
-
-      if (isThrownException(error)) {
-        const exception = error as ThrownException
-
-        return await this.retryOnException(exception, broadcast)
-      }
-
+      inclusionWaiter.close()
       throw e
     }
+
+    this.emitBroadcastSynced(tx, response.txHash)
+
+    // Re-enable tx gas check removed above
+    if (cosmosWallet?.enableGasCheck) {
+      cosmosWallet.enableGasCheck(chainId)
+    }
+
+    const confirmedTx = await this.waitForPreparedTxInclusion({
+      tx,
+      inclusionWaiter,
+      responseTxHash: response.txHash,
+      timeout: txTimeoutTimeInMilliSeconds,
+    })
+
+    walletStrategy.emit(WalletStrategyEmitterEventType.TransactionBroadcastEnd)
+
+    return confirmedTx
   }
 
   /**

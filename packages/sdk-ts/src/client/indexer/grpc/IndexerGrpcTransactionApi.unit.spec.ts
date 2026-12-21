@@ -24,30 +24,23 @@ const capturePrepareTxRequest = async (
 }
 
 describe('IndexerGrpcTransactionApi.prepareTxRequest', () => {
-  it('leaves sequence, account number and skipSimulation unset by default', async () => {
+  it('leaves account details, skipSimulation and delegateFee unset by default', async () => {
     const request = await capturePrepareTxRequest({})
 
     expect(request.sequence).toBe(0n)
     expect(request.accountNumber).toBe(0n)
     expect(request.skipSimulation).toBe(false)
     expect(request.fee?.gas).toBe(0n)
+    expect(request.fee?.delegateFee).toBe(false)
   })
 
-  it('sends sequence and account number together', async () => {
+  it('sends the sequence and account number from account details', async () => {
     const request = await capturePrepareTxRequest({
-      sequence: 7,
-      accountNumber: 3,
+      accountDetails: { sequence: 7, accountNumber: 3 },
     })
 
     expect(request.sequence).toBe(7n)
     expect(request.accountNumber).toBe(3n)
-  })
-
-  it('sends neither when only one of them is given', async () => {
-    const request = await capturePrepareTxRequest({ sequence: 7 })
-
-    expect(request.sequence).toBe(0n)
-    expect(request.accountNumber).toBe(0n)
   })
 
   it('sends the gas limit with skipSimulation, even when estimateGas is on', async () => {
@@ -59,5 +52,11 @@ describe('IndexerGrpcTransactionApi.prepareTxRequest', () => {
 
     expect(request.skipSimulation).toBe(true)
     expect(request.fee?.gas).toBe(150_000n)
+  })
+
+  it('requires fee delegation when delegateFee is set', async () => {
+    const request = await capturePrepareTxRequest({ delegateFee: true })
+
+    expect(request.fee?.delegateFee).toBe(true)
   })
 })
