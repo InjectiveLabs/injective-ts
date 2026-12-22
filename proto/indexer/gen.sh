@@ -1,5 +1,5 @@
 # DEPRECATION WARNING
-echo "❌ ERROR: This script is deprecated, use protoV2/indexer/gen.sh instead" >&2
+echo "❌ ERROR: This script is deprecated, use 'pnpm protos:generate indexer' instead (see protoV2/README.md)" >&2
 exit 1
 
 ROOT_DIR=./proto/indexer

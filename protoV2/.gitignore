@@ -1,12 +1,11 @@
+node_modules/
+
 # Generated source files
 */src/generated/
-
-# Temporary proto files
-*/proto/
-*/gen/
+*/src/index.ts
 
 # Published package output
 */proto-ts/
+*/.candidate-*/
 
-# Old dist folder (if any)
-*/dist/
+*/verify-report.txt

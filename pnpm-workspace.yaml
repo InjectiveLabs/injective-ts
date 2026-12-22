@@ -1,7 +1,6 @@
 packages:
   - 'packages/*'
   - 'packages/wallets/*'
-  - 'protoV2/*/proto-ts'
 
 overrides:
   zod: 3.25.76
@@ -101,7 +100,9 @@ catalog:
   http-status-codes: ^2.3.0
 
   # Cryptography
-  '@noble/curves': ^1.9.0
-  '@noble/hashes': ^1.8.0
+  # noble/scure: the exact versions viem pins (viem 2.54.6), so apps install one copy. Bump with viem.
+  '@noble/curves': 1.9.1
+  '@noble/hashes': 1.8.0
   '@scure/base': ^1.2.6
-  '@scure/bip39': ^1.5.4
+  '@scure/bip32': 1.7.0
+  '@scure/bip39': 1.6.0

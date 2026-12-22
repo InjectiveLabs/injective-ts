@@ -73,21 +73,8 @@ export interface SendTransactionOptions {
   endpoints: SendTransactionEndpoints
 }
 
-export const TurnkeyProvider = {
-  Sms: 'sms',
-  Apple: 'apple',
-  Email: 'email',
-  Google: 'google',
-  Twitter: 'twitter',
-} as const
-
-export type TurnkeyProvider =
-  (typeof TurnkeyProvider)[keyof typeof TurnkeyProvider]
-
-export type TurnkeyOAuthProvider =
-  | typeof TurnkeyProvider.Apple
-  | typeof TurnkeyProvider.Google
-  | typeof TurnkeyProvider.Twitter
+export { TurnkeyProvider } from '../runtime-light.js'
+export type { TurnkeyOAuthProvider } from '../runtime-light.js'
 
 export type TurnkeySession = {
   sessionType: any

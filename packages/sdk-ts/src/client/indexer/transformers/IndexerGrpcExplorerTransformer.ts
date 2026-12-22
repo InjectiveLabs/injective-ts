@@ -39,7 +39,7 @@ import type {
   GrpcIndexerValidatorDescription,
 } from '../types/explorer.js'
 
-const ZERO_IN_BASE = toBigNumber(0)
+const ZERO_IN_BASE = /*#__PURE__*/ toBigNumber(0)
 
 type ContractTxV2Message = {
   type?: string

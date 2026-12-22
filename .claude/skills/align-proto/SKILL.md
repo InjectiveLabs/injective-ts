@@ -42,10 +42,10 @@ This skill is procedural and approval-gated. Do **not** collapse it into an end-
 
 ## Proto Source Packages
 
-- **Indexer**: generated from `protoV2/indexer/gen.sh`, source repo path `injective-indexer/api/gen/grpc/**/*.proto`
-- **Abacus**: generated from `protoV2/abacus/gen.sh`, source repo path `injective-abacus/api/gen/grpc/points_svc/pb/**/*.proto`
-- **TC Abacus**: generated from `protoV2/tcAbacus/gen.sh`, source repo path `injective-abacus/api/gen_tc/gen/grpc/injective_tc_abacus_rpc/pb/**/*.proto`
-- **Platform Services**: generated from `protoV2/platform-services/gen.sh`, source repo path `platform-services/api/gen/grpc/**/*.proto`
+- **Indexer**: generated with `pnpm protos:generate indexer`, source repo path `injective-indexer/api/gen/grpc/**/*.proto`
+- **Abacus**: generated with `pnpm protos:generate abacus`, source repo path `injective-abacus/api/gen/grpc/points_svc/pb/**/*.proto`
+- **TC Abacus**: generated with `pnpm protos:generate tcAbacus`, source repo path `injective-abacus/api/gen_tc/gen/grpc/injective_tc_abacus_rpc/pb/**/*.proto`
+- **Platform Services**: generated with `pnpm protos:generate platform-services`, source repo path `platform-services/api/gen/grpc/**/*.proto`
 
 ## Workflow Steps
 
@@ -213,7 +213,7 @@ All exports must be in **strict alphabetical order**.
    ```bash
    cd packages/exceptions && pnpm build
    ```
-2. If regenerating the platform-services proto package itself, run `protoV2/platform-services/gen.sh` before SDK validation.
+2. If regenerating the platform-services proto package itself, run `pnpm protos:generate platform-services` before SDK validation (sources and tags are pinned in `protoV2/packages.mjs`).
 3. Run `pnpm type-check` in `packages/sdk-ts`
 4. Run `pnpm build` in `packages/sdk-ts` (or `pnpm tsdown` if type-check has pre-existing errors)
 5. Distinguish new errors (in your files) vs pre-existing errors (in other files)

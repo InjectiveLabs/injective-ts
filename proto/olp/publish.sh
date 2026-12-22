@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # DEPRECATION WARNING
-echo "❌ ERROR: This script is deprecated, use protoV2/olp/publish.sh instead" >&2
+echo "❌ ERROR: This script is deprecated, use 'pnpm protos:publish olp' instead (see protoV2/README.md)" >&2
 exit 1
 
 cd ./proto/olp

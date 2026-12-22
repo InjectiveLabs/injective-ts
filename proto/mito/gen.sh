@@ -1,5 +1,5 @@
 # DEPRECATION WARNING
-echo "❌ ERROR: This script is deprecated, use protoV2/mito/gen.sh instead" >&2
+echo "❌ ERROR: This script is deprecated, use 'pnpm protos:generate mito' instead (see protoV2/README.md)" >&2
 exit 1
 
 ROOT_DIR=./proto/mito

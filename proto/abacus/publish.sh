@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # DEPRECATION WARNING
-echo "❌ ERROR: This script is deprecated, use protoV2/abacus/publish.sh instead" >&2
+echo "❌ ERROR: This script is deprecated, use 'pnpm protos:publish abacus' instead (see protoV2/README.md)" >&2
 exit 1
 
 cd ./proto/abacus

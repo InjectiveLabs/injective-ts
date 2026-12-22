@@ -22,47 +22,12 @@ import {
 } from './index.js'
 
 describe('light utils', () => {
-  it('matches root status exports', () => {
-    expect(StatusType).toEqual(RootStatusType)
-    expect(Object.keys(StatusType)).toEqual(Object.keys(RootStatusType))
-
-    const status = new Status()
-    const rootStatus = new RootStatus()
-
-    expect(status.get()).toBe(rootStatus.get())
-
-    status.setLoading()
-    rootStatus.setLoading()
-
-    expect(status.get()).toBe(rootStatus.get())
-    expect(status.isLoading()).toBe(rootStatus.isLoading())
-
-    status.toggle()
-    rootStatus.toggle()
-
-    expect(status.get()).toBe(rootStatus.get())
-  })
-
   it('matches root fee constants helpers', () => {
     expect(getDefaultStdFee()).toEqual(rootGetDefaultStdFee())
     expect(DEFAULT_STD_FEE_BY_DENOM()).toEqual(ROOT_DEFAULT_STD_FEE_BY_DENOM())
     expect(DEFAULT_STD_FEE_BY_DENOM('usdt')).toEqual(
       ROOT_DEFAULT_STD_FEE_BY_DENOM('usdt'),
     )
-  })
-
-  it('matches root formatter helpers', () => {
-    const address = 'inj14au322k9munkmx5wrchz9q30juf5wjgz2cfqku'
-
-    expect(formatWalletAddress(address)).toBe(rootFormatWalletAddress(address))
-    expect(toPascalCase('hello_world-test')).toBe(
-      rootToPascalCase('hello_world-test'),
-    )
-    expect(snakeToPascal('foo_bar/baz_qux')).toBe(
-      rootSnakeToPascal('foo_bar/baz_qux'),
-    )
-    expect(capitalize('injective')).toBe(rootCapitalize('injective'))
-    expect(capitalize('')).toBe(rootCapitalize(''))
   })
 
   it('matches root chunk size validation', () => {
@@ -76,6 +41,27 @@ describe('light utils', () => {
     )
     expect(() => rootSplitArrayToChunksThrow({ array, chunkSize: 0 })).toThrow(
       'Invalid chunk size, must be a positive integer',
+    )
+  })
+
+  it('re-exports the root Status, StatusType and formatters (same objects)', () => {
+    expect(Status).toBe(RootStatus)
+    expect(StatusType).toBe(RootStatusType)
+    expect(capitalize).toBe(rootCapitalize)
+    expect(toPascalCase).toBe(rootToPascalCase)
+    expect(snakeToPascal).toBe(rootSnakeToPascal)
+    expect(formatWalletAddress).toBe(rootFormatWalletAddress)
+  })
+
+  it('keeps its own fee helpers and their serialised key order', () => {
+    expect(JSON.stringify(getDefaultStdFee())).toBe(
+      '{"amount":[{"denom":"inj","amount":"64000000000000"}],"gas":"400000","payer":"","granter":"","feePayer":""}',
+    )
+    expect(JSON.stringify(rootGetDefaultStdFee())).toBe(
+      '{"amount":[{"amount":"64000000000000","denom":"inj"}],"gas":"400000","payer":"","granter":"","feePayer":""}',
+    )
+    expect(JSON.stringify(DEFAULT_STD_FEE_BY_DENOM('usdt'))).toBe(
+      JSON.stringify(ROOT_DEFAULT_STD_FEE_BY_DENOM('usdt')),
     )
   })
 })

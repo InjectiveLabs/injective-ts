@@ -10,16 +10,19 @@ catalogs:
       specifier: ^0.12.296
       version: 0.12.313
     '@noble/curves':
-      specifier: ^1.9.0
-      version: 1.9.7
+      specifier: 1.9.1
+      version: 1.9.1
     '@noble/hashes':
-      specifier: ^1.8.0
+      specifier: 1.8.0
       version: 1.8.0
     '@scure/base':
       specifier: ^1.2.6
       version: 1.2.6
+    '@scure/bip32':
+      specifier: 1.7.0
+      version: 1.7.0
     '@scure/bip39':
-      specifier: ^1.5.4
+      specifier: 1.6.0
       version: 1.6.0
     bignumber.js:
       specifier: ^9.3.1
@@ -150,6 +153,9 @@ importers:
       dotenv:
         specifier: ^16.6.1
         version: 16.6.1
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
       eslint:
         specifier: ^9.39.1
         version: 9.39.2(jiti@2.6.1)
@@ -249,15 +255,6 @@ importers:
       '@injectivelabs/exceptions':
         specifier: workspace:*
         version: link:../exceptions
-      '@injectivelabs/grpc-web':
-        specifier: ^0.0.1
-        version: 0.0.1(google-protobuf@3.21.4)
-      '@injectivelabs/grpc-web-node-http-transport':
-        specifier: ^0.0.2
-        version: 0.0.2(@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4))
-      '@injectivelabs/grpc-web-react-native-transport':
-        specifier: ^0.0.2
-        version: 0.0.2(@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4))
       '@injectivelabs/indexer-proto-ts-v2':
         specifier: 1.21.5
         version: 1.21.5
@@ -287,7 +284,7 @@ importers:
         version: 1.0.5
       '@noble/curves':
         specifier: 'catalog:'
-        version: 1.9.7
+        version: 1.9.1
       '@noble/hashes':
         specifier: 'catalog:'
         version: 1.8.0
@@ -303,6 +300,9 @@ importers:
       '@scure/base':
         specifier: 'catalog:'
         version: 1.2.6
+      '@scure/bip32':
+        specifier: 'catalog:'
+        version: 1.7.0
       '@scure/bip39':
         specifier: 'catalog:'
         version: 1.6.0
@@ -312,9 +312,6 @@ importers:
       cosmjs-types:
         specifier: 0.11.0
         version: 0.11.0
-      ethers:
-        specifier: 'catalog:'
-        version: 6.17.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       eventemitter3:
         specifier: 'catalog:'
         version: 5.0.4
@@ -330,6 +327,10 @@ importers:
       viem:
         specifier: 2.54.6
         version: 2.54.6(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+    devDependencies:
+      ethers:
+        specifier: 'catalog:'
+        version: 6.17.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
   packages/ts-types: {}
 
@@ -707,6 +708,9 @@ importers:
       '@reown/appkit-adapter-ethers':
         specifier: 1.8.15
         version: 1.8.15(@ethersproject/sha2@5.8.0)(@types/react@19.2.10)(bufferutil@4.1.0)(ethers@6.17.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))(fastestsmallesttextencoderdecoder@1.0.22)(immer@11.1.8)(react@19.0.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      ethers:
+        specifier: 'catalog:'
+        version: 6.17.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
 packages:
 
@@ -1184,21 +1188,6 @@ packages:
 
   '@injectivelabs/core-proto-ts-v2@1.21.0':
     resolution: {integrity: sha512-Mrctlx6rwUmHRK1BqfvXr9k3og9Q7ncYNtK0pZ9KqgxkFx0tEbJz/fFYu+yOU0wtvDrCo4vLHDGoThSjNhUrbg==}
-
-  '@injectivelabs/grpc-web-node-http-transport@0.0.2':
-    resolution: {integrity: sha512-rpyhXLiGY/UMs6v6YmgWHJHiO9l0AgDyVNv+jcutNVt4tQrmNvnpvz2wCAGOFtq5LuX/E9ChtTVpk3gWGqXcGA==}
-    peerDependencies:
-      '@injectivelabs/grpc-web': '>=0.0.1'
-
-  '@injectivelabs/grpc-web-react-native-transport@0.0.2':
-    resolution: {integrity: sha512-mk+aukQXnYNgPsPnu3KBi+FD0ZHQpazIlaBZ2jNZG7QAVmxTWtv3R66Zoq99Wx2dnE946NsZBYAoa0K5oSjnow==}
-    peerDependencies:
-      '@injectivelabs/grpc-web': '>=0.0.1'
-
-  '@injectivelabs/grpc-web@0.0.1':
-    resolution: {integrity: sha512-Pu5YgaZp+OvR5UWfqbrPdHer3+gDf+b5fQoY+t2VZx1IAVHX8bzbN9EreYTvTYtFeDpYRWM8P7app2u4EX5wTw==}
-    peerDependencies:
-      google-protobuf: ^3.14.0
 
   '@injectivelabs/indexer-proto-ts-v2@1.21.5':
     resolution: {integrity: sha512-h+08KQqbU3LaOUcNj1E7cqMZ3Ip47nBu/6c3kfdGjqc/7+dqiBJO6A/lipUZmdIPTqmpC8R30/WVKGaDuUPggQ==}
@@ -3815,9 +3804,6 @@ packages:
   brorand@1.1.0:
     resolution: {integrity: sha512-cKV8tMCEpQs4hK/ik71d6LrPOnpkpGBR0wzxqr68g2m/LB2GxVYQroAjMJZRVM1Y4BCjCKc3vAamxSzOY2RP+w==}
 
-  browser-headers@0.4.1:
-    resolution: {integrity: sha512-CA9hsySZVo9371qEHjHZtYxV2cFtVj5Wj/ZHi8ooEsrtm4vOnl9Y9HmyYWk9q+05d7K3rdoAE0j3MVEFVvtQtg==}
-
   browserify-aes@1.2.0:
     resolution: {integrity: sha512-+7CHXqGuspUn/Sl5aO7Ea0xWGAtETPXNSAjHo48JfLdPWcMng33Xe4znFvQweqc/uzk5zSOI3H52CYnjCfb5hA==}
 
@@ -5044,9 +5030,6 @@ packages:
   globalthis@1.0.4:
     resolution: {integrity: sha512-DpLKbNU4WylpxJykQujfCcwYWiV/Jhm50Goo0wrVILAv5jOr9d+H+UR3PhSCD2rCCEIg0uc+G+muBTwD54JhDQ==}
     engines: {node: '>= 0.4'}
-
-  google-protobuf@3.21.4:
-    resolution: {integrity: sha512-MnG7N936zcKTco4Jd2PX2U96Kf9PxygAPKBug+74LHzmHXmceN16MmRcdgZv+DGef/S9YvQAfRsNCn4cjf9yyQ==}
 
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
@@ -8675,19 +8658,6 @@ snapshots:
       '@protobuf-ts/grpcweb-transport': 2.11.1
       '@protobuf-ts/runtime': 2.11.1
       '@protobuf-ts/runtime-rpc': 2.11.1
-
-  '@injectivelabs/grpc-web-node-http-transport@0.0.2(@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4))':
-    dependencies:
-      '@injectivelabs/grpc-web': 0.0.1(google-protobuf@3.21.4)
-
-  '@injectivelabs/grpc-web-react-native-transport@0.0.2(@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4))':
-    dependencies:
-      '@injectivelabs/grpc-web': 0.0.1(google-protobuf@3.21.4)
-
-  '@injectivelabs/grpc-web@0.0.1(google-protobuf@3.21.4)':
-    dependencies:
-      browser-headers: 0.4.1
-      google-protobuf: 3.21.4
 
   '@injectivelabs/indexer-proto-ts-v2@1.21.5':
     dependencies:
@@ -12406,8 +12376,6 @@ snapshots:
 
   brorand@1.1.0: {}
 
-  browser-headers@0.4.1: {}
-
   browserify-aes@1.2.0:
     dependencies:
       buffer-xor: 1.0.3
@@ -13832,8 +13800,6 @@ snapshots:
     dependencies:
       define-properties: 1.2.1
       gopd: 1.2.0
-
-  google-protobuf@3.21.4: {}
 
   gopd@1.2.0: {}
 

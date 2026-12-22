@@ -1,4 +1,3 @@
-import type { grpc } from '@injectivelabs/grpc-web'
 import type { StatusCodes } from 'http-status-codes'
 
 export const GrpcErrorCode = {
@@ -889,7 +888,6 @@ export type IndexerApiErrorCode = number
 export const UnspecifiedErrorCode = -1
 
 export type ErrorCode =
-  | grpc.Code
   | StatusCodes
   | typeof UnspecifiedErrorCode
   | GrpcErrorCode

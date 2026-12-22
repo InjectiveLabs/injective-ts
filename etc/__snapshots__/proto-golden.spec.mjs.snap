@@ -1,0 +1,167 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`proto golden bytes > TxRaw and SignDoc built through sdk-ts 1`] = `
+{
+  "authInfoBytes": "0a5e0a540a2d2f696e6a6563746976652e63727970746f2e763162657461312e657468736563703235366b312e5075624b657912230a210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179812040a0208011807121b0a150a03696e6a120e36343030303030303030303030301080b518",
+  "bodyBytes": "0a94010a1c2f636f736d6f732e62616e6b2e763162657461312e4d736753656e6412740a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b323238713372122a696e6a31636d6c3936766d70746777393973797172727a38617a373978657232706367703061383835721a1a0a03696e6a1213313030303030303030303030303030303030301206676f6c64656e18e807",
+  "signDoc": "0aa2010a94010a1c2f636f736d6f732e62616e6b2e763162657461312e4d736753656e6412740a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b323238713372122a696e6a31636d6c3936766d70746777393973797172727a38617a373978657232706367703061383835721a1a0a03696e6a1213313030303030303030303030303030303030301206676f6c64656e18e807127d0a5e0a540a2d2f696e6a6563746976652e63727970746f2e763162657461312e657468736563703235366b312e5075624b657912230a210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179812040a0208011807121b0a150a03696e6a120e36343030303030303030303030301080b5181a0b696e6a6563746976652d31202a",
+  "txRaw": "0aa2010a94010a1c2f636f736d6f732e62616e6b2e763162657461312e4d736753656e6412740a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b323238713372122a696e6a31636d6c3936766d70746777393973797172727a38617a373978657232706367703061383835721a1a0a03696e6a1213313030303030303030303030303030303030301206676f6c64656e18e807127d0a5e0a540a2d2f696e6a6563746976652e63727970746f2e763162657461312e657468736563703235366b312e5075624b657912230a210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179812040a0208011807121b0a150a03696e6a120e36343030303030303030303030301080b518",
+}
+`;
+
+exports[`proto golden bytes > authz MsgExec with an Any-wrapped MsgSend 1`] = `"0a2a696e6a31636d6c3936766d70746777393973797172727a38617a3739786572327063677030613838357212a7010a2f747970652e676f6f676c65617069732e636f6d2f636f736d6f732e62616e6b2e763162657461312e4d736753656e6412740a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b323238713372122a696e6a31636d6c3936766d70746777393973797172727a38617a373978657232706367703061383835721a1a0a03696e6a121331303030303030303030303030303030303030"`;
+
+exports[`proto golden bytes > bank MsgSend 1`] = `"0a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b323238713372122a696e6a31636d6c3936766d70746777393973797172727a38617a373978657232706367703061383835721a1a0a03696e6a121331303030303030303030303030303030303030"`;
+
+exports[`proto golden bytes > bank Query.Balance through the generated client 1`] = `
+{
+  "requests": [
+    {
+      "bytes": "0a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b3232387133721203696e6a",
+      "method": "cosmos.bank.v1beta1.Query/Balance",
+    },
+  ],
+  "response": {
+    "balance": {
+      "amount": "1000",
+      "denom": "inj",
+    },
+  },
+}
+`;
+
+exports[`proto golden bytes > exchange v2 MsgCreateSpotLimitOrder 1`] = `"0a2a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b32323871337212f5010a4230783036313137383062613639363536393439353235303133643934373731333330306635366333376236313735653032663236626666613439356333323038666512a8010a42307862646165646563393564353633666230353234306436653031383231303038343534633234633336303030303030303030303030303030303030303030303030122a696e6a31686b6864616a326132636c6d71356a71366d73707367677173333276796e706b3232387133721a1431323530303030303030303030303030303030302216313030303030303030303030303030303030303030302a08676f6c64656e2d31180128c0c407"`;
+
+exports[`proto reflection metadata > MsgCreateSpotLimitOrder typeName, fields and options 1`] = `
+{
+  "fields": [
+    {
+      "T": 9,
+      "jsonName": "sender",
+      "kind": "scalar",
+      "localName": "sender",
+      "name": "sender",
+      "no": 1,
+      "opt": false,
+      "repeat": 0,
+    },
+    {
+      "jsonName": "order",
+      "kind": "message",
+      "localName": "order",
+      "name": "order",
+      "no": 2,
+      "opt": true,
+      "options": {
+        "gogoproto.nullable": false,
+      },
+      "repeat": 0,
+    },
+  ],
+  "options": {
+    "amino.name": "exchange/v2/MsgCreateSpotLimitOrder",
+    "cosmos.msg.v1.signer": [
+      "sender",
+    ],
+    "gogoproto.equal": false,
+    "gogoproto.goproto_getters": false,
+  },
+  "typeName": "injective.exchange.v2.MsgCreateSpotLimitOrder",
+}
+`;
+
+exports[`proto reflection metadata > MsgExec typeName, fields and options 1`] = `
+{
+  "fields": [
+    {
+      "T": 9,
+      "jsonName": "grantee",
+      "kind": "scalar",
+      "localName": "grantee",
+      "name": "grantee",
+      "no": 1,
+      "opt": false,
+      "options": {
+        "cosmos_proto.scalar": "cosmos.AddressString",
+      },
+      "repeat": 0,
+    },
+    {
+      "jsonName": "msgs",
+      "kind": "message",
+      "localName": "msgs",
+      "name": "msgs",
+      "no": 2,
+      "opt": false,
+      "options": {
+        "cosmos_proto.accepts_interface": "cosmos.base.v1beta1.Msg",
+      },
+      "repeat": 2,
+    },
+  ],
+  "options": {
+    "amino.name": "cosmos-sdk/MsgExec",
+    "cosmos.msg.v1.signer": [
+      "grantee",
+    ],
+  },
+  "typeName": "cosmos.authz.v1beta1.MsgExec",
+}
+`;
+
+exports[`proto reflection metadata > MsgSend typeName, fields and options 1`] = `
+{
+  "fields": [
+    {
+      "T": 9,
+      "jsonName": "fromAddress",
+      "kind": "scalar",
+      "localName": "fromAddress",
+      "name": "from_address",
+      "no": 1,
+      "opt": false,
+      "options": {
+        "cosmos_proto.scalar": "cosmos.AddressString",
+      },
+      "repeat": 0,
+    },
+    {
+      "T": 9,
+      "jsonName": "toAddress",
+      "kind": "scalar",
+      "localName": "toAddress",
+      "name": "to_address",
+      "no": 2,
+      "opt": false,
+      "options": {
+        "cosmos_proto.scalar": "cosmos.AddressString",
+      },
+      "repeat": 0,
+    },
+    {
+      "jsonName": "amount",
+      "kind": "message",
+      "localName": "amount",
+      "name": "amount",
+      "no": 3,
+      "opt": false,
+      "options": {
+        "amino.dont_omitempty": true,
+        "amino.encoding": "legacy_coins",
+        "gogoproto.castrepeated": "github.com/cosmos/cosmos-sdk/types.Coins",
+        "gogoproto.nullable": false,
+      },
+      "repeat": 2,
+    },
+  ],
+  "options": {
+    "amino.name": "cosmos-sdk/MsgSend",
+    "cosmos.msg.v1.signer": [
+      "from_address",
+    ],
+    "gogoproto.equal": false,
+    "gogoproto.goproto_getters": false,
+  },
+  "typeName": "cosmos.bank.v1beta1.MsgSend",
+}
+`;

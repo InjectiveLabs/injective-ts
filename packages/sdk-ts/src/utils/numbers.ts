@@ -7,7 +7,9 @@ import {
   getSignificantDecimalsFromNumber,
 } from '@injectivelabs/utils'
 
-const $BigNumber = BigNumber.clone({ ROUNDING_MODE: BigNumber.ROUND_DOWN })
+const $BigNumber = /*#__PURE__*/ BigNumber.clone({
+  ROUNDING_MODE: BigNumber.ROUND_DOWN,
+})
 
 export const isNumber = (number: string | number) => {
   if (typeof number === 'number') {

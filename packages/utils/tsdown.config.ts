@@ -21,7 +21,7 @@ export default defineConfig({
   clean: true,
   treeshake: true, // Enable tree-shaking
   platform: 'neutral', // Works in Node, browser, React Native
-  target: 'es2018',
+  target: 'es2022',
   outDir: 'dist',
   external: [
     // External workspace dependencies

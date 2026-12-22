@@ -1,5 +1,5 @@
 # DEPRECATION WARNING
-echo "❌ ERROR: This script is deprecated, use protoV2/olp/gen.sh instead" >&2
+echo "❌ ERROR: This script is deprecated, use 'pnpm protos:generate olp' instead (see protoV2/README.md)" >&2
 exit 1
 
 ROOT_DIR=./proto/olp
