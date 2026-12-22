@@ -710,17 +710,15 @@ describe('tx observation cancellation: fetchTxPoll', () => {
       pollingInterval: 0,
     })
 
-    // First attempt: both branches time out. The next attempt waits for its
-    // own 300ms stagger before both observations settle.
+    // First attempt: both branches time out. In the next attempt the first
+    // branch finds the tx, so the second branch never starts.
     await vi.advanceTimersByTimeAsync(3000)
     await vi.advanceTimersByTimeAsync(300)
 
     await expect(promise).resolves.toBe(txResponse)
-    expect(signals.length).toBeGreaterThanOrEqual(4)
+    expect(signals.length).toBe(3)
     expect(signals[0].aborted).toBe(true)
     expect(signals[1].aborted).toBe(true)
-    expect(signals[2].aborted).toBe(false)
-    expect(signals[3].aborted).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -1980,22 +1978,24 @@ describe('tx observation cancellation: dual inclusion', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('dual fetch waits for a pending branch and prefers `a` over a faster `b`', async () => {
+  it('dual fetch returns the first branch that finds the tx and aborts the other', async () => {
     vi.useFakeTimers()
 
     const api = new TxGrpcApi('https://sentry.tm.injective.network:443')
-    const aTx = makeTxResponse('BRANCH_A')
     const bTx = makeTxResponse('BRANCH_B')
     const aDeferred = makeDeferred<TxResponse>()
+    let aSignal: AbortSignal | undefined
     let calls = 0
-    let settled = false
 
     vi.spyOn(api as any, 'fetchTx').mockImplementation((async (
       _txHash: string,
+      options?: { signal?: AbortSignal },
     ) => {
       calls += 1
 
       if (calls === 1) {
+        aSignal = options?.signal
+
         return await aDeferred.promise
       }
 
@@ -2008,58 +2008,52 @@ describe('tx observation cancellation: dual inclusion', () => {
       pollingInterval: 0,
     })
 
-    promise.then(
-      () => {
-        settled = true
-      },
-      () => {
-        settled = true
-      },
-    )
-
     await vi.advanceTimersByTimeAsync(300)
 
-    // Branch b has returned, but branch a is still pending: Promise.all
-    // semantics require waiting for both and preferring a.
     expect(calls).toBe(2)
-    expect(settled).toBe(false)
-
-    aDeferred.resolve(aTx)
-
-    await expect(promise).resolves.toBe(aTx)
+    await expect(promise).resolves.toBe(bTx)
+    expect(aSignal?.aborted).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('does not hide a transaction failure behind an earlier branch success', async () => {
+  it('returns an earlier branch success and aborts the branch still in flight', async () => {
     vi.useFakeTimers()
 
     const api = new TxGrpcApi('https://sentry.tm.injective.network:443')
     const aTx = makeTxResponse('EARLY_SUCCESS')
-    const txError = new TransactionException(new Error('execution reverted'), {
-      contextCode: 5,
-      contextModule: 'sdk',
-    })
+    const aDeferred = makeDeferred<TxResponse>()
+    const bDeferred = makeDeferred<TxResponse>()
+    let bSignal: AbortSignal | undefined
     let calls = 0
 
-    vi.spyOn(api as any, 'fetchTx').mockImplementation((async () => {
+    vi.spyOn(api as any, 'fetchTx').mockImplementation((async (
+      _txHash: string,
+      options?: { signal?: AbortSignal },
+    ) => {
       calls += 1
 
       if (calls === 1) {
-        return aTx
+        return await aDeferred.promise
       }
 
-      throw txError
+      bSignal = options?.signal
+
+      return await bDeferred.promise
     }) as any)
 
     const promise = api.fetchTxPoll({
-      txHash: 'EARLY_SUCCESS_LATE_FAILURE',
+      txHash: 'EARLY_SUCCESS',
       timeout: 10000,
       pollingInterval: 0,
     })
-    const assertion = expect(promise).rejects.toBe(txError)
 
     await vi.advanceTimersByTimeAsync(300)
-    await assertion
+    expect(calls).toBe(2)
+
+    aDeferred.resolve(aTx)
+
+    await expect(promise).resolves.toBe(aTx)
+    expect(bSignal?.aborted).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
 
