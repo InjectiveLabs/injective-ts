@@ -9,23 +9,20 @@ export default defineConfig({
   format: ['cjs', 'esm'],
   dts: true,
   clean: true,
-  treeshake: true, // Enable tree-shaking
+  treeshake: true,
   platform: 'neutral',
-  target: 'es2018',
+  target: 'es2022',
   outDir: 'dist',
   external: [
-    // External workspace dependencies
     '@injectivelabs/exceptions',
     '@injectivelabs/networks',
     '@injectivelabs/sdk-ts',
     '@injectivelabs/ts-types',
     '@injectivelabs/utils',
-    // External dependencies
     'axios',
     'store2',
     'http-status-codes',
     'form-data',
-    // Node.js built-ins
     'crypto',
     'http',
     'https',

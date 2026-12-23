@@ -10,19 +10,19 @@ import type { Eip1193Provider } from '../types/index.js'
 
 type RpcUrls = Partial<Record<number, string>>
 
-const signTypedDataMethods = new Set([
+const signTypedDataMethods = /*#__PURE__*/ new Set([
   'eth_signTypedData',
   'eth_signTypedData_v3',
   'eth_signTypedData_v4',
 ])
 
-const signMessageMethods = new Set([
+const signMessageMethods = /*#__PURE__*/ new Set([
   'eth_sign',
   'personal_sign',
   'eth_signMessage',
 ])
 
-const sendTransactionMethods = new Set([
+const sendTransactionMethods = /*#__PURE__*/ new Set([
   'eth_sendTransaction',
   'wallet_sendTransaction',
 ])
@@ -186,7 +186,6 @@ class CustomEip1193Provider implements Eip1193Provider {
     return this.rpcUrls?.[this.chainId] || this.rpcUrl
   }
 
-  // Signs only for the provider's chain, which wallet_switchEthereumChain sets
   private toTransactionRequest(transaction: unknown) {
     return toViemTransactionRequest(transaction, this.address, this.chainId)
   }
@@ -207,7 +206,6 @@ class CustomEip1193Provider implements Eip1193Provider {
     return getEvmChainConfig(this.chainId)
   }
 
-  // No events are emitted: libraries that subscribe on setup keep working
   on(_event: string, _listener: (...args: any[]) => void) {}
 
   removeListener(..._args: any[]) {}

@@ -8,21 +8,18 @@ export default defineConfig({
   clean: true,
   treeshake: true,
   platform: 'neutral',
-  target: 'es2018',
+  target: 'es2022',
   outDir: 'dist',
   external: [
-    // Workspace dependencies
     '@injectivelabs/exceptions',
     '@injectivelabs/sdk-ts',
     '@injectivelabs/ts-types',
     '@injectivelabs/wallet-base',
-    // Transitive dependencies from @ledgerhq/* (declared as peerDependencies)
     'axios',
     'bignumber.js',
     '@ethersproject/abi',
     '@ethersproject/rlp',
     '@ethersproject/transactions',
-    // Direct external dependencies
     'viem',
   ],
   // Force bundling of @ledgerhq/* packages (even though they use dynamic imports)

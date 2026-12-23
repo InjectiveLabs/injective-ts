@@ -32,13 +32,13 @@ Here's a brief example of how to use this package to send 1 INJ.:
 ```typescript
 import { Wallet } from '@injectivelabs/wallet-base'
 import { BaseWalletStrategy, MsgBroadcaster } from '@injectivelabs/wallet-core'
-import { LedgerLive } from '@injectivelabs/wallet-ledger'
+import { LedgerLiveStrategy } from '@injectivelabs/wallet-ledger'
 
 const strategyArgs: WalletStrategyArguments = {
   chainId: ChainId.Mainnet,
   wallet: Wallet.Ledger,
   strategies: {
-    [Wallet.Ledger]: new LedgerLive({
+    [Wallet.Ledger]: new LedgerLiveStrategy({
       chainId: ChainId.Mainnet,
       ethereumOptions: {
         ethereumChainId: EthereumChainId.Mainnet,

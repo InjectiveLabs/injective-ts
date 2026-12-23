@@ -1,5 +1,4 @@
 import { keccak256 } from 'viem'
-import { BigNumber } from '@injectivelabs/utils'
 import { GeneralException } from '@injectivelabs/exceptions'
 import { getNetworkEndpoints } from '@injectivelabs/networks'
 import * as InjectiveExchangeV1Beta1ExchangePb from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v1beta1/exchange_pb'
@@ -126,7 +125,7 @@ const OrderInfoType = [
 const EIP712Domain = {
   name: 'Injective Protocol',
   version: '2.0.0',
-  chainId: `0x${new BigNumber(888).toString(16)}`,
+  chainId: '0x378',
   verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC',
   salt: '0x0000000000000000000000000000000000000000000000000000000000000000',
 }
@@ -227,7 +226,7 @@ export class OrderHashManager {
   constructor({
     network,
     address,
-    subaccountIndex = 0 /* default trading account */,
+    subaccountIndex = 0,
   }: {
     network: Network
     address: string

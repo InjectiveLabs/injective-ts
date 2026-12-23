@@ -94,7 +94,6 @@ const MAX_CAUSES = 5
 const getCauses = (e: unknown) => {
   const causes = new Set<object>()
 
-  // Bounded: the repeat check alone never ends on a cause that is new each time
   for (
     let error = e;
     error &&
@@ -109,15 +108,12 @@ const getCauses = (e: unknown) => {
   return [...causes]
 }
 
-// EIP-1193 and RPC errors carry e.g. 4001 (user rejected), -32000; the deepest is the origin's
 const getCode = (causes: object[]) =>
   causes
     .map((error) => (error as { code?: unknown }).code)
     .reverse()
     .find((code) => typeof code === 'number')
 
-// WalletException copies only the message of the error it is given, so the
-// caught error's stack is kept and the error itself becomes the native cause
 const keepOrigin = (exception: WalletException, origin: unknown) => {
   const { stack } = (origin ?? {}) as { stack?: unknown }
 
@@ -149,7 +145,6 @@ export class PrivyWalletStrategy
     return Promise.resolve(WalletDeviceType.Browser)
   }
 
-  // WalletStrategy sends every setMetadata call to all strategies
   setMetadata(metadata?: { privy?: PrivyMetadata }) {
     if (metadata?.privy) {
       this.metadata = { ...this.metadata, privy: metadata.privy }
@@ -161,7 +156,6 @@ export class PrivyWalletStrategy
   }
 
   public async disconnect() {
-    // The app signs out through the Privy SDK; here we only forget the wallet
     if (this.metadata?.privy) {
       this.metadata = { ...this.metadata, privy: undefined }
     }
@@ -211,7 +205,6 @@ export class PrivyWalletStrategy
         rpcUrl: this.getRpcUrl(chainId),
       })
 
-      // Prepared and sent through our RPC; Privy only signs the hash
       return await client.sendTransaction({
         ...toViemTransactionRequest(transaction, account.address, chainId),
         account,
@@ -296,7 +289,6 @@ export class PrivyWalletStrategy
       const account = this.getCheckedAccount(signer, action)
 
       return await account.signMessage({
-        // A hex string is bytes, as in the other EVM strategies
         message:
           typeof data === 'string' && !isHex(data) ? data : { raw: data },
       })
@@ -346,7 +338,6 @@ export class PrivyWalletStrategy
     )
   }
 
-  // Signs through Privy and sends through evmOptions, like the Turnkey strategy
   public async getEip1193Provider(): Promise<Eip1193Provider> {
     try {
       return await getEip1193ProviderForAccount(
@@ -376,14 +367,8 @@ export class PrivyWalletStrategy
     return privy
   }
 
-  /**
-   * The Privy wallet as a viem account. Hashes (transactions, EIP-712) are
-   * signed with secp256k1_sign, so Privy never sees the decoded transaction.
-   */
   private getAccount(action: WalletAction): LocalAccount {
     const address = getAddress(this.getPrivyMetadata(action).address)
-    // The user can sign out or switch wallets while viem prepares or Privy signs,
-    // so the wallet is checked again after each wait
     const requireSameWallet = () => {
       const privy = this.getPrivyMetadata(action)
 
@@ -417,7 +402,7 @@ export class PrivyWalletStrategy
           throw thrown
         }
 
-        const { message } = (causes.at(-1) ?? {}) as {
+        const { message } = (causes[causes.length - 1] ?? {}) as {
           message?: unknown
         }
         const code = getCode(causes)
@@ -469,7 +454,6 @@ export class PrivyWalletStrategy
     })
   }
 
-  // Accepts the signer as 0x or inj1
   private getCheckedAccount(address: string, action: WalletAction) {
     const account = this.getAccount(action)
 

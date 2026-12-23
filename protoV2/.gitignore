@@ -1,12 +1,7 @@
-# Generated source files
+node_modules/
+
 */src/generated/
+*/src/index.ts
 
-# Temporary proto files
-*/proto/
-*/gen/
-
-# Published package output
 */proto-ts/
 
-# Old dist folder (if any)
-*/dist/

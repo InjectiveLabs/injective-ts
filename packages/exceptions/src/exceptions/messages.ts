@@ -18,37 +18,31 @@ import {
 } from './types/index.js'
 import type { ErrorContextCode } from './types/index.js'
 
-const auctionErrorMap = {
+// Every table is wrapped in a /*#__PURE__*/ IIFE: they read enum members (a property read could be
+// a getter), so bundlers would keep them even when nothing uses them.
+const auctionErrorMap = /*#__PURE__*/ (() => ({
   [ChainAuctionErrorCodes.ErrBidInvalid]:
     'The gas limit provided in the transaction is not valid',
   [ChainAuctionErrorCodes.ErrBidRound]:
     'The gas limit provided in the transaction is not valid',
-}
+}))()
 
-const authZErrorMap = {
-  // ErrNoAuthorizationFound error if there is no authorization found given a grant key
+const authZErrorMap = /*#__PURE__*/ (() => ({
   [ChainAuthZErrorCodes.ErrNoAuthorizationFound]: 'Authorization not found',
-  // ErrInvalidExpirationTime error if the set expiration time is in the past
   [ChainAuthZErrorCodes.ErrInvalidExpirationTime]:
     'Expiration time of authorization should be more than current time',
-  // ErrUnknownAuthorizationType error for unknown authorization type
   [ChainAuthZErrorCodes.ErrUnknownAuthorizationType]:
     'Unknown authorization type',
-  // ErrNoGrantKeyFound error if the requested grant key does not exist
   [ChainAuthZErrorCodes.ErrNoGrantKeyFound]: 'Grant key not found',
-  // ErrAuthorizationExpired error if the authorization has expired
   [ChainAuthZErrorCodes.ErrAuthorizationExpired]: 'Authorization expired',
-  // ErrGranteeIsGranter error if the grantee and the granter are the same
   [ChainAuthZErrorCodes.ErrGranteeIsGranter]:
     'Grantee and granter should be different',
-  // ErrAuthorizationNumOfSigners error if an authorization message does not have only one signer
   [ChainAuthZErrorCodes.ErrAuthorizationNumOfSigners]:
     'Authorization can be given to msg with only one signer',
-  // ErrNegativeMaxTokens error if the max tokens is negative
   [ChainAuthZErrorCodes.ErrNegativeMaxTokens]: 'Max tokens should be positive',
-}
+}))()
 
-const cosmosErrorMap = {
+const cosmosErrorMap = /*#__PURE__*/ (() => ({
   [ChainCosmosErrorCode.ErrInsufficientFee]:
     'You do not have enough funds to cover the transaction fees.',
   [ChainCosmosErrorCode.ErrInsufficientFunds]: 'You do not have enough funds.',
@@ -108,9 +102,9 @@ const cosmosErrorMap = {
   [ChainCosmosErrorCode.ErrAppConfig]: 'error in app.toml',
   [ChainCosmosErrorCode.ErrInvalidGasLimit]:
     'The gas limit provided in the transaction is not valid',
-}
+}))()
 
-const ocrErrorMap = {
+const ocrErrorMap = /*#__PURE__*/ (() => ({
   [ChainOcrErrorCodes.ErrStaleReport]: 'stale report',
   [ChainOcrErrorCodes.ErrIncompleteProposal]: 'incomplete proposal',
   [ChainOcrErrorCodes.ErrRepeatedAddress]: 'repeated oracle address',
@@ -138,9 +132,9 @@ const ocrErrorMap = {
   [ChainOcrErrorCodes.ErrPayeeAlreadySet]: 'payee already set',
   [ChainOcrErrorCodes.ErrPayeeRestricted]: 'action is payee-restricted',
   [ChainOcrErrorCodes.ErrFeedConfigNotFound]: 'feed config not found',
-}
+}))()
 
-const oracleErrorMap = {
+const oracleErrorMap = /*#__PURE__*/ (() => ({
   [ChainOracleErrorCodes.ErrEmptyRelayerAddr]: 'relayer address is empty',
   [ChainOracleErrorCodes.ErrBadRatesCount]: 'bad rates count',
   [ChainOracleErrorCodes.ErrBadResolveTimesCount]: 'bad resolve times',
@@ -181,9 +175,9 @@ const oracleErrorMap = {
   [ChainOracleErrorCodes.ErrInvalidOracleRequest]: 'invalid oracle request',
   [ChainOracleErrorCodes.ErrOraclePriceNotFound]:
     'no price for oracle was found',
-}
+}))()
 
-const peggyErrorMap = {
+const peggyErrorMap = /*#__PURE__*/ (() => ({
   [ChainPeggyErrorCodes.ErrInternal]: 'internal',
   [ChainPeggyErrorCodes.ErrDuplicate]: 'duplicate',
   [ChainPeggyErrorCodes.ErrInvalid]: 'invalid',
@@ -203,9 +197,9 @@ const peggyErrorMap = {
     'invalid ethereum sender on claim',
   [ChainPeggyErrorCodes.ErrInvalidEthDestination]:
     'invalid ethereum destination',
-}
+}))()
 
-const tokenFactoryErrorMap = {
+const tokenFactoryErrorMap = /*#__PURE__*/ (() => ({
   [ChainTokenFactoryErrorCodes.ErrDenomExists]:
     'attempting to create a denom that already exists',
   [ChainTokenFactoryErrorCodes.ErrUnauthorized]: 'unauthorized account',
@@ -220,9 +214,9 @@ const tokenFactoryErrorMap = {
     'nested subdenom too short, each one should have at least',
   [ChainTokenFactoryErrorCodes.ErrCreatorTooLong]: 'creator too long',
   [ChainTokenFactoryErrorCodes.ErrDenomDoesNotExist]: 'denom does not exist',
-}
+}))()
 
-const wasmxErrorMap = {
+const wasmxErrorMap = /*#__PURE__*/ (() => ({
   [ChainWasmXErrorCodes.ErrInvalidGasLimit]: 'invalid gas limit',
   [ChainWasmXErrorCodes.ErrInvalidGasPrice]: 'invalid gas price',
   [ChainWasmXErrorCodes.ErrInvalidContractAddress]: 'invalid contract address',
@@ -230,9 +224,9 @@ const wasmxErrorMap = {
   [ChainWasmXErrorCodes.ErrDuplicateContract]: 'duplicate contract',
   [ChainWasmXErrorCodes.ErrNoContractAddresses]: 'no contract addresses found',
   [ChainWasmXErrorCodes.ErrInvalidCodeId]: 'invalid code id',
-}
+}))()
 
-const stakingErrorMap = {
+const stakingErrorMap = /*#__PURE__*/ (() => ({
   [ChainStakingErrorCodes.ErrEmptyValidatorAddr]: 'empty validator address',
   [ChainStakingErrorCodes.ErrNoValidatorFound]: 'validator does not exist',
   [ChainStakingErrorCodes.ErrValidatorOwnerExists]:
@@ -306,9 +300,9 @@ const stakingErrorMap = {
     'unbonding operation not found',
   [ChainStakingErrorCodes.ErrUnbondingOnHoldRefCountNegative]:
     'cannot un-hold unbonding operation that is not on hold',
-}
+}))()
 
-const govErrorMap = {
+const govErrorMap = /*#__PURE__*/ (() => ({
   [ChainGovErrorCodes.ErrUnknownProposal]: 'unknown proposal',
   [ChainGovErrorCodes.ErrInactiveProposal]: 'inactive proposal',
   [ChainGovErrorCodes.ErrAlreadyActiveProposal]: 'proposal already active',
@@ -332,9 +326,9 @@ const govErrorMap = {
   [ChainGovErrorCodes.ErrNoDeposits]: 'no deposits found',
   [ChainGovErrorCodes.ErrVotingPeriodEnded]: 'voting period already ended',
   [ChainGovErrorCodes.ErrInvalidProposal]: 'invalid proposal',
-}
+}))()
 
-const bankErrorMap = {
+const bankErrorMap = /*#__PURE__*/ (() => ({
   [ChainBankErrorCodes.ErrNoInputs]: 'no inputs to send transaction',
   [ChainBankErrorCodes.ErrNoOutputs]: 'no outputs to send transaction',
   [ChainBankErrorCodes.ErrInputOutputMismatch]: 'sum inputs != sum outputs',
@@ -344,9 +338,9 @@ const bankErrorMap = {
   [ChainBankErrorCodes.ErrInvalidKey]: 'invalid key',
   [ChainBankErrorCodes.ErrDuplicateEntry]: 'duplicate entry',
   [ChainBankErrorCodes.ErrMultipleSenders]: 'multiple senders not allowed',
-}
+}))()
 
-const distributionErrorMap = {
+const distributionErrorMap = /*#__PURE__*/ (() => ({
   [ChainDistributionErrorCodes.ErrEmptyDelegatorAddr]:
     'delegator address is empty',
   [ChainDistributionErrorCodes.ErrEmptyWithdrawAddr]:
@@ -371,9 +365,9 @@ const distributionErrorMap = {
     'validator does not exist',
   [ChainDistributionErrorCodes.ErrNoDelegationExists]:
     'delegation does not exist',
-}
+}))()
 
-const wasmErrorMap = {
+const wasmErrorMap = /*#__PURE__*/ (() => ({
   [ChainWasmErrorCodes.ErrCreateFailed]: 'create wasm contract failed',
   [ChainWasmErrorCodes.ErrAccountExists]: 'contract account already exists',
   [ChainWasmErrorCodes.ErrInstantiateFailed]:
@@ -396,12 +390,12 @@ const wasmErrorMap = {
   [ChainWasmErrorCodes.ErrUnpinContractFailed]: 'unpinning contract failed',
   [ChainWasmErrorCodes.ErrUnknownMsg]: 'unknown message from the contract',
   [ChainWasmErrorCodes.ErrInvalidEvent]: 'invalid event',
-}
+}))()
 
 export const chainModuleCodeErrorMessagesMap: Record<
   string,
   Record<number, string>
-> = {
+> = /*#__PURE__*/ (() => ({
   [TransactionChainErrorModule.AuthZ]: authZErrorMap,
   [TransactionChainErrorModule.Auction]: auctionErrorMap,
   [TransactionChainErrorModule.CosmosSdk]: cosmosErrorMap,
@@ -417,7 +411,7 @@ export const chainModuleCodeErrorMessagesMap: Record<
   [TransactionChainErrorModule.Bank]: bankErrorMap,
   [TransactionChainErrorModule.Gov]: govErrorMap,
   [TransactionChainErrorModule.Distribution]: distributionErrorMap,
-}
+}))()
 
 /**
  * **Legacy** but needed for error messages from broadcasting transactions
@@ -431,7 +425,7 @@ export const chainErrorMessagesMap: Record<
     code: ErrorContextCode
     module: TransactionChainErrorModule
   }
-> = {
+> = /*#__PURE__*/ (() => ({
   'insufficient fee': {
     message: 'You do not have enough funds to cover the transaction fees.',
     code: ChainCosmosErrorCode.ErrInsufficientFee,
@@ -674,7 +668,6 @@ export const chainErrorMessagesMap: Record<
     module: TransactionChainErrorModule.CosmosSdk,
   },
 
-  // Auction Module Messages
   'invalid bid denom': {
     message: 'The gas limit provided in the transaction is not valid',
     code: ChainAuctionErrorCodes.ErrBidInvalid,
@@ -687,10 +680,8 @@ export const chainErrorMessagesMap: Record<
     module: TransactionChainErrorModule.Auction,
   },
 
-  // Insurance Module Messages
   ...insuranceErrors.byMessage,
 
-  // Exchange Module Messages
   ...exchangeErrors.byMessage,
 
   'empty validator address': {
@@ -1304,4 +1295,4 @@ export const chainErrorMessagesMap: Record<
     code: ChainCosmosErrorCode.ErrKeyNotFound,
     module: TransactionChainErrorModule.CosmosSdk,
   },
-}
+}))()

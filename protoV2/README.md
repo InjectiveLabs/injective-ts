@@ -1,233 +1,96 @@
-# ProtoV2 - Modern Protobuf Generation
+# protoV2: generated protobuf packages
 
-This directory contains the v2 setup for generating TypeScript code from Protocol Buffer definitions using `@protobuf-ts`.
+TypeScript for Injective's protobuf definitions, generated with `@protobuf-ts/plugin` and
+published as eight `@injectivelabs/*-proto-ts-v2` packages that `@injectivelabs/sdk-ts` depends on.
 
-## Quick Start
+`protoV2/` is its own pnpm root (`pnpm-workspace.yaml`, `pnpm-lock.yaml`). Every tool is pinned
+there: protoc, buf, the protobuf-ts plugin, esbuild and TypeScript. The root workspace never
+installs it.
 
-### Generate Proto Files
-
-```bash
-# Generate all packages
-./run-all-gen.sh
-
-# Generate specific package
-cd core && npm run generate
-cd indexer && npm run generate
-cd abacus && npm run generate
-cd mito && npm run generate
-cd olp && npm run generate
-```
-
-### Quick Regeneration (Skip Cloning)
-
-When you've only changed templates or configs:
+## Commands (from the repo root)
 
 ```bash
-cd <package> && npm run generate:skip-clone
+pnpm protos:generate --all        # or: pnpm protos:generate core
+pnpm protos:publish core          # next patch after npm's latest, like publish.sh did
+pnpm protos:publish core 1.22.0   # or an explicit version
+pnpm protos:publish core 1.22.0-alpha.0 --tag alpha   # a prerelease needs its version
 ```
 
-## Packages
+Each package also has its own scripts, named like before: `pnpm generate:indexer-proto-ts` and
+`pnpm publish:indexer-proto-ts` (`tc-abacus` for `tcAbacus`). They run the commands above
+and pass extra arguments through.
 
-| Package     | Description                             | Proto Source                       |
-| ----------- | --------------------------------------- | ---------------------------------- |
-| **core**    | Injective, Cosmos, IBC, CometBFT protos | injective-core, cosmos-sdk, ibc-go |
-| **indexer** | Indexer gRPC API definitions            | injective-indexer                  |
-| **abacus**  | Abacus points service                   | injective-abacus                   |
-| **mito**    | Mito finance API                        | mito-indexer                       |
-| **olp**     | OLP/DMM API                             | injective-dmm-be                   |
+`protos:generate` clones the pinned sources with your own git credentials (most of them are
+private), then builds `protoV2/<pkg>/proto-ts`, the directory that gets published. Clones are
+shallow and partial: they download only `.proto` files, buf config and injective-core's `go.mod`.
 
-## Key Features
+## Layout
 
-- ✅ **Modern tooling** - Uses `@protobuf-ts` and `tsup`
-- ✅ **Template-based** - Version controlled `index.template.ts` files
-- ✅ **Tree-shakeable** - Individual file exports for optimal bundling
-- ✅ **TypeScript enums** - Standard TypeScript enum generation
-- ✅ **Fast builds** - Single-pass build with `tsup`
+| Path                          | What it is                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages.mjs`                | The single source: the tags and branches to update (top), then each package's npm name, directory and sources                                                     |
+| `scripts/generate.mjs`        | Clones, assembles one proto tree, runs protoc, writes `src/generated` and its `manifest.json`                                                                     |
+| `scripts/transform.mjs`       | Adds `.js` to relative import and export specifiers                                                                                                               |
+| `scripts/build.mjs`           | Transform, one esbuild pass (es2020), tsc declarations (nodenext), the root barrel, package.json                                                                  |
+| `scripts/publish.mjs`         | The guarded publish                                                                                                                                               |
+| `<pkg>/src/index.template.ts` | Hand-written root barrel (its export names are public API)                                                                                                        |
+| `package.json.template`       | The published package.json, shared by every package; the build adds `name` (from `packages.mjs`) and the `injective` provenance field, and publish sets `version` |
+| `stubs/`                      | Stand-ins for imports the sources don't ship (the graphql options proto used by abacus)                                                                           |
 
-## Workflow
+`src/generated`, `src/index.ts` and `proto-ts` are build output and are gitignored.
 
-### 1. Add/Update Proto Definitions
+## Sources
 
-```bash
-cd core
-npm run generate  # Clones repos and generates TypeScript
-```
+What to update sits at the top of `packages.mjs`: `INJECTIVE_CORE` holds the injective-core
+release tag (change it on a chain upgrade), `BRANCHES` the branch each other package follows (`dev`,
+`main` or `master`). Generate records the commit it used in `manifest.json` and the published
+`package.json` (`injective.sources`).
 
-### 2. Update Index Template (if needed)
+Core's dependencies (cosmos-sdk, wasmd, ibc-go, gogoproto, cometbft, ics23,
+packet-forward-middleware) come from that release's `go.mod`: generate clones injective-core first,
+then clones each source's Go module (`go.module`) from the repo and tag its `replace` line names, or
+its `require` line if there is none, and prints each `repo@tag` it clones. A tag of the form
+`<subdir>/<version>` (ics23, ibc-apps) is used for a module in a subdirectory. Generate stops if
+`go.mod` doesn't have a module, which happens when injective-core moves to a new major version
+(e.g. `ibc-go/v8` to `ibc-go/v10`): update that source's `go.module`. Sources are applied in order;
+a later source that changes a file is logged.
+Core's last two sources are compatibility pins that don't move with a chain upgrade: protobuf
+v36.2's `descriptor.proto`, which reproduces the copy 1.21.0 shipped, and upstream cometbft's
+`proto/tendermint` at a fixed commit, for the 27 `tendermint/*` modules 1.21.0 published that the
+cometbft fork no longer has. Removing those modules would need an explicitly breaking release.
 
-When proto files are added or removed:
+**Stale-generation check.** `src/generated` is gitignored, so `build` (and therefore publish)
+refuses unless its `manifest.json` matches a sha256 of the package's `packages.mjs` entry plus
+`scripts/generate.mjs`, the stub files, and the installed protoc, plugin and buf versions, and
+unless the generated `.ts` files hash to what generate recorded (hashed after the transform, so a
+build's in-place transform doesn't change it). Editing `generate.mjs` therefore requires
+regenerating.
 
-```bash
-# For simple packages (indexer, abacus, mito, olp)
-./protoV2/_scripts/update-index-template.sh indexer
+Non-core packages copy their protos flat, because the published paths are
+`generated/<basename>_pb`. A basename collision fails the run.
 
-# For core - edit manually
-vim protoV2/core/src/index.template.ts
-```
+To pick up new protos, run generate (for a branch) or change the `ref` first.
 
-### 3. Regenerate from Template
+## Output
 
-```bash
-cd indexer
-npm run generate:skip-clone  # Quick regeneration
-```
+- `.d.ts` files are real declarations, emitted by tsc under `nodenext`, with `.js` import paths.
+- `package.json` carries an `"injective"` provenance field: the manifest (source commits, hashes,
+  tool versions) and `build` (the commit the package was built from).
 
-### 4. Build
+## Publish
 
-```bash
-pnpm run build  # Builds to proto-ts/
-```
+`protos:publish <pkg> [version] [--tag alpha]` publishes the next patch after npm's `latest` when no
+version is given (a new package needs its first version). It refuses when any of these holds:
 
-## Directory Structure
+- the working tree is dirty
+- the build isn't from `HEAD`
+- the version already exists
+- a prerelease would go to `latest`
+- `latest` would move from a branch other than master
+- `latest` would move backwards
 
-```text
-protoV2/
-├── _scripts/
-│   ├── generate-dts.mjs          # Shared: Generate .d.ts files
-│   ├── fix-imports.mjs           # Shared: Fix ESM import extensions
-│   ├── tsup-base.config.mjs      # Shared: Base tsup configuration
-│   ├── update-index-template.sh  # Auto-generate index templates
-│   └── README.md                 # Script documentation
-├── core/
-│   ├── src/
-│   │   ├── index.template.ts     # Template for exports (manual)
-│   │   └── generated/            # Generated proto files
-│   ├── proto-ts/                 # Built output
-│   ├── gen.sh                    # Generation script
-│   └── tsup.config.ts            # Build configuration (uses shared base)
-├── indexer/
-│   ├── src/
-│   │   ├── index.template.ts     # Template for exports (auto-gen)
-│   │   └── generated/            # Generated proto files
-│   └── ...
-├── abacus/...
-├── mito/...
-├── olp/...
-├── tcAbacus/...
-├── MIGRATION_NOTES.md            # v1 vs v2 comparison
-├── FIX_IMPORTS_RESOLUTION.md     # Import resolution fix
-├── BUILD_OPTIMIZATION.md         # Build optimization guide
-├── MEMORY_OPTIMIZATION.md        # Memory optimization guide
-├── TSUP_CONFIG_STANDARDIZATION.md # tsup config guide
-├── TESTING_GUIDE.md              # Testing guide
-└── README.md                     # This file
-```
-
-## Common Tasks
-
-### Add New Proto File
-
-1. Add the `.proto` file to the source repository
-2. Run generation: `cd <package> && npm run generate`
-3. Update template: `./protoV2/_scripts/update-index-template.sh <package>`
-4. Verify exports: `cat <package>/src/index.template.ts`
-5. Regenerate: `cd <package> && npm run generate:skip-clone`
-
-### Remove Proto File
-
-1. Remove the `.proto` file from the source repository
-2. Run generation: `cd <package> && npm run generate`
-3. Update template: `./protoV2/_scripts/update-index-template.sh <package>`
-4. Regenerate: `cd <package> && npm run generate:skip-clone`
-
-### Exclude an Export
-
-1. Edit `src/index.template.ts` and comment out the export:
-   ```typescript
-   // export * as UnwantedPb from "./generated/unwanted_pb";
-   ```
-2. Regenerate: `npm run generate:skip-clone`
-
-### Update Core Exports
-
-Core has a manually curated template (371 lines). To update:
-
-1. Edit `protoV2/core/src/index.template.ts` manually
-2. Follow the existing organization pattern
-3. Add comments for new sections
-4. Test: `cd core && npm run generate:skip-clone`
-
-## Scripts
-
-| Script                                | Description                              |
-| ------------------------------------- | ---------------------------------------- |
-| `npm run generate`                    | Full generation (clone repos + generate) |
-| `npm run generate:skip-clone`         | Quick regeneration (skip cloning)        |
-| `npm run generate:persist`            | Generate and keep temp directories       |
-| `npm run build`                       | Build TypeScript to ESM                  |
-| `./run-all-gen.sh`                    | Generate all packages                    |
-| `./test-all-gen.sh`                   | Test all generations                     |
-| `./_scripts/update-index-template.sh` | Update index templates                   |
-
-## Differences from v1 (proto)
-
-See `MIGRATION_NOTES.md` for detailed comparison.
-
-**Key differences:**
-
-- Uses `@protobuf-ts` instead of `ts-proto`
-- Generates TypeScript enums instead of const objects
-- Uses `tsup` instead of `tsc` for building
-- Template-based exports instead of dynamic generation
-- ESM-only by default (CJS can be added)
-
-## Troubleshooting
-
-### Generation fails?
-
-```bash
-# Clean and retry
-rm -rf proto/gen proto/proto src/generated
-npm run generate
-```
-
-### Template out of sync?
-
-```bash
-# Regenerate template from generated files
-./protoV2/_scripts/update-index-template.sh <package>
-```
-
-### Build errors?
-
-```bash
-# Clean build
-rm -rf proto-ts
-npm run build
-```
-
-### Missing exports?
-
-1. Check if proto file was generated: `ls src/generated/`
-2. Update template: `./_scripts/update-index-template.sh <package>`
-3. Regenerate: `npm run generate:skip-clone`
-
-## Documentation
-
-- `MIGRATION_NOTES.md` - v1 vs v2 comparison and enum differences
-- `FIX_IMPORTS_RESOLUTION.md` - Import resolution fix documentation
-- `BUILD_OPTIMIZATION.md` - Build optimization strategies
-- `MEMORY_OPTIMIZATION.md` - Memory optimization techniques
-- `TSUP_CONFIG_STANDARDIZATION.md` - tsup configuration guide
-- `TESTING_GUIDE.md` - Testing and validation guide
-- `_scripts/README.md` - Script documentation
-- Individual package `README.md` files (if present)
-
-## Contributing
-
-When adding new proto packages:
-
-1. Create package directory: `mkdir protoV2/new-package`
-2. Copy structure from existing package (e.g., `indexer`)
-3. Update `gen.sh` with correct repository and branch
-4. Create initial `src/index.template.ts`
-5. Run generation: `npm run generate`
-6. Add to `run-all-gen.sh` and `test-all-gen.sh`
-
-## Support
-
-For questions or issues:
-
-1. Check `MIGRATION_NOTES.md` for common questions
-2. Review `_scripts/README.md` for script usage
-3. Compare with working package (e.g., `indexer`)
+The rules are `checkPublish` in `scripts/publish.mjs`, tested in `etc/proto-publish.spec.mjs`. They
+check npm as it is before publishing, so two people publishing the same package at once could still
+move `latest` backwards: publish one release at a time.
+Publish from master, then bump the pins in `packages/sdk-ts/package.json`: sdk-ts's build and tests
+are the check that a new version works.

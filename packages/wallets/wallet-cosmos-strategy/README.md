@@ -21,9 +21,9 @@ pnpm add @injectivelabs/wallet-cosmos-strategy
 ## 📖 Documentation
 
 ```typescript
-import { CosmosWalletStrategy } from '@injectivelabs/wallet-cosmos-strategy'
+import { createCosmosStrategyFactory } from '@injectivelabs/wallet-cosmos-strategy'
 
-const cosmosWalletStrategy = new CosmosWalletStrategy(args)
+const cosmosWalletStrategy = createCosmosStrategyFactory(args)
 ```
 
 Read more and find example usages on our [WalletStrategy Docs](https://docs.ts.injective.network/wallet/wallet-wallet-strategy)

@@ -3,12 +3,10 @@ import { createNestedOnSuccess } from '../../etc/tsdown-helpers.js'
 
 export default defineConfig({
   entry: {
-    // Existing entry points (keep for backward compatibility)
     index: './src/index.ts',
     exports: './src/exports.ts',
     cosmjs: './src/cosmjs.ts',
 
-    // New subpath entry points
     'client/indexer': './src/client/indexer/index.ts',
     'client/chain': './src/client/chain/index.ts',
     'client/wasm': './src/client/wasm/index.ts',
@@ -31,36 +29,31 @@ export default defineConfig({
   },
   format: ['cjs', 'esm'],
   dts: {
-    resolve: true, // Resolves path aliases
+    resolve: true,
   },
   clean: true,
-  treeshake: true, // Enable tree-shaking
+  treeshake: true,
   platform: 'neutral',
-  target: 'es2018',
+  target: 'es2022',
   outDir: 'dist',
   external: [
-    // External workspace dependencies
     '@injectivelabs/exceptions',
     '@injectivelabs/networks',
     '@injectivelabs/ts-types',
     '@injectivelabs/utils',
-    // External proto packages
     '@injectivelabs/olp-proto-ts-v2',
     '@injectivelabs/mito-proto-ts-v2',
     '@injectivelabs/core-proto-ts-v2',
     '@injectivelabs/abacus-proto-ts-v2',
     '@injectivelabs/indexer-proto-ts-v2',
     '@injectivelabs/platform-services-proto-ts-v2',
-    // CosmJS dependencies
     '@cosmjs/amino',
     '@cosmjs/math',
     '@cosmjs/proto-signing',
     '@cosmjs/stargate',
     '@cosmjs/tendermint-rpc',
     '@cosmjs/utils',
-    // Other heavy external dependencies
     'axios',
-    'ethers',
     'rxjs',
     'type-fest',
   ],

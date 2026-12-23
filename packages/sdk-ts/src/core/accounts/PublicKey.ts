@@ -1,19 +1,20 @@
 import { bech32 } from '@scure/base'
-import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak256, toBytes as toBuffer } from 'viem'
 import * as GoogleProtobufAnyPb from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
 import * as InjectiveCryptoV1Beta1Ethsecp256k1KeysPb from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import { Address } from './Address.js'
-import {
-  decompressPubKey,
-  BECH32_PUBKEY_ACC_PREFIX,
-} from '../../utils/index.js'
 import {
   hexToUint8Array,
   uint8ArrayToHex,
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '../../utils/encoding.js'
+import {
+  decompressPubKey,
+  privateKeyToPublicKey,
+  BECH32_PUBKEY_ACC_PREFIX,
+  privateKeyHashToPublicKey,
+} from '../../utils/index.js'
 
 /**
  * @category Crypto Utility Classes
@@ -43,15 +44,10 @@ export class PublicKey {
   }
 
   static fromPrivateKeyHex(privateKey: string | Uint8Array): PublicKey {
-    const isString = typeof privateKey === 'string'
-    const privateKeyHex =
-      isString && privateKey.startsWith('0x') ? privateKey.slice(2) : privateKey
-    const privateKeyBuff = isString
-      ? hexToUint8Array(privateKeyHex.toString())
-      : privateKey
-    // @noble/curves: getPublicKey derives public key from private key
-    // Second parameter true = compressed format (33 bytes)
-    const publicKeyByte = secp256k1.getPublicKey(privateKeyBuff, true)
+    const publicKeyByte =
+      typeof privateKey === 'string'
+        ? privateKeyHashToPublicKey(privateKey)
+        : privateKeyToPublicKey(privateKey)
     const type = '/injective.crypto.v1beta1.ethsecp256k1.PubKey'
 
     return new PublicKey(publicKeyByte, type)

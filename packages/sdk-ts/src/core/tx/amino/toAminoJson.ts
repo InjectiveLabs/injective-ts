@@ -22,7 +22,7 @@ import type { FieldInfo, MessageType } from '@protobuf-ts/runtime'
 
 type AnyMessage = Record<string, any>
 
-const LONG_SCALARS = new Set<number>([
+const LONG_SCALARS = /*#__PURE__*/ new Set<number>([
   ScalarType.INT64,
   ScalarType.UINT64,
   ScalarType.FIXED64,
@@ -30,11 +30,8 @@ const LONG_SCALARS = new Set<number>([
   ScalarType.SINT64,
 ])
 
-// amino options of the chain encoder that this implementation does NOT support. A message
-// using one would be encoded differently by the chain, so we refuse instead of signing wrong bytes.
 const UNSUPPORTED_MESSAGE_OPTIONS = ['amino.message_encoding']
 const UNSUPPORTED_FIELD_OPTIONS = ['amino.field_name']
-// `legacy_coins` (empty list as `[]`) is implemented, any other amino.encoding is not
 const SUPPORTED_FIELD_ENCODINGS = ['legacy_coins']
 const UNSUPPORTED_SCALARS = ['cosmos.Dec']
 
@@ -64,7 +61,7 @@ const assertSupported = (type: MessageType<any>, field?: FieldInfo) => {
 }
 
 const ANY_TYPE_NAME = 'google.protobuf.Any'
-const UNSUPPORTED_WELL_KNOWN = new Set([
+const UNSUPPORTED_WELL_KNOWN = /*#__PURE__*/ new Set([
   'google.protobuf.Timestamp',
   'google.protobuf.Duration',
 ])
@@ -126,7 +123,6 @@ const isZeroScalar = (field: FieldInfo, value: unknown) => {
   }
 
   if (typeof value === 'string') {
-    // a 64-bit integer can arrive as a string, "0" is zero only for those
     return field.kind === 'scalar' && LONG_SCALARS.has(field.T as number)
       ? value === '0'
       : value === ''
@@ -140,7 +136,6 @@ const encodeScalar = (field: FieldInfo, value: any) => {
     return value
   }
 
-  // cosmos.Int scalar: an empty string is `"0"`, otherwise the string as is
   if (field.options?.['cosmos_proto.scalar'] === 'cosmos.Int') {
     return value === '' || value === undefined ? '0' : value
   }
@@ -234,7 +229,6 @@ const encodeMessage = (
 
     if (field.repeat) {
       if (!value || value.length === 0) {
-        // `dont_omitempty` writes an empty list as `[]` (every `legacy_coins` field carries it)
         if (dontOmitEmpty) {
           output[field.name] = []
         }
@@ -271,7 +265,7 @@ const encodeMessage = (
   return output
 }
 
-const checkedTypes = new WeakSet<MessageType<any>>()
+const checkedTypes = /*#__PURE__*/ new WeakSet<MessageType<any>>()
 
 export const toAminoJson = <T extends object>(
   type: MessageType<T>,

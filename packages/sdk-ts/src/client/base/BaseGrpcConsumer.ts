@@ -50,7 +50,7 @@ const GRPC_STATUS_CODE_BY_NAME: Partial<Record<string, GrpcStatusCode>> = {
 }
 
 const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
-  Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
+  /*#__PURE__*/ Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
     (statusNameMap, [statusName, statusCode]) => {
       if (statusCode === undefined) {
         return statusNameMap
@@ -63,7 +63,7 @@ const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
     {} as Partial<Record<GrpcStatusCode, string>>,
   )
 
-const GRPC_RETRYABLE_STATUS_CODES = new Set<GrpcStatusCode>([
+const GRPC_RETRYABLE_STATUS_CODES = /*#__PURE__*/ new Set<GrpcStatusCode>([
   GrpcStatusCode.UNAVAILABLE,
   GrpcStatusCode.DEADLINE_EXCEEDED,
   GrpcStatusCode.RESOURCE_EXHAUSTED,
@@ -91,13 +91,11 @@ export default class BaseGrpcConsumer {
 
   public setMetadata(map: Record<string, string>) {
     this.metadata = map
-    // Recreate transport with new metadata, preserving existing options
     this.transport = new GrpcWebRpcTransport(this.endpoint, {
       ...this.options,
       meta: this.metadata,
     })
 
-    // Invalidate cached client so initClient creates a new client with updated transport
     this._client = undefined
 
     return this
@@ -108,9 +106,7 @@ export default class BaseGrpcConsumer {
    */
   public clearMetadata() {
     this.metadata = undefined
-    // Recreate transport without metadata, preserving existing options
     this.transport = new GrpcWebRpcTransport(this.endpoint, this.options)
-    // Invalidate cached client so initClient creates a new client with updated transport
     this._client = undefined
   }
 
@@ -157,9 +153,6 @@ export default class BaseGrpcConsumer {
     return options
   }
 
-  /**
-   * Converts gRPC status names or numeric status values into numeric codes.
-   */
   private getGrpcStatusCode(code: unknown): GrpcStatusCode | undefined {
     if (typeof code === 'number') {
       return Number.isFinite(code) ? (code as GrpcStatusCode) : undefined
@@ -178,9 +171,6 @@ export default class BaseGrpcConsumer {
     return GRPC_STATUS_CODE_BY_NAME[code]
   }
 
-  /**
-   * Converts gRPC status names or numeric status values into status names.
-   */
   private getGrpcStatusName(code: unknown): string | undefined {
     const statusCode = this.getGrpcStatusCode(code)
 
@@ -197,9 +187,6 @@ export default class BaseGrpcConsumer {
     return trimmedCode.length > 0 ? trimmedCode : undefined
   }
 
-  /**
-   * Builds a short, useful fallback when protobuf-ts provides an empty message.
-   */
   private getRpcErrorMessage(e: RpcError, context: string): string {
     if (e.message.trim().length > 0) {
       return e.message
@@ -215,9 +202,6 @@ export default class BaseGrpcConsumer {
       : `${target} failed`
   }
 
-  /**
-   * Adds RPC method/service details to exception context when available.
-   */
   private getRpcErrorContext(e: RpcError, context: string): string {
     const rpcTarget = [e.serviceName, e.methodName].filter(Boolean).join('/')
     const contextDetails = [
@@ -228,16 +212,10 @@ export default class BaseGrpcConsumer {
     return `${context} (${contextDetails.join(', ')})`
   }
 
-  /**
-   * Adds the base URL to generic exception context.
-   */
   private getGrpcErrorContext(context: string): string {
     return `${context} (baseUrl: ${this.endpoint})`
   }
 
-  /**
-   * Determines whether a gRPC error is safe to retry.
-   */
   private isRetryableGrpcError(e: unknown): boolean {
     if (!(e instanceof RpcError)) {
       return false
@@ -381,10 +359,6 @@ export default class BaseGrpcConsumer {
       : undefined
   }
 
-  /**
-   * Extracts the ABCI error code from a gRPC error message.
-   * Chain errors contain patterns like: {key:"ABCICode" value:"100"}
-   */
   private getABCICodeFromMessage(message: string): number | undefined {
     const ABCICodePattern = /{key:"ABCICode"[ \t]+value:"(.*?)"}/g
     const ABCICode = ABCICodePattern.exec(message)
@@ -396,10 +370,6 @@ export default class BaseGrpcConsumer {
     return Number(ABCICode[1])
   }
 
-  /**
-   * Extracts the codespace/module from a gRPC error message.
-   * Chain errors contain patterns like: {key:"Codespace" value:"exchange"}
-   */
   private getCodespaceFromMessage(message: string): string | undefined {
     const codespacePattern = /{key:"Codespace"[ \t]+value:"(.*?)"}/g
     const codespace = codespacePattern.exec(message)
@@ -424,8 +394,6 @@ export default class BaseGrpcConsumer {
       const abciCode = this.getABCICodeFromMessage(message)
       const codespace = this.getCodespaceFromMessage(message)
 
-      // If we have chain error details, throw TransactionException
-      // which will map the error to a user-friendly message
       if (abciCode && codespace) {
         throw new TransactionException(new Error(message), {
           code:
@@ -457,7 +425,6 @@ export default class BaseGrpcConsumer {
     const abciCode = this.getABCICodeFromMessage(message)
     const codespace = this.getCodespaceFromMessage(message)
 
-    // If we have chain error details, throw TransactionException
     if (abciCode && codespace) {
       throw new TransactionException(error, {
         code: UnspecifiedErrorCode,
@@ -538,7 +505,6 @@ export default class BaseGrpcConsumer {
           : new AbortError((e as { reason?: unknown }).reason)
       }
 
-      // Derive context from method name if not provided
       const errorContext = clientMethod.name || 'UnknownMethod'
 
       this.handleGrpcError(e, errorContext.replace('bound', '').trim())

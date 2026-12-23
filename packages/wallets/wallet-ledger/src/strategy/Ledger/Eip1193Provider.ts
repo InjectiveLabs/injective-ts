@@ -12,15 +12,15 @@ import type {
 } from '@injectivelabs/wallet-base'
 import type LedgerHW from './hw/index.js'
 
-const signTypedDataMethods = new Set([
+const signTypedDataMethods = /*#__PURE__*/ new Set([
   'eth_signTypedData',
   'eth_signTypedData_v3',
   'eth_signTypedData_v4',
 ])
 
-const signMessageMethods = new Set(['eth_sign', 'personal_sign'])
+const signMessageMethods = /*#__PURE__*/ new Set(['eth_sign', 'personal_sign'])
 
-const sendTransactionMethods = new Set([
+const sendTransactionMethods = /*#__PURE__*/ new Set([
   'eth_sendTransaction',
   'wallet_sendTransaction',
 ])
@@ -174,7 +174,6 @@ export class LedgerEip1193Provider implements Eip1193Provider {
 
     const serializedTransaction = serializeTransaction(normalizedTransaction)
 
-    // Sign the transaction with clear signing enabled
     const signature = await ledgerInstance.clearSignTransaction(
       this.derivationPath,
       serializedTransaction.substring(2),
@@ -252,7 +251,7 @@ export class LedgerEip1193Provider implements Eip1193Provider {
     }
 
     if (args.method === 'wallet_switchEthereumChain') {
-      return this.setChainId(args.params[0]?.chainId || '0x1') // TODO: fallback to wallet strategy chainid
+      return this.setChainId(args.params[0]?.chainId || '0x1')
     }
 
     if (args.method === 'eth_estimateGas') {

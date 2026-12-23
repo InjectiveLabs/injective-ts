@@ -83,7 +83,7 @@ walletStrategy.setMetadata({
 #### ✅ After
 
 ```typescript
-import { WalletStrategy } from '@injectivelabs/wallet-ts'
+import { WalletStrategy } from '@injectivelabs/wallet-strategy'
 
 const walletStrategy = new WalletStrategy({ chainId: 'injective-1' })
 
@@ -120,10 +120,13 @@ const addresses = await walletStrategy.getAddresses()
 #### ✅ After
 
 ```typescript
-import { WalletStrategy, Wallet } from '@injectivelabs/wallet-ts'
+import { EvmChainId } from '@injectivelabs/ts-types'
+import { Wallet } from '@injectivelabs/wallet-base'
+import { WalletStrategy } from '@injectivelabs/wallet-strategy'
 
 const walletStrategy = new WalletStrategy({
   chainId: 'injective-1',
+  evmOptions: { evmChainId: EvmChainId.Mainnet }, // required for EVM wallets (MetaMask, …)
 })
 
 // Must explicitly load the wallet strategy
@@ -158,10 +161,10 @@ The `buffer` polyfill has been removed. All `Buffer` usage must be replaced with
 | Buffer Method                | New Utility                   | Import From                   |
 | ---------------------------- | ----------------------------- | ----------------------------- |
 | `Buffer.from(hex, 'hex')`    | `hexToUint8Array(hex)`        | `@injectivelabs/sdk-ts/utils` |
-| `Buffer.from(str, 'utf8')`   | `utf8ToUint8Array(str)`       | `@injectivelabs/sdk-ts/utils` |
+| `Buffer.from(str, 'utf8')`   | `stringToUint8Array(str)`     | `@injectivelabs/sdk-ts/utils` |
 | `Buffer.from(str, 'base64')` | `base64ToUint8Array(str)`     | `@injectivelabs/sdk-ts/utils` |
 | `buffer.toString('hex')`     | `uint8ArrayToHex(buffer)`     | `@injectivelabs/sdk-ts/utils` |
-| `buffer.toString('utf8')`    | `uint8ArrayToUtf8(buffer)`    | `@injectivelabs/sdk-ts/utils` |
+| `buffer.toString('utf8')`    | `uint8ArrayToString(buffer)`  | `@injectivelabs/sdk-ts/utils` |
 | `buffer.toString('base64')`  | `uint8ArrayToBase64(buffer)`  | `@injectivelabs/sdk-ts/utils` |
 | `Buffer.concat([b1, b2])`    | `concatUint8Arrays([b1, b2])` | `@injectivelabs/sdk-ts/utils` |
 
@@ -189,7 +192,7 @@ const combined = Buffer.concat([bytes, utf8Bytes])
 #### ✅ After
 
 ```typescript
-import { hexToUint8Array, uint8ArrayToHex, utf8ToUint8Array, base64ToUint8Array, concatUint8Arrays } from '@injectivelabs/sdk-ts/utils'
+import { hexToUint8Array, uint8ArrayToHex, stringToUint8Array, base64ToUint8Array, concatUint8Arrays } from '@injectivelabs/sdk-ts/utils'
 
 // Converting hex to bytes
 const bytes = hexToUint8Array('deadbeef')
@@ -198,7 +201,7 @@ const bytes = hexToUint8Array('deadbeef')
 const hex = uint8ArrayToHex(bytes)
 
 // Converting string to bytes
-const utf8Bytes = utf8ToUint8Array('Hello')
+const utf8Bytes = stringToUint8Array('Hello')
 
 // Converting base64 to bytes
 const base64Bytes = base64ToUint8Array('SGVsbG8=')
@@ -303,14 +306,15 @@ import { TradeExecutionType, TradeExecutionSide, TradeDirection, OrderState, Ord
 #### ✅ After
 
 ```typescript
-import { TradeExecutionType, TradeExecutionSide, TradeDirection, OrderState, OrderSide, StreamStatusResponse, StreamOperation } from '@injectivelabs/sdk-ts/types'
+import { TradeExecutionType, TradeExecutionSide, TradeDirection, OrderState, OrderSide, StreamOperation } from '@injectivelabs/sdk-ts/types'
+import type { StreamStatusResponse } from '@injectivelabs/sdk-ts/client/indexer'
 ```
 
 **Action Required**:
 
-1. Update imports to use `@injectivelabs/sdk-ts/types` instead of `@injectivelabs/ts-types`
+1. Update imports to use `@injectivelabs/sdk-ts/types` (`StreamStatusResponse`: `@injectivelabs/sdk-ts/client/indexer`) instead of `@injectivelabs/ts-types`
 2. Search for imports from `@injectivelabs/ts-types` in your codebase
-3. These types still work from the old location but will be removed in a future version
+3. `@injectivelabs/ts-types` no longer exports the trade types or the `StreamOperation` value; its deprecated `StreamOperation` and `StreamStatusResponse` types will be removed in a future version
 
 **Reference Files**:
 
@@ -330,7 +334,8 @@ v1.17.x introduces subpath imports that allow more granular imports and better t
 #### 💡 Before (Still Works)
 
 ```typescript
-import { MsgSend, MsgBroadcasterWithPk, IndexerGrpcAccountApi, getNetworkEndpoints, Network } from '@injectivelabs/sdk-ts'
+import { MsgSend, MsgBroadcasterWithPk, IndexerGrpcAccountApi } from '@injectivelabs/sdk-ts'
+import { getNetworkEndpoints, Network } from '@injectivelabs/networks'
 ```
 
 #### 💡 After (Recommended)
@@ -339,7 +344,7 @@ import { MsgSend, MsgBroadcasterWithPk, IndexerGrpcAccountApi, getNetworkEndpoin
 import { MsgSend } from '@injectivelabs/sdk-ts/core/modules'
 import { MsgBroadcasterWithPk } from '@injectivelabs/sdk-ts/core/tx'
 import { IndexerGrpcAccountApi } from '@injectivelabs/sdk-ts/client/indexer'
-import { getNetworkEndpoints, Network } from '@injectivelabs/sdk-ts/networks'
+import { getNetworkEndpoints, Network } from '@injectivelabs/networks'
 ```
 
 #### Available Subpath Imports
@@ -376,15 +381,18 @@ import { getNetworkEndpoints, Network } from '@injectivelabs/sdk-ts/networks'
 With lazy loading, new methods are available for managing wallet strategies:
 
 ```typescript
-import { WalletStrategy, Wallet } from '@injectivelabs/wallet-ts'
+import { EvmChainId } from '@injectivelabs/ts-types'
+import { Wallet } from '@injectivelabs/wallet-base'
+import { WalletStrategy } from '@injectivelabs/wallet-strategy'
 
-const walletStrategy = new WalletStrategy({ chainId: 'injective-1' })
+const walletStrategy = new WalletStrategy({
+  chainId: 'injective-1',
+  evmOptions: { evmChainId: EvmChainId.Mainnet }, // required for EVM wallets (MetaMask, …)
+})
 
-// Check if a strategy is loaded
-if (!walletStrategy.isStrategyLoaded()) {
-  // Load a specific wallet strategy
-  await walletStrategy.loadStrategy(Wallet.Metamask)
-}
+// Preload one wallet strategy, or several
+await walletStrategy.loadStrategy(Wallet.Metamask)
+await walletStrategy.loadStrategies([Wallet.Metamask, Wallet.Keplr])
 
 // Or use setWallet (combines load + set)
 await walletStrategy.setWallet(Wallet.Keplr)
@@ -398,7 +406,7 @@ const currentWallet = walletStrategy.getWallet()
 New encoding utilities are available in `@injectivelabs/sdk-ts/utils`:
 
 ```typescript
-import { hexToUint8Array, uint8ArrayToHex, utf8ToUint8Array, uint8ArrayToUtf8, base64ToUint8Array, uint8ArrayToBase64, concatUint8Arrays } from '@injectivelabs/sdk-ts/utils'
+import { hexToUint8Array, uint8ArrayToHex, stringToUint8Array, uint8ArrayToString, base64ToUint8Array, uint8ArrayToBase64, concatUint8Arrays } from '@injectivelabs/sdk-ts/utils'
 
 // All utilities work with Uint8Array instead of Buffer
 const bytes = hexToUint8Array('deadbeef')
@@ -418,7 +426,10 @@ const hex = uint8ArrayToHex(bytes)
 **Solution**: Call `await walletStrategy.setWallet(Wallet.X)` before using wallet methods.
 
 ```typescript
-const walletStrategy = new WalletStrategy({ chainId: 'injective-1' })
+const walletStrategy = new WalletStrategy({
+  chainId: 'injective-1',
+  evmOptions: { evmChainId: EvmChainId.Mainnet }, // required for EVM wallets (MetaMask, …)
+})
 
 // This will throw the error
 // const addresses = await walletStrategy.getAddresses()
@@ -545,13 +556,16 @@ async function initializeWallet() {
 #### ✅ After v1.17.x
 
 ```typescript
-import { WalletStrategy, Wallet } from '@injectivelabs/wallet-ts'
-import { utf8ToUint8Array, uint8ArrayToHex } from '@injectivelabs/sdk-ts/utils'
+import { EvmChainId } from '@injectivelabs/ts-types'
+import { Wallet } from '@injectivelabs/wallet-base'
+import { WalletStrategy } from '@injectivelabs/wallet-strategy'
+import { stringToUint8Array, uint8ArrayToHex } from '@injectivelabs/sdk-ts/utils'
 
 async function initializeWallet() {
   // Wallet not specified in constructor
   const walletStrategy = new WalletStrategy({
     chainId: 'injective-1',
+    evmOptions: { evmChainId: EvmChainId.Mainnet }, // required for EVM wallets (MetaMask, …)
   })
 
   // Must explicitly load wallet strategy
@@ -568,7 +582,7 @@ async function initializeWallet() {
 
   // Use encoding utilities instead of Buffer
   const message = 'Hello Injective'
-  const messageBytes = utf8ToUint8Array(message)
+  const messageBytes = stringToUint8Array(message)
   const signature = await walletStrategy.signArbitrary(injectiveAddress, uint8ArrayToHex(messageBytes))
 
   return { addresses, signature }
@@ -611,7 +625,7 @@ async function setupTrading(privateKey: string) {
 import { MsgBroadcasterWithPk } from '@injectivelabs/sdk-ts/core/tx'
 import { MsgSend } from '@injectivelabs/sdk-ts/core/modules'
 import { IndexerGrpcAccountApi } from '@injectivelabs/sdk-ts/client/indexer'
-import { Network, getNetworkEndpoints } from '@injectivelabs/sdk-ts/networks'
+import { Network, getNetworkEndpoints } from '@injectivelabs/networks'
 import { TradeDirection, OrderSide } from '@injectivelabs/sdk-ts/types' // Updated import path
 import { hexToUint8Array, uint8ArrayToHex } from '@injectivelabs/sdk-ts/utils'
 
