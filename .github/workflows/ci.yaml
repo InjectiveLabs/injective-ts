@@ -54,3 +54,6 @@ jobs:
 
       - name: Proto pipeline tests
         run: pnpm exec vitest run etc/proto-
+
+      - name: Signing tests
+        run: pnpm exec vitest run packages/sdk-ts/src/core/accounts

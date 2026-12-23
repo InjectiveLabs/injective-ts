@@ -78,8 +78,11 @@ describe('PrivateKey (dist)', () => {
     ).toBe('0x9858EfFD232B4033E47d90003D41EC34EcaEda94')
   })
 
-  it('has no enumerable own properties', () => {
-    expect(Object.keys(PrivateKey.fromHex('a1'.repeat(32)))).toEqual([])
+  // The build must not emit `wallet` as a class field: it would be enumerable.
+  it('has only the address as an enumerable own property', () => {
+    expect(Object.keys(PrivateKey.fromHex('a1'.repeat(32)))).toEqual([
+      'address',
+    ])
   })
 })
 

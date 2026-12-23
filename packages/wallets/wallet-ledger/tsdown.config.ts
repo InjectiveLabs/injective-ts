@@ -15,6 +15,7 @@ export default defineConfig({
     '@injectivelabs/sdk-ts',
     '@injectivelabs/ts-types',
     '@injectivelabs/wallet-base',
+    // Transitive dependencies from @ledgerhq/* (declared as peerDependencies)
     'axios',
     'bignumber.js',
     '@ethersproject/abi',

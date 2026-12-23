@@ -200,10 +200,12 @@ export const sanitizeTypedData = <
   }
 }
 
+// Interface to match the original Buffer-like return type
 interface BufferLike {
   toString(encoding?: string): string
 }
 
+// Create a hashStruct function that mimics the original behavior
 function hashStruct(
   primaryType: string,
   data: any,
@@ -214,6 +216,8 @@ function hashStruct(
     throw new Error('Invalid data: data is empty')
   }
 
+  // For EIP-712, we need to create a complete structure
+  // The original implementation would hash just the specific part
   let typedData: TypedDataDefinition
 
   if (primaryType === 'EIP712Domain') {
@@ -224,6 +228,8 @@ function hashStruct(
       message: {},
     }
   } else {
+    // For message hash, we need the complete structure
+    // Use the domain data if it's available in types
     typedData = {
       domain: types.domain || {},
       types,
@@ -245,6 +251,7 @@ function hashStruct(
   }
 }
 
+// Maintain backward compatibility with existing exports
 export const TypedDataUtilsSanitizeData = sanitizeTypedData
 export const TypedDataUtilsHashStruct: (
   primaryType: string,

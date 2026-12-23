@@ -4,4 +4,6 @@ node_modules/
 */src/index.ts
 
 */proto-ts/
+*/proto/
+*/gen/
 

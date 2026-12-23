@@ -6,6 +6,37 @@ This guide helps you upgrade from any version **before v1.17.2** to **v1.17.x** 
 
 ---
 
+## 1.22: behavior changes
+
+**Related PR**: [#851](https://github.com/InjectiveLabs/injective-ts/pull/851)
+
+Nothing here needs a code change unless you relied on the old behavior.
+
+- **`PrivateKey.verifySignature` / `verifyThisPkSignature`** return `false` for an empty, truncated or
+  malformed public key (an empty or prefix key used to return `true`). They now accept the signer's
+  key uncompressed or in upper case, and a signature with or without `0x`.
+- **`PrivateKey.verifyCosmosSignature`** works for EIP712 v1 transactions and applies the chain's
+  rules (web3 extension present, matching chain ids, fee payer is the signer or the extension's
+  payer). It throws for other sign modes (EIP712 v2) and takes an optional `chainId` for devnet.
+- **`MsgDecoder.decode`** returns `MsgIncreasePositionMargin` / `MsgDecreasePositionMargin` amounts in
+  human-readable units (it returned chain units, 10^18 times larger), and only matches the
+  `injective.exchange.v1beta1` type URLs.
+- **Invalid private keys** throw `TypeError: invalid private key`, without the key in the message
+  (it was `Invalid hex string: <key>`).
+- **`PrivateKey.fromMnemonic`** throws `TypeError: invalid mnemonic` for a bad phrase (ethers' messages
+  before), accepts leading or trailing spaces, and accepts an `M/` path.
+- **The private-key wallet's `signArbitrary`** works now (it threw for almost every message) and
+  returns a `personal_sign` (EIP-191) signature in hex, like the EVM wallets.
+- **`PrivateKey`** has an enumerable `address`; the key itself is never enumerable, so
+  `JSON.stringify(privateKey)` gives `{ "address": "0x…" }`.
+- **`@injectivelabs/sdk-ts`** no longer depends on `ethers`, and the `./src/*` export is removed.
+- **`@injectivelabs/core-proto-ts-v2`** no longer exports the OCR modules or
+  `InjectiveWasmV1QueryClient` from its root: their files were never in the package, so importing
+  the root failed.
+- **Minimum browsers** are Chrome 93, Firefox 92 and Safari / iOS 15.4 (see the README).
+
+---
+
 ## Table of Contents
 
 - [Migration Guide: Upgrading to v1.17.x](#migration-guide-upgrading-to-v117x)

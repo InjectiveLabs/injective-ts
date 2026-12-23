@@ -13,15 +13,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { packagesFromArgs } from '../packages.mjs'
-import {
-  PROTO_ROOT,
-  buildPackage,
-  configDigest,
-  generatedDigest,
-  stubDigests,
-  toolVersions,
-  walk,
-} from './build.mjs'
+import { PROTO_ROOT, buildPackage, toolVersions, walk } from './build.mjs'
 
 const BIN = join(PROTO_ROOT, 'node_modules', '.bin')
 const isProto = (file) => file.endsWith('.proto')
@@ -33,6 +25,8 @@ const run = (cmd, args, options = {}) =>
     ...options,
   }).trim()
 
+// The only files the pipeline reads from a source: protos, buf's config (buf export resolves
+// modules and dependencies from it) and injective-core's go.mod (core's dependency tags).
 const CHECKOUT = [
   '/go.mod',
   '**/*.proto',
@@ -131,7 +125,7 @@ export function goSource(goMod, module) {
   return { repo: `${owner}/${repo}`, ref: [...subdir, version].join('/') }
 }
 
-function generate(pkg) {
+export function generate(pkg) {
   const pkgDir = join(PROTO_ROOT, pkg.dir)
   const work = mkdtempSync(join(tmpdir(), `proto-gen-${pkg.dir}-`))
   const tree = join(work, 'tree')
@@ -173,6 +167,7 @@ function generate(pkg) {
         continue
       }
 
+      // A core dependency's repo and tag come from injective-core's go.mod (cloned first).
       const { repo, ref } = source.go
         ? goSource(goMod, source.go.module)
         : source
@@ -244,13 +239,7 @@ function generate(pkg) {
       { cwd: tree },
     )
 
-    const manifest = {
-      sources,
-      stubs: stubDigests(pkg),
-      config: configDigest(pkg),
-      tools: toolVersions(),
-      content: generatedDigest(out),
-    }
+    const manifest = { sources, tools: toolVersions() }
 
     writeFileSync(
       join(out, 'manifest.json'),

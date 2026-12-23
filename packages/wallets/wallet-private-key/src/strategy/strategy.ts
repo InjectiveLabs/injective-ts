@@ -1,10 +1,10 @@
+import { isHex, toHex } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { ChainId, EvmChainId } from '@injectivelabs/ts-types'
 import { getInjectiveSignerAddress } from '@injectivelabs/sdk-ts/core/tx'
 import { PrivateKey as PrivateKeySigner } from '@injectivelabs/sdk-ts/core/accounts'
 import {
-  toUtf8,
   uint8ArrayToHex,
-  uint8ArrayToBase64,
   stringToUint8Array,
 } from '@injectivelabs/sdk-ts/utils'
 import {
@@ -19,6 +19,7 @@ import {
   WalletDeviceType,
   BaseConcreteStrategy,
 } from '@injectivelabs/wallet-base'
+import type { Hex } from 'viem'
 import type { AccountAddress } from '@injectivelabs/ts-types'
 import type { TxResponse } from '@injectivelabs/sdk-ts/core/tx'
 import type {
@@ -186,9 +187,14 @@ export class PrivateKeyWallet
     }
 
     try {
-      const signature = await pk.signHashed(stringToUint8Array(toUtf8(data)))
-
-      return `0x${uint8ArrayToBase64(signature)}`
+      // personal_sign (EIP-191), like the EVM wallets: hex is signed as bytes, other text as UTF-8.
+      return await privateKeyToAccount(pk.toPrivateKeyHex() as Hex).signMessage(
+        {
+          message: {
+            raw: typeof data === 'string' && isHex(data) ? data : toHex(data),
+          },
+        },
+      )
     } catch (e: unknown) {
       throw new MetamaskException(new Error((e as any).message), {
         code: UnspecifiedErrorCode,

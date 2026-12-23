@@ -3,6 +3,7 @@ import { createNestedOnSuccess } from '../../etc/tsdown-helpers.js'
 
 export default defineConfig({
   entry: {
+    // Existing entry points (keep for backward compatibility)
     index: './src/index.ts',
     exports: './src/exports.ts',
     cosmjs: './src/cosmjs.ts',

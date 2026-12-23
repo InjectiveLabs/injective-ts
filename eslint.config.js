@@ -63,6 +63,7 @@ export default [
         },
       ],
       '@typescript-eslint/no-import-type-side-effects': 'error',
+      // Disable the base import/no-duplicates rule as it conflicts with type imports
       'import/no-duplicates': 'off',
       'perfectionist/sort-imports': [
         'error',
@@ -91,6 +92,7 @@ export default [
         'error',
         { type: 'line-length', order: 'asc' },
       ],
+      // Allow .js extensions in TypeScript files (for ESM compatibility)
       'import/extensions': [
         'error',
         'ignorePackages',
@@ -197,6 +199,7 @@ export default [
     languageOptions: {
       parser: typescriptParser,
       parserOptions: {
+        // Disable type-aware linting for test files since they're excluded from tsconfig
         project: false,
       },
     },

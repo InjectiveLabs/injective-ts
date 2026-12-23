@@ -508,12 +508,13 @@ When you approve a `/align-proto` proposal, the AI follows this systematic appro
 The AI scans for new `*_rpc_pb.d.ts` files and extracts:
 
 1. **Service Name** (e.g., `InjectiveTCDerivativesRPC`)
-2. **RPC Methods** - Parses the `ServiceType` definition:
+2. **RPC Methods** - Parses the client interface in `*_rpc_pb.client.d.ts` (`*_rpc_pb.d.ts` only
+   declares `ServiceType`, without its methods):
    ```typescript
-   export const ServiceName = new ServiceType('package.ServiceName', [
-     { name: 'MethodName', options: {}, I: RequestType, O: ResponseType },
-     { name: 'StreamMethod', serverStreaming: true, options: {}, I: RequestType, O: ResponseType },
-   ])
+   export interface IServiceNameClient {
+     methodName(input: RequestType, options?: RpcOptions): UnaryCall<RequestType, ResponseType>;
+     streamMethod(input: RequestType, options?: RpcOptions): ServerStreamingCall<RequestType, ResponseType>;
+   }
    ```
 3. **Request/Response Types** - Each method's input/output message types
 4. **Message Structure** - Reviews interfaces to understand data fields

@@ -59,13 +59,6 @@ v36.2's `descriptor.proto`, which reproduces the copy 1.21.0 shipped, and upstre
 `proto/tendermint` at a fixed commit, for the 27 `tendermint/*` modules 1.21.0 published that the
 cometbft fork no longer has. Removing those modules would need an explicitly breaking release.
 
-**Stale-generation check.** `src/generated` is gitignored, so `build` (and therefore publish)
-refuses unless its `manifest.json` matches a sha256 of the package's `packages.mjs` entry plus
-`scripts/generate.mjs`, the stub files, and the installed protoc, plugin and buf versions, and
-unless the generated `.ts` files hash to what generate recorded (hashed after the transform, so a
-build's in-place transform doesn't change it). Editing `generate.mjs` therefore requires
-regenerating.
-
 Non-core packages copy their protos flat, because the published paths are
 `generated/<basename>_pb`. A basename collision fails the run.
 
@@ -74,23 +67,18 @@ To pick up new protos, run generate (for a branch) or change the `ref` first.
 ## Output
 
 - `.d.ts` files are real declarations, emitted by tsc under `nodenext`, with `.js` import paths.
-- `package.json` carries an `"injective"` provenance field: the manifest (source commits, hashes,
-  tool versions) and `build` (the commit the package was built from).
+- `package.json` carries an `"injective"` provenance field: the source commits and tool versions
+  generate recorded, and `build` (the commit the package was built from).
 
 ## Publish
 
-`protos:publish <pkg> [version] [--tag alpha]` publishes the next patch after npm's `latest` when no
-version is given (a new package needs its first version). It refuses when any of these holds:
+`protos:publish <pkg> [version] [--tag alpha]` regenerates the package from its sources, builds it
+and publishes it, so it always ships the current branches and tags. With no version it publishes the
+next patch after npm's `latest` (a new package needs its first version). It refuses when the working
+tree is dirty (and lists the files), or when `latest` would move from a branch other than master or from a master behind
+its upstream (it fetches first) (`checkPublish` in `scripts/publish.mjs`). For `latest` it passes no `--tag`, so npm itself refuses an
+existing version, a prerelease, or a version below the current `latest`. Publish one release of a
+package at a time: two at once can still move `latest` backwards.
 
-- the working tree is dirty
-- the build isn't from `HEAD`
-- the version already exists
-- a prerelease would go to `latest`
-- `latest` would move from a branch other than master
-- `latest` would move backwards
-
-The rules are `checkPublish` in `scripts/publish.mjs`, tested in `etc/proto-publish.spec.mjs`. They
-check npm as it is before publishing, so two people publishing the same package at once could still
-move `latest` backwards: publish one release at a time.
 Publish from master, then bump the pins in `packages/sdk-ts/package.json`: sdk-ts's build and tests
 are the check that a new version works.

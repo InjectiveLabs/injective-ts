@@ -4,6 +4,7 @@ const privateKey =
   'f9db9bf330e23cb7839039e944adef6e9df447b90b503d5b4464c90bea9022f3'
 
 describe('PublicKey', () => {
+  // The hex decoder's and noble's own errors print the key (noble as a decimal number).
   it.each([
     `${privateKey}\n`,
     `zz${privateKey.slice(2)}`,

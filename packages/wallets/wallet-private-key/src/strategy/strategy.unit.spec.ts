@@ -1,4 +1,6 @@
 import { vi } from 'vitest'
+import { verifyMessage } from 'viem'
+import { PrivateKey } from '@injectivelabs/sdk-ts/core/accounts'
 import {
   TxGrpcApi,
   TxInclusionStrategy,
@@ -58,5 +60,29 @@ describe('PrivateKeyWallet.sendTransaction', () => {
         inclusionStrategy: TxInclusionStrategy.TendermintEvent,
       }),
     )
+  })
+})
+
+describe('PrivateKeyWallet.signArbitrary', () => {
+  const key = PrivateKey.fromHex('f9'.repeat(32))
+  const wallet = new PrivateKeyWallet({
+    chainId: 'injective-1' as any,
+    metadata: { privateKey: { privateKey: key.toPrivateKeyHex() } },
+  })
+
+  it.each([
+    ['text', 'hello', 'hello'],
+    ['hex bytes', '0x68656c6c6f', { raw: '0x68656c6c6f' as const }],
+    ['a 32-byte message', 'a'.repeat(32), 'a'.repeat(32)],
+  ])('signs %s like personal_sign', async (_, data, message) => {
+    const signature = await wallet.signArbitrary(key.toBech32(), data)
+
+    expect(
+      await verifyMessage({
+        address: key.toHex() as `0x${string}`,
+        message,
+        signature: signature as `0x${string}`,
+      }),
+    ).toBe(true)
   })
 })

@@ -2,6 +2,8 @@ import ts from 'typescript'
 
 const isRelative = (spec) => spec.startsWith('./') || spec.startsWith('../')
 
+// transformGenerated(code) rewrites protoc-gen-ts output so it resolves under
+// `nodenext`: relative import and export specifiers get a `.js` extension.
 export function transformGenerated(code) {
   const source = ts.createSourceFile(
     'file.ts',

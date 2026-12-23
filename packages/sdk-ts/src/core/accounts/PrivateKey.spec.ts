@@ -13,6 +13,7 @@ import {
 import {
   TxClient,
   SIGN_EIP712,
+  SIGN_EIP712_V2,
   createTransaction,
   createTxRawEIP712,
   getEip712TypedData,
@@ -38,7 +39,16 @@ describe('PrivateKey', () => {
       expect(shown).not.toContain(bytes)
       expect(shown).not.toContain('161, 161, 161')
     }
-    expect(Object.keys(privateKey)).toEqual([])
+    expect(Object.keys(privateKey)).toEqual(['address'])
+  })
+
+  it('tells two keys apart by their address', () => {
+    const a = PrivateKey.fromHex('a1'.repeat(32))
+    const b = PrivateKey.fromHex('b2'.repeat(32))
+
+    expect(a).not.toEqual(b)
+    expect(a).toEqual(PrivateKey.fromHex('a1'.repeat(32)))
+    expect(JSON.stringify(a)).toBe(JSON.stringify({ address: a.toHex() }))
   })
 
   it.each([`${pk}\n`, ` ${pk}`, `0x${pk} `, `zz${pk.slice(2)}`, pk.slice(1)])(
@@ -189,6 +199,22 @@ describe('PrivateKey', () => {
       expect(await verify(publicKey)).toBe(true)
     })
 
+    it('accepts the signature without 0x', async () => {
+      expect(
+        await PrivateKey.verifySignature({
+          eip712,
+          signature: signature.slice(2),
+          publicKey: signer.compressedPublicKey,
+        }),
+      ).toBe(true)
+      expect(
+        await PrivateKey.fromHex(pk).verifyThisPkSignature({
+          eip712,
+          signature: signature.slice(2),
+        }),
+      ).toBe(true)
+    })
+
     it.each([
       ['empty', ''],
       ['0x', '0x'],
@@ -270,6 +296,7 @@ describe('PrivateKey', () => {
 
     it.each([
       [ChainId.Mainnet, EvmChainId.Mainnet],
+      [ChainId.Mainnet, EvmChainId.MainnetEvm],
       [ChainId.Testnet, EvmChainId.Sepolia],
       [ChainId.Testnet, EvmChainId.TestnetEvm],
     ])(
@@ -325,28 +352,121 @@ describe('PrivateKey', () => {
       },
     )
 
-    // EIP712 v1 takes the fee payer from the web3 extension (injective-core ante/eip712.go), not
-    // from the proto fee's payer.
+    // EIP712 v1 takes the fee payer from the web3 extension and signs only the fee's amount, gas
+    // and that payer; the proto fee payer must be the signer or the extension's payer
+    // (injective-core ante/eip712.go, eip712_cosmos.go).
     const otherAddress = PrivateKey.fromHex('11'.repeat(32)).toBech32()
+    const verify = (txRaw: CosmosTxV1Beta1TxPb.TxRaw, chainId?: ChainId) =>
+      PrivateKey.verifyCosmosSignature({
+        txRaw,
+        signer: { accountNumber: 17, publicKey: signerKey },
+        chainId,
+      })
+    const mainnetTx = (fee?: ReturnType<typeof getStdFee>) =>
+      signedTxRaw({
+        chainId: ChainId.Mainnet,
+        evmChainId: EvmChainId.Mainnet,
+        fee,
+      })
 
     it.each([
       ['a fee payer (web3 extension)', { feePayer: otherAddress }],
-      ['a proto fee payer', { payer: otherAddress }],
-      ['a fee granter', { granter: otherAddress }],
+      [
+        'fee delegation (proto and web3 extension payer)',
+        { payer: otherAddress, feePayer: otherAddress },
+      ],
+      ['the signer as proto fee payer', { payer: injectiveAddress }],
     ])('accepts a signature with %s', async (_, feeOptions) => {
-      const txRaw = await signedTxRaw({
-        chainId: ChainId.Mainnet,
-        evmChainId: EvmChainId.Mainnet,
-        fee: getStdFee({ gas: 150_000, ...feeOptions }),
-      })
-
       expect(
-        await PrivateKey.verifyCosmosSignature({
-          txRaw,
-          signer: { accountNumber: 17, publicKey: signerKey },
-        }),
+        await verify(
+          await mainnetTx(getStdFee({ gas: 150_000, ...feeOptions })),
+        ),
       ).toBe(true)
     })
+
+    it.each([
+      ['another proto fee payer', { payer: otherAddress }],
+      ['a fee granter, which the chain leaves out', { granter: otherAddress }],
+    ])('rejects a signature with %s', async (_, feeOptions) => {
+      expect(
+        await verify(
+          await mainnetTx(getStdFee({ gas: 150_000, ...feeOptions })),
+        ),
+      ).toBe(false)
+    })
+
+    it('rejects a fee payer set after signing', async () => {
+      const txRaw = await mainnetTx()
+      const authInfo = CosmosTxV1Beta1TxPb.AuthInfo.fromBinary(
+        txRaw.authInfoBytes,
+      )
+
+      authInfo.fee!.payer = otherAddress
+      txRaw.authInfoBytes = CosmosTxV1Beta1TxPb.AuthInfo.toBinary(authInfo)
+
+      expect(await verify(txRaw)).toBe(false)
+    })
+
+    it('rejects a transaction without a fee', async () => {
+      const txRaw = await mainnetTx()
+      const authInfo = CosmosTxV1Beta1TxPb.AuthInfo.fromBinary(
+        txRaw.authInfoBytes,
+      )
+
+      authInfo.fee = undefined
+      txRaw.authInfoBytes = CosmosTxV1Beta1TxPb.AuthInfo.toBinary(authInfo)
+
+      expect(await verify(txRaw)).toBe(false)
+    })
+
+    it('rejects a transaction without the web3 extension', async () => {
+      const txRaw = await mainnetTx()
+      const body = CosmosTxV1Beta1TxPb.TxBody.fromBinary(txRaw.bodyBytes)
+
+      body.extensionOptions = []
+      txRaw.bodyBytes = CosmosTxV1Beta1TxPb.TxBody.toBinary(body)
+
+      expect(await verify(txRaw)).toBe(false)
+    })
+
+    it('throws for a sign mode other than EIP712 v1', async () => {
+      const txRaw = await mainnetTx()
+      const authInfo = CosmosTxV1Beta1TxPb.AuthInfo.fromBinary(
+        txRaw.authInfoBytes,
+      )
+      const sum = authInfo.signerInfos[0].modeInfo!.sum
+
+      if (sum.oneofKind === 'single') {
+        sum.single.mode = SIGN_EIP712_V2
+      }
+
+      txRaw.authInfoBytes = CosmosTxV1Beta1TxPb.AuthInfo.toBinary(authInfo)
+
+      await expect(verify(txRaw)).rejects.toThrow('EIP712 v1')
+    })
+
+    it('verifies a devnet signature when given its chain id', async () => {
+      const txRaw = await signedTxRaw({
+        chainId: ChainId.Devnet,
+        evmChainId: EvmChainId.Sepolia,
+      })
+
+      expect(await verify(txRaw, ChainId.Devnet)).toBe(true)
+      expect(await verify(txRaw)).toBe(false)
+    })
+
+    it.each([
+      [ChainId.Mainnet, EvmChainId.Sepolia],
+      [ChainId.Testnet, EvmChainId.Mainnet],
+      [ChainId.Testnet, EvmChainId.Kovan],
+    ])(
+      'rejects an EVM chain id the chain refuses (%s, EVM chain %s)',
+      async (chainId, evmChainId) => {
+        expect(
+          await verify(await signedTxRaw({ chainId, evmChainId }), chainId),
+        ).toBe(false)
+      },
+    )
 
     it.each(['0.000000000000000001', '123456789.123456789012345678'])(
       'reads back a margin amount of %s exactly',

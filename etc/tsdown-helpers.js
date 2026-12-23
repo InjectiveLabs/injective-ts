@@ -1,3 +1,18 @@
+/**
+ * Reorganizes tsdown output into cjs/ and esm/ subdirectories with package.json markers.
+ * Use this for simple packages with flat file structure (single entry point).
+ *
+ * @example
+ * ```typescript
+ * import { defineConfig } from 'tsdown'
+ * import { createSimpleOnSuccess } from '../../etc/tsdown-helpers'
+ *
+ * export default defineConfig({
+ *   // ... other config
+ *   onSuccess: createSimpleOnSuccess(),
+ * })
+ * ```
+ */
 async function retryFileOperation(operation, maxRetries = 3) {
   for (let i = 0; i < maxRetries; i++) {
     try {
@@ -20,10 +35,13 @@ export function createSimpleOnSuccess() {
         await fs.mkdir('dist/esm', { recursive: true })
       })
 
+      // Move files to correct directories
+      // Use try-catch for each file operation to handle race conditions
       let files
       try {
         files = await fs.readdir('dist')
       } catch (error) {
+        // If dist doesn't exist, something went wrong - but don't fail the build
         if (error.code === 'ENOENT') {
           console.warn('Warning: dist directory not found after build')
           return
@@ -48,7 +66,10 @@ export function createSimpleOnSuccess() {
             }
           }
         } catch (error) {
+          // File might have been moved by another process or doesn't exist
+          // This can happen in parallel builds - ignore and continue
           if (error.code !== 'ENOENT' && error.code !== 'EEXIST') {
+            // Log but don't fail - continue with other files
             console.warn(`Warning: Failed to move ${file}:`, error.message)
           }
         }
@@ -67,11 +88,31 @@ export function createSimpleOnSuccess() {
         )
       })
     } catch (error) {
+      // Log error but don't fail the build - tsdown has already succeeded
       console.warn('Warning: onSuccess hook encountered an error:', error.message)
     }
   }
 }
 
+/**
+ * Reorganizes tsdown output including nested directories (e.g., test-utils/, client/gql/).
+ * Use this for packages with multiple entry points or nested directory structures.
+ *
+ * @example
+ * ```typescript
+ * import { defineConfig } from 'tsdown'
+ * import { createNestedOnSuccess } from '../../etc/tsdown-helpers'
+ *
+ * export default defineConfig({
+ *   entry: {
+ *     index: './src/index.ts',
+ *     'test-utils/index': './src/test-utils/index.ts',
+ *   },
+ *   // ... other config
+ *   onSuccess: createNestedOnSuccess(),
+ * })
+ * ```
+ */
 export function createNestedOnSuccess() {
   return async () => {
     const fs = await import('fs/promises')
@@ -109,6 +150,8 @@ export function createNestedOnSuccess() {
                   })
                 }
               } catch (error) {
+                // File might have been moved by another process or doesn't exist
+                // This can happen in parallel builds - ignore and continue
                 if (error.code !== 'ENOENT' && error.code !== 'EEXIST') {
                   console.warn(`Warning: Failed to move ${srcPath}:`, error.message)
                 }
@@ -116,6 +159,7 @@ export function createNestedOnSuccess() {
             }
           }
         } catch (error) {
+          // Directory might not exist or be accessible
           if (error.code !== 'ENOENT') {
             throw error
           }
@@ -144,10 +188,12 @@ export function createNestedOnSuccess() {
               try {
                 await fs.rmdir(filePath)
               } catch {
+                // Directory not empty, ignore
               }
             }
           }
         } catch (error) {
+          // Directory might not exist or be accessible
           if (error.code !== 'ENOENT') {
             throw error
           }
@@ -168,6 +214,7 @@ export function createNestedOnSuccess() {
         )
       })
     } catch (error) {
+      // Log error but don't fail the build - tsdown has already succeeded
       console.warn('Warning: onSuccess hook encountered an error:', error.message)
     }
   }

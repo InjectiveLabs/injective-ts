@@ -6,14 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { findPackage } from '../packages.mjs'
 import { PROTO_ROOT, buildPackage } from './build.mjs'
+import { generate } from './generate.mjs'
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
-
-export function compareVersions(a, b) {
-  const [pa, pb] = [a, b].map((v) => v.match(SEMVER).slice(1, 4).map(Number))
-
-  return pa[0] - pb[0] || pa[1] - pb[1] || pa[2] - pb[2]
-}
 
 export function normalizeTag(raw) {
   const tag = String(raw ?? '').trim()
@@ -25,58 +20,25 @@ export function normalizeTag(raw) {
   return tag
 }
 
-export function checkPublish({
-  version,
-  tag,
-  branch,
-  currentLatest,
-  exists,
-  dirty,
-  buildCommit,
-  head,
-}) {
+export function checkPublish({ version, tag, branch, dirty, behind = 0 }) {
   const reasons = []
 
   if (!SEMVER.test(version ?? '')) {
-    reasons.push(`"${version}" is not an explicit semver version`)
-
-    return reasons
+    return [`"${version}" is not an explicit semver version`]
   }
-
-  const prerelease = Boolean(version.match(SEMVER)[4])
 
   if (dirty) {
-    reasons.push('the git working tree is dirty')
+    reasons.push(`the git working tree is dirty:\n${dirty}`)
   }
 
-  if (buildCommit !== head) {
-    reasons.push(`the build is from ${buildCommit}, not HEAD (${head})`)
+  if (tag === 'latest' && branch !== 'master') {
+    reasons.push(`latest can only move from master (on ${branch})`)
   }
 
-  if (exists) {
-    reasons.push(`version ${version} is already on npm`)
-  }
-
-  if (tag === 'latest') {
-    if (prerelease) {
-      reasons.push(
-        `prerelease ${version} cannot go to latest (use --tag alpha)`,
-      )
-    }
-
-    if (branch !== 'master') {
-      reasons.push(`latest can only move from master (on ${branch})`)
-    }
-
-    if (
-      currentLatest &&
-      SEMVER.test(currentLatest) &&
-      compareVersions(version, currentLatest) < 0
-    ) {
-      reasons.push(
-        `latest would move backwards (${currentLatest} -> ${version})`,
-      )
-    }
+  if (behind > 0) {
+    reasons.push(
+      `${branch} is ${behind} commits behind its upstream: pull first`,
+    )
   }
 
   return reasons
@@ -169,21 +131,29 @@ async function main(args) {
     console.log(`version ${version} (latest is ${latest})`)
   }
 
-  const outDir = join(PROTO_ROOT, pkg.dir, 'proto-ts')
-  const state = () => ({
-    version,
-    tag,
-    branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
-    head: git('rev-parse', 'HEAD'),
-    dirty: git('status', '--porcelain') !== '',
-    exists: npmView(`${pkg.npmName}@${version}`, 'version') !== null,
-    currentLatest: npmView(pkg.npmName, 'dist-tags.latest'),
-  })
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD')
+  const releasingFromMaster = tag === 'latest' && branch === 'master'
 
-  refuseIf(checkPublish({ ...state(), buildCommit: git('rev-parse', 'HEAD') }))
+  if (releasingFromMaster) {
+    git('fetch', '--quiet')
+  }
 
+  refuseIf(
+    checkPublish({
+      version,
+      tag,
+      branch,
+      dirty: git('status', '--porcelain'),
+      behind: releasingFromMaster
+        ? Number(git('rev-list', '--count', 'HEAD..@{upstream}'))
+        : 0,
+    }),
+  )
+
+  generate(pkg)
   await buildPackage(pkg)
 
+  const outDir = join(PROTO_ROOT, pkg.dir, 'proto-ts')
   const manifest = JSON.parse(
     readFileSync(join(outDir, 'package.json'), 'utf8'),
   )
@@ -192,11 +162,11 @@ async function main(args) {
     join(outDir, 'package.json'),
     JSON.stringify({ ...manifest, version }, null, 2) + '\n',
   )
-
-  refuseIf(
-    checkPublish({ ...state(), buildCommit: manifest.injective.build.commit }),
+  execFileSync(
+    'npm',
+    ['publish', outDir, ...(tag === 'latest' ? [] : ['--tag', tag])],
+    { stdio: 'inherit' },
   )
-  execFileSync('npm', ['publish', outDir, '--tag', tag], { stdio: 'inherit' })
   console.log(`published ${pkg.npmName}@${version} (${tag})`)
 }
 

@@ -12,6 +12,7 @@ import {
 import * as InjectiveTypesV1Beta1TxExtPb from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/tx_ext_pb'
 import { Address } from './Address.js'
 import { PublicKey } from './PublicKey.js'
+import { SIGN_EIP712 } from '../tx/utils/constants.js'
 import { getTransactionPartsFromTxRaw } from '../tx/utils/tx.js'
 import { MsgDecoder, getEip712TypedData } from '../tx/eip712/index.js'
 import {
@@ -33,8 +34,7 @@ import {
 import type { Hash, TypedDataDefinition } from 'viem'
 import type * as CosmosTxV1Beta1TxPb from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 
-const HARDENED_BIT = 0x80000000
-
+// Same input rules as ethers' getBytes: a same-realm Uint8Array, or 0x-prefixed hex.
 const digestBytes = (value: Uint8Array | string): Uint8Array => {
   if (value instanceof Uint8Array) {
     return value
@@ -66,55 +66,20 @@ const privateKeyBytes = (key: string): Uint8Array => {
 }
 
 const privateKeyFromMnemonic = (words: string, path: string): Uint8Array => {
-  const list = words.toLowerCase().split(/\s+/g)
-
-  if (list.length % 3 !== 0 || list.length < 12 || list.length > 24) {
-    throw invalidArgument('invalid mnemonic length', 'mnemonic')
-  }
-
-  list.forEach((word, index) => {
-    if (!wordlist.includes(word.normalize('NFKD'))) {
-      throw invalidArgument(
-        `invalid mnemonic word at index ${index}`,
-        'mnemonic',
-      )
-    }
-  })
-
-  const phrase = list.map((word) => word.normalize('NFKD')).join(' ')
+  const phrase = words
+    .trim()
+    .split(/\s+/)
+    .join(' ')
+    .toLowerCase()
+    .normalize('NFKD')
 
   if (!validateMnemonic(phrase, wordlist)) {
-    throw invalidArgument('invalid mnemonic checksum', 'mnemonic')
+    throw invalidArgument('invalid mnemonic', 'mnemonic')
   }
 
-  const components = path.split('/')
-
-  if (components[0] === 'm') {
-    components.shift()
-  }
-
-  const node = components.reduce(
-    (parent, component, index) => {
-      const match = component.match(/^([0-9]+)('?)$/)
-
-      if (!match) {
-        throw invalidArgument('invalid path component', `path[${index}]`)
-      }
-
-      const childIndex = Number.parseInt(match[1])
-
-      if (childIndex >= HARDENED_BIT) {
-        throw invalidArgument('invalid path index', `path[${index}]`)
-      }
-
-      return parent.deriveChild(
-        match[2] ? HARDENED_BIT + childIndex : childIndex,
-      )
-    },
-    HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)),
-  )
-
-  return node.privateKey as Uint8Array
+  return HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive(
+    /^m/i.test(path) ? path : `m/${path}`,
+  ).privateKey as Uint8Array
 }
 
 interface Account {
@@ -124,6 +89,8 @@ interface Account {
 
 const accountOf = (privateKey: PrivateKey): Account => privateKey['wallet']()
 
+// A secp256k1 public key (compressed or uncompressed hex, 0x optional) in compressed form, or
+// undefined when it isn't a valid point: an empty or truncated key never matches.
 const compressedPublicKey = (publicKey: string): string | undefined => {
   try {
     return secp256k1.ProjectivePoint.fromHex(
@@ -144,7 +111,12 @@ const sameSigner = async (
   return (
     expected !== undefined &&
     expected ===
-      compressedPublicKey(await recoverTypedSignaturePubKey(eip712, signature))
+      compressedPublicKey(
+        await recoverTypedSignaturePubKey(
+          eip712,
+          signature.startsWith('0x') ? signature : `0x${signature}`,
+        ),
+      )
   )
 }
 
@@ -160,6 +132,7 @@ export class PrivateKey {
   // version had), so JSON.stringify and util.inspect can't show it. Not a `#key` field: private
   // fields throw when a method runs through a Proxy (e.g. Vue reactive state).
   declare private readonly wallet: () => Account
+  declare readonly address: string
 
   private constructor(privateKey: Uint8Array) {
     // noble's own error for 0 or >= n prints the rejected value; ethers' message (kept) doesn't.
@@ -176,6 +149,10 @@ export class PrivateKey {
     }
 
     Object.defineProperty(this, 'wallet', { value: () => account })
+    Object.defineProperty(this, 'address', {
+      value: account.address,
+      enumerable: true,
+    })
   }
 
   /**
@@ -330,11 +307,13 @@ export class PrivateKey {
   async signTypedData(
     eip712Data: TypedDataDefinition | any,
   ): Promise<Uint8Array> {
+    // Use viem's hashTypedData but with sanitized data to match @metamask/eth-sig-util behavior
     const sanitizedData = TypedDataUtilsSanitizeData(eip712Data)
     const msgHashBytes = hashTypedData(sanitizedData)
 
     const sig = secp256k1.sign(toBytes(msgHashBytes), keyOf(this))
 
+    // Append recovery ID to match @metamask/eth-sig-util format
     const signature = sig.toCompactRawBytes()
     const signatureWithRecovery = new Uint8Array(signature.length + 1)
     signatureWithRecovery.set(signature)
@@ -367,9 +346,9 @@ export class PrivateKey {
     eip712,
     publicKey,
   }: {
-    signature: string
+    signature: string /* in hex */
     eip712: any
-    publicKey: string
+    publicKey: string /* in hex */
   }): Promise<boolean> {
     return sameSigner(eip712, signature, publicKey)
   }
@@ -388,31 +367,38 @@ export class PrivateKey {
     signature,
     eip712,
   }: {
-    signature: string
+    signature: string /* in hex */
     eip712: any
   }): Promise<boolean> {
     return sameSigner(eip712, signature, this.toPublicKey().toHex())
   }
 
   /**
-   * Verify cosmos signature EIP712 typed
-   * data from the TxRaw and verify the signature
-   * that's included in the TxRaw
+   * Verify the EIP712 (v1, SIGN_MODE_LEGACY_AMINO_JSON) signature in a TxRaw with the rules the
+   * chain applies: the web3 extension must be present and its EVM chain id must match the Cosmos
+   * chain id, the fee payer must be the signer or the extension's fee payer, and the signed fee
+   * holds only the amount, the gas and the extension's fee payer.
    *
    * (params are passed as an object)
    *
-   * @param {CosmosTxV1Beta1TxPb.TxRaw} txRaw: the signature to verify in hex
-   * @param {object} signer: the public key and the account number to verify against
+   * @param {CosmosTxV1Beta1TxPb.TxRaw} txRaw: the signed transaction
+   * @param {object} signer: the account number and the public key (base64) to verify against
+   * @param {ChainId} chainId: the Cosmos chain id; needed for devnet (injective-777), which uses
+   * the same EVM chain ids as testnet. Defaults to the one the EVM chain id implies.
+   * @returns {Promise<boolean>} whether the chain would accept the signature
+   * @throws if the transaction has several signers or messages, or another sign mode (EIP712 v2)
    **/
   public static async verifyCosmosSignature({
     txRaw,
     signer,
+    chainId,
   }: {
     txRaw: CosmosTxV1Beta1TxPb.TxRaw
     signer: {
       accountNumber: number | string
       publicKey: string
     }
+    chainId?: ChainId
   }): Promise<boolean> {
     const { body, authInfo, signatures } = getTransactionPartsFromTxRaw(txRaw)
 
@@ -428,71 +414,83 @@ export class PrivateKey {
       )
     }
 
-    const getWeb3Options = () => {
-      const extension = body.extensionOptions.find((extension) =>
-        extension.typeUrl.includes('ExtensionOptionsWeb3Tx'),
-      )
-
-      if (!extension) {
-        return {
-          chainId: ChainId.Mainnet,
-          evmChainId: EvmChainId.Mainnet,
-          feePayer: undefined,
-        }
-      }
-
-      const web3Extension =
-        InjectiveTypesV1Beta1TxExtPb.ExtensionOptionsWeb3Tx.fromBinary(
-          extension.value,
-        )
-      const evmChainId = Number(web3Extension.typedDataChainID) as EvmChainId
-      const testnetChainIds: EvmChainId[] = [
-        EvmChainId.Kovan,
-        EvmChainId.Goerli,
-        EvmChainId.Sepolia,
-        EvmChainId.TestnetEvm,
-      ]
-
-      return {
-        evmChainId,
-        chainId: testnetChainIds.includes(evmChainId)
-          ? ChainId.Testnet
-          : ChainId.Mainnet,
-        feePayer: web3Extension.feePayer || undefined,
-      }
-    }
-
-    const { evmChainId, chainId, feePayer } = getWeb3Options()
     const [signerInfo] = authInfo.signerInfos
-    const [signature] = signatures
-    const [msg] = body.messages
-    const decodedMsg = MsgDecoder.decode(msg)
+    const modeInfo = signerInfo?.modeInfo?.sum
 
-    const fee = authInfo.fee && {
-      amount: authInfo.fee.amount.map(({ denom, amount }) => ({
-        denom,
-        amount,
-      })),
-      gas: authInfo.fee.gasLimit.toString(),
-      feePayer,
-      granter: authInfo.fee.granter || undefined,
+    if (
+      modeInfo?.oneofKind !== 'single' ||
+      modeInfo.single.mode !== SIGN_EIP712
+    ) {
+      throw new GeneralException(
+        new Error(
+          'Only EIP712 v1 (SIGN_MODE_LEGACY_AMINO_JSON) signatures can be verified',
+        ),
+      )
     }
+
+    const extension = body.extensionOptions.find(
+      ({ typeUrl }) =>
+        typeUrl === '/injective.types.v1beta1.ExtensionOptionsWeb3Tx',
+    )
+
+    if (!extension || !authInfo.fee) {
+      return false
+    }
+
+    const web3Extension =
+      InjectiveTypesV1Beta1TxExtPb.ExtensionOptionsWeb3Tx.fromBinary(
+        extension.value,
+      )
+    const evmChainId = Number(web3Extension.typedDataChainID) as EvmChainId
+    const isMainnetEvm =
+      evmChainId === EvmChainId.Mainnet || evmChainId === EvmChainId.MainnetEvm
+    const isTestnetEvm =
+      evmChainId === EvmChainId.Sepolia || evmChainId === EvmChainId.TestnetEvm
+    const cosmosChainId =
+      chainId ?? (isMainnetEvm ? ChainId.Mainnet : ChainId.Testnet)
+    const validChainIds =
+      cosmosChainId === ChainId.Mainnet
+        ? isMainnetEvm
+        : (cosmosChainId === ChainId.Testnet ||
+            cosmosChainId === ChainId.Devnet) &&
+          isTestnetEvm
+
+    const signerAddress = PublicKey.fromBase64(signer.publicKey)
+      .toAddress()
+      .toBech32()
+    const feePayer = web3Extension.feePayer || undefined
+    const { payer } = authInfo.fee
+
+    if (
+      !validChainIds ||
+      (payer && payer !== signerAddress && payer !== feePayer)
+    ) {
+      return false
+    }
+
     const eip712TypedData = getEip712TypedData({
-      msgs: [decodedMsg],
-      fee,
+      msgs: body.messages.map((message) => MsgDecoder.decode(message)),
+      fee: {
+        amount: authInfo.fee.amount.map(({ denom, amount }) => ({
+          denom,
+          amount,
+        })),
+        gas: authInfo.fee.gasLimit.toString(),
+        feePayer,
+      },
       tx: {
         memo: body.memo,
         accountNumber: signer.accountNumber.toString(),
         sequence: signerInfo.sequence.toString(),
         timeoutHeight: body.timeoutHeight.toString(),
-        chainId,
+        chainId: cosmosChainId,
       },
       evmChainId,
     })
 
     return await this.verifySignature({
       eip712: eip712TypedData,
-      signature: `0x${uint8ArrayToHex(signature)}`,
+      signature: uint8ArrayToHex(signatures[0]),
       publicKey: uint8ArrayToHex(base64ToUint8Array(signer.publicKey)),
     })
   }
@@ -512,9 +510,9 @@ export class PrivateKey {
     signDoc,
     publicKey,
   }: {
-    signature: string
+    signature: string /* in hex */
     signDoc: Uint8Array
-    publicKey: string
+    publicKey: string /* in hex */
   }): boolean {
     const sigHex = signature.startsWith('0x') ? signature : `0x${signature}`
     const pubHex = publicKey.startsWith('0x') ? publicKey : `0x${publicKey}`

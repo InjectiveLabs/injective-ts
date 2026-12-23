@@ -1,3 +1,5 @@
+// Internal (not re-exported by utils/index.ts): input errors that never carry the private key. The
+// hex decoder's and noble's own messages print the value they reject.
 import { hexToUint8Array } from './encoding.js'
 
 export const invalidArgument = (message: string, argument: string) =>

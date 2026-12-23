@@ -144,10 +144,10 @@ Present detected changes. Ask which services to implement. Skip old missing serv
 
 For each selected service:
 
-1. Parse the proto `*_rpc_pb.d.ts` file (or platform-services `goagen_api_*_pb.d.ts`) to extract:
-   - Service name from `ServiceType` definition
+1. Parse the service's client declarations, `*_rpc_pb.client.d.ts` (or platform-services `goagen_api_*_pb.client.d.ts`), and its messages in `*_rpc_pb.d.ts` (`*_rpc_pb.d.ts` only declares `ServiceType`, without its methods) to extract:
+   - Service name from the `I<Service>Client` interface
    - RPC methods (name, request type, response type)
-   - Whether each method is streaming (`serverStreaming: true`)
+   - Whether each method is streaming (returns `ServerStreamingCall` instead of `UnaryCall`)
    - Message interfaces with all fields
 
 2. Categorize methods:

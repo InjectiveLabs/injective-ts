@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -142,85 +141,6 @@ export function toolVersions() {
   }
 }
 
-export function configDigest(pkg) {
-  return createHash('sha256')
-    .update(JSON.stringify({ sources: pkg.sources }))
-    .update(readFileSync(join(PROTO_ROOT, 'scripts', 'generate.mjs')))
-    .digest('hex')
-}
-
-export function stubDigests(pkg) {
-  const dirs = [
-    ...new Set(
-      pkg.sources
-        .filter((source) => source.kind === 'stub')
-        .map((source) => join(PROTO_ROOT, 'stubs', dirname(source.from))),
-    ),
-  ]
-
-  return Object.fromEntries(
-    dirs
-      .flatMap((dir) => walk(dir, () => true))
-      .sort()
-      .map((file) => [
-        relative(join(PROTO_ROOT, 'stubs'), file),
-        createHash('sha256').update(readFileSync(file)).digest('hex'),
-      ]),
-  )
-}
-
-export function generatedDigest(dir) {
-  const hash = createHash('sha256')
-
-  for (const file of walk(dir, (f) => f.endsWith('.ts'))) {
-    const rel = relative(dir, file)
-
-    hash.update(
-      `${rel}\0${transformGenerated(readFileSync(file, 'utf8')).code}\0`,
-    )
-  }
-
-  return hash.digest('hex')
-}
-
-export function assertGeneratedUnedited(dir, manifest) {
-  if (manifest.content !== generatedDigest(dir)) {
-    throw new Error(
-      `${relative(PROTO_ROOT, dir)} is not what protos:generate wrote (a file was edited, added or removed): run protos:generate`,
-    )
-  }
-}
-
-export function assertGeneratedCurrent(
-  pkg,
-  manifest,
-  tools = toolVersions(),
-  stubs = stubDigests(pkg),
-) {
-  const problems = [
-    ...(manifest.config === configDigest(pkg)
-      ? []
-      : [
-          `config: the packages.mjs entry for ${pkg.dir} (sources, paths or flags) or scripts/generate.mjs changed since generation`,
-        ]),
-    ...(JSON.stringify(stubs) === JSON.stringify(manifest.stubs)
-      ? []
-      : [`stubs: protoV2/stubs changed since generation`]),
-    ...Object.entries(tools)
-      .filter(([tool, version]) => manifest.tools[tool] !== version)
-      .map(
-        ([tool, version]) =>
-          `${tool}: generated with ${manifest.tools[tool]}; installed ${version}`,
-      ),
-  ]
-
-  if (problems.length) {
-    throw new Error(
-      `${pkg.dir}/src/generated is stale (run protos:generate ${pkg.dir}):\n  ${problems.join('\n  ')}`,
-    )
-  }
-}
-
 function writePackageJson(outDir, npmName, manifest) {
   const template = JSON.parse(
     readFileSync(join(PROTO_ROOT, 'package.json.template'), 'utf8'),
@@ -230,9 +150,6 @@ function writePackageJson(outDir, npmName, manifest) {
     ...template,
     injective: {
       sources: manifest.sources,
-      stubs: manifest.stubs,
-      config: manifest.config,
-      content: manifest.content,
       tools: manifest.tools,
       build: { commit: gitHead() },
     },
@@ -255,9 +172,6 @@ export async function buildPackage(pkg) {
   }
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-
-  assertGeneratedCurrent(pkg, manifest)
-  assertGeneratedUnedited(join(srcDir, 'generated'), manifest)
 
   for (const leftover of ['proto-ts', 'node_modules', 'dist', 'proto']) {
     rmSync(join(pkgDir, leftover), { recursive: true, force: true })

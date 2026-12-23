@@ -129,6 +129,7 @@ export const PACKAGES = [
         repo: 'InjectiveLabs/injective-dmm-be',
         ref: BRANCHES.olp,
         kind: 'flat',
+        // The two services the published package carries (the volatility one is a public subpath).
         dirs: [
           'api/gen/olp/gen/grpc/injective_dmm_v2/pb',
           'api/gen/volatility/gen/grpc/injective_volatility_rpc/pb',

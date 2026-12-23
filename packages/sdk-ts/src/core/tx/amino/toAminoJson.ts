@@ -30,8 +30,11 @@ const LONG_SCALARS = /*#__PURE__*/ new Set<number>([
   ScalarType.SINT64,
 ])
 
+// amino options of the chain encoder that this implementation does NOT support. A message
+// using one would be encoded differently by the chain, so we refuse instead of signing wrong bytes.
 const UNSUPPORTED_MESSAGE_OPTIONS = ['amino.message_encoding']
 const UNSUPPORTED_FIELD_OPTIONS = ['amino.field_name']
+// `legacy_coins` (empty list as `[]`) is implemented, any other amino.encoding is not
 const SUPPORTED_FIELD_ENCODINGS = ['legacy_coins']
 const UNSUPPORTED_SCALARS = ['cosmos.Dec']
 
@@ -123,6 +126,7 @@ const isZeroScalar = (field: FieldInfo, value: unknown) => {
   }
 
   if (typeof value === 'string') {
+    // a 64-bit integer can arrive as a string, "0" is zero only for those
     return field.kind === 'scalar' && LONG_SCALARS.has(field.T as number)
       ? value === '0'
       : value === ''
@@ -136,6 +140,7 @@ const encodeScalar = (field: FieldInfo, value: any) => {
     return value
   }
 
+  // cosmos.Int scalar: an empty string is `"0"`, otherwise the string as is
   if (field.options?.['cosmos_proto.scalar'] === 'cosmos.Int') {
     return value === '' || value === undefined ? '0' : value
   }
@@ -229,6 +234,7 @@ const encodeMessage = (
 
     if (field.repeat) {
       if (!value || value.length === 0) {
+        // `dont_omitempty` writes an empty list as `[]` (every `legacy_coins` field carries it)
         if (dontOmitEmpty) {
           output[field.name] = []
         }

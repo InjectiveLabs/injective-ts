@@ -226,7 +226,7 @@ export class OrderHashManager {
   constructor({
     network,
     address,
-    subaccountIndex = 0,
+    subaccountIndex = 0 /* default trading account */,
   }: {
     network: Network
     address: string
