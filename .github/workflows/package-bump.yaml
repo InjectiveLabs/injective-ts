@@ -16,6 +16,7 @@ jobs:
   package-bump-layer:
     name: 'Package bump layer'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Create GitHub App token
@@ -39,6 +40,7 @@ jobs:
   package-bump-hub:
     name: 'Package bump hub'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -63,6 +65,7 @@ jobs:
   package-bump-helix:
     name: 'Package bump Helix'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -87,6 +90,7 @@ jobs:
   package-bump-explorer:
     name: 'Package bump Explorer'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -111,6 +115,7 @@ jobs:
   package-bump-trading-ui:
     name: 'Package bump Trading UI'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -156,6 +161,7 @@ jobs:
   package-bump-ui-api:
     name: 'Package bump UI API'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -180,6 +186,7 @@ jobs:
   package-bump-admin-ui:
     name: 'Package bump Admin UI'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -204,6 +211,7 @@ jobs:
   package-bump-do-ui:
     name: 'Package bump DO UI'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: package-bump-layer
 
     steps:
@@ -228,6 +236,7 @@ jobs:
   package-bump-uis:
     name: 'Package bump UIS'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Create GitHub App token
