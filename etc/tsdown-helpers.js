@@ -1,9 +1,4 @@
 /**
- * Shared helper functions for tsdown configurations across the monorepo.
- * This ensures consistent build output structure for all packages.
- */
-
-/**
  * Reorganizes tsdown output into cjs/ and esm/ subdirectories with package.json markers.
  * Use this for simple packages with flat file structure (single entry point).
  *
@@ -18,14 +13,12 @@
  * })
  * ```
  */
-// Helper to retry file operations with exponential backoff
 async function retryFileOperation(operation, maxRetries = 3) {
   for (let i = 0; i < maxRetries; i++) {
     try {
       return await operation()
     } catch (error) {
       if (i === maxRetries - 1) throw error
-      // Wait before retrying (exponential backoff)
       await new Promise((resolve) => setTimeout(resolve, Math.pow(2, i) * 10))
     }
   }
@@ -37,7 +30,6 @@ export function createSimpleOnSuccess() {
     const path = await import('path')
 
     try {
-      // Ensure directories exist with retry
       await retryFileOperation(async () => {
         await fs.mkdir('dist/cjs', { recursive: true })
         await fs.mkdir('dist/esm', { recursive: true })
@@ -83,17 +75,16 @@ export function createSimpleOnSuccess() {
         }
       }
 
-      // Create package.json markers with retry
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/cjs/package.json',
-          JSON.stringify({ type: 'commonjs' }, null, 2),
+          JSON.stringify({ type: 'commonjs', sideEffects: false }, null, 2),
         )
       })
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/esm/package.json',
-          JSON.stringify({ type: 'module' }, null, 2),
+          JSON.stringify({ type: 'module', sideEffects: false }, null, 2),
         )
       })
     } catch (error) {
@@ -128,13 +119,11 @@ export function createNestedOnSuccess() {
     const path = await import('path')
 
     try {
-      // Ensure directories exist with retry
       await retryFileOperation(async () => {
         await fs.mkdir('dist/cjs', { recursive: true })
         await fs.mkdir('dist/esm', { recursive: true })
       })
 
-      // Move files to correct directories (handles nested structures)
       const moveFiles = async (dir) => {
         try {
           const files = await fs.readdir(dir, { withFileTypes: true })
@@ -143,7 +132,6 @@ export function createNestedOnSuccess() {
             const srcPath = path.join(dir, file.name)
 
             if (file.isDirectory()) {
-              // Recursively handle subdirectories
               await moveFiles(srcPath)
             } else {
               try {
@@ -178,7 +166,6 @@ export function createNestedOnSuccess() {
         }
       }
 
-      // Check if dist exists before proceeding
       try {
         await fs.access('dist')
         await moveFiles('dist')
@@ -190,7 +177,6 @@ export function createNestedOnSuccess() {
         throw error
       }
 
-      // Clean up empty directories
       const cleanEmptyDirs = async (dir) => {
         try {
           const files = await fs.readdir(dir, { withFileTypes: true })
@@ -215,17 +201,16 @@ export function createNestedOnSuccess() {
       }
       await cleanEmptyDirs('dist')
 
-      // Create package.json markers with retry
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/cjs/package.json',
-          JSON.stringify({ type: 'commonjs' }, null, 2),
+          JSON.stringify({ type: 'commonjs', sideEffects: false }, null, 2),
         )
       })
       await retryFileOperation(async () => {
         await fs.writeFile(
           'dist/esm/package.json',
-          JSON.stringify({ type: 'module' }, null, 2),
+          JSON.stringify({ type: 'module', sideEffects: false }, null, 2),
         )
       })
     } catch (error) {

@@ -417,7 +417,7 @@ export class PrivyWalletStrategy
           throw thrown
         }
 
-        const { message } = (causes.at(-1) ?? {}) as {
+        const { message } = (causes[causes.length - 1] ?? {}) as {
           message?: unknown
         }
         const code = getCode(causes)

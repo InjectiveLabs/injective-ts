@@ -4,9 +4,8 @@ import {
   ChainExchangeModuleErrorCode,
 } from '../types/index.js'
 
-export const exchangeErrors = createChainErrorMaps(
-  TransactionChainErrorModule.Exchange,
-  [
+export const exchangeErrors = /*#__PURE__*/ (() =>
+  createChainErrorMaps(TransactionChainErrorModule.Exchange, [
     {
       code: ChainExchangeModuleErrorCode.ErrOrderInvalid,
       message: 'Your order failed to validate',
@@ -654,5 +653,4 @@ export const exchangeErrors = createChainErrorMaps(
       code: ChainExchangeModuleErrorCode.ErrInvalidClosingDirection,
       message: 'Invalid closing direction',
     },
-  ],
-)
+  ]))()

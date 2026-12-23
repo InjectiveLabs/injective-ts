@@ -40,7 +40,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Workspace imports resolve to generated declarations, so build first.
       - name: Build
         run: pnpm build --concurrency=2
 
@@ -49,3 +48,12 @@ jobs:
 
       - name: Lint
         run: pnpm lint --concurrency=1
+
+      - name: Built-package tests
+        run: pnpm test:dist
+
+      - name: Proto pipeline tests
+        run: pnpm exec vitest run etc/proto-
+
+      - name: Signing tests
+        run: pnpm exec vitest run packages/sdk-ts/src/core/accounts

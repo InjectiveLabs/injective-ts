@@ -42,10 +42,10 @@ This skill is procedural and approval-gated. Do **not** collapse it into an end-
 
 ## Proto Source Packages
 
-- **Indexer**: generated from `protoV2/indexer/gen.sh`, source repo path `injective-indexer/api/gen/grpc/**/*.proto`
-- **Abacus**: generated from `protoV2/abacus/gen.sh`, source repo path `injective-abacus/api/gen/grpc/points_svc/pb/**/*.proto`
-- **TC Abacus**: generated from `protoV2/tcAbacus/gen.sh`, source repo path `injective-abacus/api/gen_tc/gen/grpc/injective_tc_abacus_rpc/pb/**/*.proto`
-- **Platform Services**: generated from `protoV2/platform-services/gen.sh`, source repo path `platform-services/api/gen/grpc/**/*.proto`
+- **Indexer**: generated with `pnpm protos:generate indexer`, source repo path `injective-indexer/api/gen/grpc/**/*.proto`
+- **Abacus**: generated with `pnpm protos:generate abacus`, source repo path `injective-abacus/api/gen/grpc/points_svc/pb/**/*.proto`
+- **TC Abacus**: generated with `pnpm protos:generate tcAbacus`, source repo path `injective-abacus/api/gen_tc/gen/grpc/injective_tc_abacus_rpc/pb/**/*.proto`
+- **Platform Services**: generated with `pnpm protos:generate platform-services`, source repo path `platform-services/api/gen/grpc/**/*.proto`
 
 ## Workflow Steps
 
@@ -144,10 +144,10 @@ Present detected changes. Ask which services to implement. Skip old missing serv
 
 For each selected service:
 
-1. Parse the proto `*_rpc_pb.d.ts` file (or platform-services `goagen_api_*_pb.d.ts`) to extract:
-   - Service name from `ServiceType` definition
+1. Parse the service's client declarations, `*_rpc_pb.client.d.ts` (or platform-services `goagen_api_*_pb.client.d.ts`), and its messages in `*_rpc_pb.d.ts` (`*_rpc_pb.d.ts` only declares `ServiceType`, without its methods) to extract:
+   - Service name from the `I<Service>Client` interface
    - RPC methods (name, request type, response type)
-   - Whether each method is streaming (`serverStreaming: true`)
+   - Whether each method is streaming (returns `ServerStreamingCall` instead of `UnaryCall`)
    - Message interfaces with all fields
 
 2. Categorize methods:
@@ -213,11 +213,10 @@ All exports must be in **strict alphabetical order**.
    ```bash
    cd packages/exceptions && pnpm build
    ```
-2. If regenerating the platform-services proto package itself, run `protoV2/platform-services/gen.sh` before SDK validation.
+2. If regenerating the platform-services proto package itself, run `pnpm protos:generate platform-services` before SDK validation (its branch is set in `BRANCHES` in `protoV2/packages.mjs`).
 3. Run `pnpm type-check` in `packages/sdk-ts`
-4. Run `pnpm build` in `packages/sdk-ts` (or `pnpm tsdown` if type-check has pre-existing errors)
-5. Distinguish new errors (in your files) vs pre-existing errors (in other files)
-6. Do NOT delete files on errors - let user fix
+4. Run `pnpm build` in `packages/sdk-ts`
+5. Do NOT delete files on errors - let user fix
 
 ### Step 12: Cleanup
 
@@ -538,16 +537,11 @@ When implementing a new service, add the module to the exceptions package and bu
 - [ ] Test file created with one test per API method
 - [ ] Stream V2 test file created (if streaming methods exist)
 
-## Distinguishing New vs Pre-existing Errors
+## Type-check Errors
 
-The codebase may have pre-existing TypeScript errors. To verify your implementation:
-
-1. Check if errors are in your new files. If not, your implementation is correct.
-2. Run `pnpm tsdown` directly if type-check shows many errors - the build may succeed.
-3. Common pre-existing error patterns (safe to ignore if not in your files):
-   - `Cannot find module '@protobuf-ts/runtime-rpc'`
-   - `Property 'toBinary' does not exist on type`
-   - `Argument of type 'unknown' is not assignable`
+`pnpm type-check` is clean on `master`, so every error comes from the change, including errors in
+files you didn't touch (a changed import or type can break them). Fix them; don't fall back to
+`pnpm tsdown`, which builds without type-checking.
 
 ## Key Principles
 

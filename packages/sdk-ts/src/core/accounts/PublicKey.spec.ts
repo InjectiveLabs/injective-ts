@@ -4,6 +4,20 @@ const privateKey =
   'f9db9bf330e23cb7839039e944adef6e9df447b90b503d5b4464c90bea9022f3'
 
 describe('PublicKey', () => {
+  // The hex decoder's and noble's own errors print the key (noble as a decimal number).
+  it.each([
+    `${privateKey}\n`,
+    `zz${privateKey.slice(2)}`,
+    privateKey.slice(1),
+    '0'.repeat(64),
+    'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141',
+    new Uint8Array(32),
+  ])('keeps a rejected private key out of the error: %#', (input) => {
+    expect(() => PublicKey.fromPrivateKeyHex(input)).toThrow(
+      /^invalid private key$/,
+    )
+  })
+
   it('returns the correct PublicKey is derived from a private key', () => {
     const publicKey = PublicKey.fromPrivateKeyHex(privateKey)
 

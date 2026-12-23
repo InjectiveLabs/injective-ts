@@ -50,7 +50,7 @@ const GRPC_STATUS_CODE_BY_NAME: Partial<Record<string, GrpcStatusCode>> = {
 }
 
 const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
-  Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
+  /*#__PURE__*/ Object.entries(GRPC_STATUS_CODE_BY_NAME).reduce(
     (statusNameMap, [statusName, statusCode]) => {
       if (statusCode === undefined) {
         return statusNameMap
@@ -63,7 +63,7 @@ const GRPC_STATUS_NAME_BY_CODE: Partial<Record<GrpcStatusCode, string>> =
     {} as Partial<Record<GrpcStatusCode, string>>,
   )
 
-const GRPC_RETRYABLE_STATUS_CODES = new Set<GrpcStatusCode>([
+const GRPC_RETRYABLE_STATUS_CODES = /*#__PURE__*/ new Set<GrpcStatusCode>([
   GrpcStatusCode.UNAVAILABLE,
   GrpcStatusCode.DEADLINE_EXCEEDED,
   GrpcStatusCode.RESOURCE_EXHAUSTED,
@@ -91,7 +91,6 @@ export default class BaseGrpcConsumer {
 
   public setMetadata(map: Record<string, string>) {
     this.metadata = map
-    // Recreate transport with new metadata, preserving existing options
     this.transport = new GrpcWebRpcTransport(this.endpoint, {
       ...this.options,
       meta: this.metadata,
@@ -108,7 +107,6 @@ export default class BaseGrpcConsumer {
    */
   public clearMetadata() {
     this.metadata = undefined
-    // Recreate transport without metadata, preserving existing options
     this.transport = new GrpcWebRpcTransport(this.endpoint, this.options)
     // Invalidate cached client so initClient creates a new client with updated transport
     this._client = undefined
@@ -457,7 +455,6 @@ export default class BaseGrpcConsumer {
     const abciCode = this.getABCICodeFromMessage(message)
     const codespace = this.getCodespaceFromMessage(message)
 
-    // If we have chain error details, throw TransactionException
     if (abciCode && codespace) {
       throw new TransactionException(error, {
         code: UnspecifiedErrorCode,
@@ -538,7 +535,6 @@ export default class BaseGrpcConsumer {
           : new AbortError((e as { reason?: unknown }).reason)
       }
 
-      // Derive context from method name if not provided
       const errorContext = clientMethod.name || 'UnknownMethod'
 
       this.handleGrpcError(e, errorContext.replace('bound', '').trim())

@@ -6,9 +6,9 @@ export default defineConfig({
   format: ['cjs', 'esm'],
   dts: true,
   clean: true,
-  treeshake: true, // Enable tree-shaking
-  platform: 'neutral', // Works in Node, browser, React Native
-  target: 'es2018',
+  treeshake: true,
+  platform: 'neutral',
+  target: 'es2022',
   outDir: 'dist',
   onSuccess: createSimpleOnSuccess(),
 })

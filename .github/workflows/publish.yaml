@@ -238,11 +238,13 @@ jobs:
 
       # ci.yaml is not a required check and does not run on feature-branch pushes, and the
       # pre-push hook is off, so gate every publish here (prepare runs publish nothing).
-      - name: Type check and lint
+      - name: Type check, lint and test
         if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
         run: |
           pnpm type-check
           pnpm lint --concurrency=1
+          pnpm test:dist
+          pnpm exec vitest run packages/sdk-ts/src/core/accounts
 
       - name: Version packages
         if: steps.determine-publish-type.outputs.mode != 'publish_release'

@@ -4,6 +4,7 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2'
 import { ripemd160 as nobleRipemd160 } from '@noble/hashes/legacy'
 import { bigIntToString } from './helpers.js'
+import { invalidPrivateKey, decodePrivateKeyHex } from './private-key-input.js'
 import {
   hexToUint8Array,
   uint8ArrayToHex,
@@ -46,7 +47,11 @@ export const ripemd160 = (data: Uint8Array): Uint8Array => {
  * @returns Compressed public key (33 bytes)
  */
 export const privateKeyToPublicKey = (privateKey: Uint8Array): Uint8Array => {
-  return secp256k1.getPublicKey(privateKey, true)
+  try {
+    return secp256k1.getPublicKey(privateKey, true)
+  } catch {
+    throw invalidPrivateKey()
+  }
 }
 
 /**
@@ -54,15 +59,8 @@ export const privateKeyToPublicKey = (privateKey: Uint8Array): Uint8Array => {
  * @param privateKeyHash - Private key as hex string (with or without 0x prefix)
  * @returns Compressed public key (33 bytes)
  */
-export const privateKeyHashToPublicKey = (
-  privateKeyHash: string,
-): Uint8Array => {
-  const privateKey = privateKeyHash.startsWith('0x')
-    ? privateKeyHash.slice(2)
-    : privateKeyHash
-
-  return secp256k1.getPublicKey(hexToUint8Array(privateKey), true)
-}
+export const privateKeyHashToPublicKey = (privateKeyHash: string): Uint8Array =>
+  privateKeyToPublicKey(decodePrivateKeyHex(privateKeyHash))
 
 /**
  * Derive public key from private key and encode as base64
@@ -223,7 +221,6 @@ function hashStruct(
   let typedData: TypedDataDefinition
 
   if (primaryType === 'EIP712Domain') {
-    // For domain hash, we only need the domain data
     typedData = {
       domain: data,
       types: { EIP712Domain: types.EIP712Domain },
@@ -246,7 +243,7 @@ function hashStruct(
   return {
     toString: (encoding?: string) => {
       if (encoding === 'hex') {
-        return hash.slice(2) // Remove 0x prefix for hex string
+        return hash.slice(2)
       }
 
       return hash

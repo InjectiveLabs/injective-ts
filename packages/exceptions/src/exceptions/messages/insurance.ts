@@ -4,9 +4,8 @@ import {
   TransactionChainErrorModule,
 } from '../types/index.js'
 
-export const insuranceErrors = createChainErrorMaps(
-  TransactionChainErrorModule.Insurance,
-  [
+export const insuranceErrors = /*#__PURE__*/ (() =>
+  createChainErrorMaps(TransactionChainErrorModule.Insurance, [
     {
       code: ChainInsuranceErrorCodes.ErrInsuranceFundAlreadyExists,
       message: 'The insurance fund already exists',
@@ -109,5 +108,4 @@ export const insuranceErrors = createChainErrorMaps(
       message: 'A market launch proposal is pending',
       match: 'market launch proposal is pending',
     },
-  ],
-)
+  ]))()

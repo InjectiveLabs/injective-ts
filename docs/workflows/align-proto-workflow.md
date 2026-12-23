@@ -4,7 +4,7 @@
 
 **Want to sync proto changes?**
 
-In OpenCode, just type:
+In Claude Code (or any agent that loads the `align-proto` skill from `.claude/skills` or `.agents/skills`), just type:
 
 ```
 /align-proto
@@ -25,6 +25,7 @@ That's it! The AI will handle everything automatically.
 - `@injectivelabs/indexer-proto-ts-v2` - Indexer gRPC services
 - `@injectivelabs/abacus-proto-ts-v2` - Abacus gRPC services
 - `@injectivelabs/tc-abacus-proto-ts-v2` - TC Abacus gRPC services (Trading Competition)
+- `@injectivelabs/platform-services-proto-ts-v2` - Platform Services gRPC services
 
 When you run `/align-proto`, the AI follows this exact workflow:
 
@@ -37,6 +38,7 @@ When you run `/align-proto`, the AI follows this exact workflow:
   - `indexer-proto-ts-v2` - For Indexer services
   - `abacus-proto-ts-v2` - For Abacus services
   - `tc-abacus-proto-ts-v2` - For TC Abacus services (Trading Competition)
+  - `platform-services-proto-ts-v2` - For Platform Services
 - You select ONE package to work with
 
 **1. Initialization**
@@ -56,6 +58,7 @@ When you run `/align-proto`, the AI follows this exact workflow:
   - **Indexer**: `node_modules/.pnpm/@injectivelabs+indexer-proto-ts-v2@{version}/node_modules/@injectivelabs/indexer-proto-ts-v2/generated/`
   - **Abacus**: `node_modules/.pnpm/@injectivelabs+abacus-proto-ts-v2@{version}/node_modules/@injectivelabs/abacus-proto-ts-v2/generated/`
   - **TC Abacus**: `node_modules/.pnpm/@injectivelabs+tc-abacus-proto-ts-v2@{version}/node_modules/@injectivelabs/tc-abacus-proto-ts-v2/generated/`
+  - **Platform Services**: `node_modules/.pnpm/@injectivelabs+platform-services-proto-ts-v2@{version}/node_modules/@injectivelabs/platform-services-proto-ts-v2/generated/`
 - This allows comparison after the bump
 
 **4. Bump Package Version (PERMANENT)**
@@ -142,9 +145,8 @@ Map each detected change to SDK-side updates:
   cd packages/exceptions && pnpm build
   ```
 - AI runs `pnpm type-check` in `packages/sdk-ts`
-- AI runs `pnpm build` in `packages/sdk-ts` (or `pnpm tsdown` if type-check has pre-existing errors)
-- Shows any errors (does NOT delete files on errors)
-- Distinguishes between new errors (in your files) vs pre-existing errors (in other files)
+- AI runs `pnpm build` in `packages/sdk-ts`
+- Shows any errors (does NOT delete files on errors). Type-check is clean on `master`, so any error comes from the change
 - You can iterate and fix issues if needed
 
 **11. Cleanup**
@@ -506,12 +508,13 @@ When you approve a `/align-proto` proposal, the AI follows this systematic appro
 The AI scans for new `*_rpc_pb.d.ts` files and extracts:
 
 1. **Service Name** (e.g., `InjectiveTCDerivativesRPC`)
-2. **RPC Methods** - Parses the `ServiceType` definition:
+2. **RPC Methods** - Parses the client interface in `*_rpc_pb.client.d.ts` (`*_rpc_pb.d.ts` only
+   declares `ServiceType`, without its methods):
    ```typescript
-   export const ServiceName = new ServiceType('package.ServiceName', [
-     { name: 'MethodName', options: {}, I: RequestType, O: ResponseType },
-     { name: 'StreamMethod', serverStreaming: true, options: {}, I: RequestType, O: ResponseType },
-   ])
+   export interface IServiceNameClient {
+     methodName(input: RequestType, options?: RpcOptions): UnaryCall<RequestType, ResponseType>;
+     streamMethod(input: RequestType, options?: RpcOptions): ServerStreamingCall<RequestType, ResponseType>;
+   }
    ```
 3. **Request/Response Types** - Each method's input/output message types
 4. **Message Structure** - Reviews interfaces to understand data fields
@@ -1051,36 +1054,11 @@ cd packages/sdk-ts && pnpm build
 - [ ] Naming is consistent (TcDerivatives, not TCDerivatives)
 - [ ] Comments match existing style
 
-**Step 6.4: Distinguishing New vs Pre-existing Errors**
+**Step 6.4: Type-check errors**
 
-The codebase may have pre-existing TypeScript errors unrelated to your changes. To verify your implementation is correct:
-
-1. **Check if errors are in your new files**: Look for file paths matching your implementation
-   - ✅ If no errors in your new files → Your implementation is correct
-   - ❌ If errors in your new files → Fix those specific issues
-
-2. **Run the build directly** (if type-check shows many errors):
-
-   ```bash
-   pnpm tsdown
-   ```
-
-   - The build tool may succeed even with type-check warnings
-   - If build succeeds → Your implementation compiled correctly
-
-3. **Common pre-existing error patterns** (safe to ignore if not in your files):
-   - `Cannot find module '@protobuf-ts/runtime-rpc'`
-   - `Property 'toBinary' does not exist on type`
-   - `Property 'fromBinary' does not exist on type`
-   - `Argument of type 'unknown' is not assignable` (in other stream files)
-
-**Example from TC Derivatives implementation:**
-
-```
-✅ Type-check showed 150+ errors (all pre-existing, none in TC Derivatives files)
-✅ Build completed successfully
-✅ Implementation validated
-```
+`pnpm type-check` is clean on `master`, so every error it reports comes from the change, including
+errors in files you didn't touch (an import or type you changed can break them). Fix them before
+building; don't fall back to `pnpm tsdown`, which builds without type-checking.
 
 ## Success Criteria
 
@@ -1296,6 +1274,11 @@ AI: Running validation...
 - Source: `node_modules/.pnpm/@injectivelabs+tc-abacus-proto-ts-v2@{version}/node_modules/@injectivelabs/tc-abacus-proto-ts-v2/generated/`
 - All `*_rpc_pb.d.ts`, `*_rpc_pb.js`, and related files
 
+**For Platform Services:**
+
+- Source: `node_modules/.pnpm/@injectivelabs+platform-services-proto-ts-v2@{version}/node_modules/@injectivelabs/platform-services-proto-ts-v2/generated/`
+- All `*_service_pb.d.ts`, `*_service_pb.js`, and related files
+
 **Backup process**:
 
 1. Before running `pnpm install`, AI copies all current proto files to backup directory
@@ -1316,7 +1299,7 @@ AI: Running validation...
 - Need to compare old vs new to detect what changed
 - Backup preserves old version for comparison
 
-**Note**: The `protoV2/` directories in the repo are separate workspace packages (used for publishing), NOT used by the SDK. The SDK imports from npm packages.
+**Note**: `protoV2/` generates and publishes the proto packages (`pnpm protos:generate`, `protos:publish`, see `protoV2/README.md`); it isn't a workspace package and the SDK doesn't import from it. The SDK imports the published npm packages.
 
 ## Error Handling
 
@@ -1364,9 +1347,9 @@ Potential improvements to the align-proto workflow:
 - **Consistency** is key - always follow existing patterns
 - When in doubt, find the **most similar** existing implementation and copy its structure
 - The pattern matching phase is **critical** - spend time finding the right reference
-- **No shell scripts required** - Everything is AI-driven through OpenCode
+- **No shell scripts required** - Everything is AI-driven through the `align-proto` skill
 - **Todo list provides visibility** - Track progress in real-time with `[✓]` completed, `[→]` in progress, `[ ]` pending
-- **Single package per run** - Choose either indexer, abacus, or tc-abacus, not multiple simultaneously
+- **Single package per run** - Choose one of indexer, abacus, tc-abacus or platform-services, not multiple simultaneously
 
 ---
 
