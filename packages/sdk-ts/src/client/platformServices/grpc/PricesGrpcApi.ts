@@ -8,6 +8,7 @@ import type {
   PlatformServicesPricesParams,
   PlatformServicesPriceAtParams,
   PlatformServicesPricesAtParams,
+  PlatformServicesPriceHistoryParams,
 } from '../types/index.js'
 
 export class PricesGrpcApi extends BaseGrpcConsumer {
@@ -55,6 +56,28 @@ export class PricesGrpcApi extends BaseGrpcConsumer {
     >(request, this.client.pricesAt.bind(this.client), options)
 
     return PlatformServicesGrpcPricesTransformer.grpcPricesAtToPricesAt(
+      response,
+    )
+  }
+
+  async fetchPriceHistory(
+    params: PlatformServicesPriceHistoryParams,
+    options?: RequestOptions,
+  ) {
+    throwIfAborted(options?.signal)
+    const { network, denoms, period } = params
+    const request = PlatformServicesPricesPb.PriceHistoryRequest.create({
+      network,
+      denoms,
+      period,
+    })
+
+    const response = await this.executeGrpcCall<
+      PlatformServicesPricesPb.PriceHistoryRequest,
+      PlatformServicesPricesPb.PriceHistoryResponse
+    >(request, this.client.priceHistory.bind(this.client), options)
+
+    return PlatformServicesGrpcPricesTransformer.grpcPriceHistoryToPriceHistory(
       response,
     )
   }

@@ -11,6 +11,7 @@ import type {
   PlatformServicesRpnlResponse,
   PlatformServicesPositionTrade,
   PlatformServicesMarketHistory,
+  PlatformServicesPortfolioLive,
   PlatformServicesPortfolioPoint,
   PlatformServicesPricesResponse,
   PlatformServicesHistoricalRpnl,
@@ -21,8 +22,10 @@ import type {
   PlatformServicesSpotMarketSummary,
   PlatformServicesArchiverPriceLevel,
   PlatformServicesCompetitionInvitee,
+  PlatformServicesPriceHistoryResponse,
   PlatformServicesAccountPositionStats,
   PlatformServicesArchiverAccountStats,
+  PlatformServicesPortfolioLiveResponse,
   PlatformServicesListPositionsResponse,
   PlatformServicesHistoricalDetailedPnl,
   PlatformServicesCampaignStatusResponse,
@@ -48,31 +51,24 @@ export class PlatformServicesGrpcInjoneCampaignTransformer {
   ): PlatformServicesCampaignStatusResponse {
     return {
       accountAddress: response.accountAddress,
-      eligible: response.eligible,
-      task1: response.task1
+      swapBridge: response.swapBridge
         ? {
-            done: response.task1.done,
-            source: response.task1.source,
-            txHash: response.task1.txHash,
-            token: response.task1.token,
-            amount: response.task1.amount,
-            completedAt: response.task1.completedAt,
+            done: response.swapBridge.done,
+            amount: response.swapBridge.amount,
+            required: response.swapBridge.required,
           }
         : undefined,
-      task2: response.task2
+      stake: response.stake
         ? {
-            done: response.task2.done,
-            staked: response.task2.staked,
-            required: response.task2.required,
+            done: response.stake.done,
+            amount: response.stake.amount,
+            required: response.stake.required,
           }
         : undefined,
       window: response.window
         ? { start: response.window.start, end: response.window.end }
         : undefined,
-      sources: response.sources.map((source) => ({
-        source: source.source,
-        syncedUntil: source.syncedUntil,
-      })),
+      syncedUntil: response.syncedUntil,
     }
   }
 }
@@ -90,6 +86,35 @@ export class PlatformServicesGrpcPortfolioTransformer {
     }
   }
 
+  static grpcLiveToLive(
+    response: PlatformServicesPortfolioPb.LiveResponse,
+  ): PlatformServicesPortfolioLiveResponse {
+    return {
+      status: response.status,
+      live: response.live
+        ? PlatformServicesGrpcPortfolioTransformer.grpcPortfolioLiveToPortfolioLive(
+            response.live,
+          )
+        : undefined,
+    }
+  }
+
+  private static grpcPortfolioLiveToPortfolioLive(
+    live: PlatformServicesPortfolioPb.PortfolioLive,
+  ): PlatformServicesPortfolioLive {
+    return {
+      t: live.t.toString(),
+      v: live.v,
+      dv: live.dv
+        ? PlatformServicesGrpcPortfolioTransformer.grpcPortfolioPointToPortfolioPoint(
+            live.dv,
+          )
+        : undefined,
+      height: live.height.toString(),
+      priceAge: live.priceAge.toString(),
+    }
+  }
+
   static grpcBalanceToBalance(
     response: PlatformServicesPortfolioPb.BalanceResponse,
   ): PlatformServicesPortfolioBalanceResponse {
@@ -101,20 +126,7 @@ export class PlatformServicesGrpcPortfolioTransformer {
       ),
       coverageStart: response.coverageStart.toString(),
       resolution: response.resolution,
-      status: response.status,
-      live: response.live
-        ? {
-            t: response.live.t.toString(),
-            v: response.live.v,
-            dv: response.live.dv
-              ? PlatformServicesGrpcPortfolioTransformer.grpcPortfolioPointToPortfolioPoint(
-                  response.live.dv,
-                )
-              : undefined,
-            height: response.live.height.toString(),
-            priceAge: response.live.priceAge.toString(),
-          }
-        : undefined,
+      ...PlatformServicesGrpcPortfolioTransformer.grpcLiveToLive(response),
       stakingCoverageStart: response.stakingCoverageStart.toString(),
     }
   }
@@ -145,6 +157,16 @@ export class PlatformServicesGrpcPricesTransformer {
         denom: series.denom,
         prices: series.prices,
       })),
+    }
+  }
+
+  static grpcPriceHistoryToPriceHistory(
+    response: PlatformServicesPricesPb.PriceHistoryResponse,
+  ): PlatformServicesPriceHistoryResponse {
+    return {
+      ...PlatformServicesGrpcPricesTransformer.grpcPricesAtToPricesAt(response),
+      times: response.times.map((time) => time.toString()),
+      cacheControl: response.cacheControl,
     }
   }
 }

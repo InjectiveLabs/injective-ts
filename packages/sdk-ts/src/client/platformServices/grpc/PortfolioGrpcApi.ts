@@ -13,6 +13,18 @@ export class PortfolioGrpcApi extends BaseGrpcConsumer {
     return this.initClient(PortfolioServiceClient)
   }
 
+  async fetchLive({ address }: { address: string }, options?: RequestOptions) {
+    throwIfAborted(options?.signal)
+    const request = PlatformServicesPortfolioPb.LiveRequest.create({ address })
+
+    const response = await this.executeGrpcCall<
+      PlatformServicesPortfolioPb.LiveRequest,
+      PlatformServicesPortfolioPb.LiveResponse
+    >(request, this.client.live.bind(this.client), options)
+
+    return PlatformServicesGrpcPortfolioTransformer.grpcLiveToLive(response)
+  }
+
   async fetchBalance(
     params: PlatformServicesPortfolioBalanceParams,
     options?: RequestOptions,

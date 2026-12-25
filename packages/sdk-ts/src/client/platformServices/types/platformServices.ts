@@ -410,38 +410,24 @@ export interface PlatformServicesListCompetitionReferrerInviteesResponse {
   invitees: PlatformServicesCompetitionInvitee[]
 }
 
-export interface PlatformServicesCampaignInflowTask {
+export interface PlatformServicesCampaignTask {
   done: boolean
-  source?: string
-  txHash?: string
-  token?: string
-  amount?: string
-  completedAt?: string
-}
-
-export interface PlatformServicesCampaignStakeTask {
-  done: boolean
-  staked: string
+  /** Exact decimal INJ amounts, not base units. */
+  amount: string
   required: string
 }
 
 export interface PlatformServicesCampaignWindow {
   start: string
-  end: string
-}
-
-export interface PlatformServicesCampaignSource {
-  source: string
-  syncedUntil?: string
+  end?: string
 }
 
 export interface PlatformServicesCampaignStatusResponse {
   accountAddress: string
-  eligible: boolean
-  task1?: PlatformServicesCampaignInflowTask
-  task2?: PlatformServicesCampaignStakeTask
+  swapBridge?: PlatformServicesCampaignTask
+  stake?: PlatformServicesCampaignTask
   window?: PlatformServicesCampaignWindow
-  sources: PlatformServicesCampaignSource[]
+  syncedUntil?: string
 }
 
 export interface PlatformServicesPortfolioBalanceParams {
@@ -463,6 +449,11 @@ export interface PlatformServicesPortfolioLive {
   dv?: PlatformServicesPortfolioPoint
   height: string
   priceAge: string
+}
+
+export interface PlatformServicesPortfolioLiveResponse {
+  status: string
+  live?: PlatformServicesPortfolioLive
 }
 
 export interface PlatformServicesPortfolioBalanceResponse {
@@ -510,4 +501,14 @@ export interface PlatformServicesDenomPricePoints {
 
 export interface PlatformServicesPricesAtResponse {
   series: PlatformServicesDenomPricePoints[]
+}
+
+export interface PlatformServicesPriceHistoryParams extends PlatformServicesPricesParams {
+  period: string
+}
+
+export interface PlatformServicesPriceHistoryResponse extends PlatformServicesPricesAtResponse {
+  /** Ascending close times in UNIX seconds, aligned with each series. */
+  times: string[]
+  cacheControl: string
 }
