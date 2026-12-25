@@ -20,41 +20,30 @@ function mockResponse(response: CampaignPb.GetCampaignStatusResponse) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('InjoneCampaignGrpcApi', () => {
-  test('dispatches GetCampaignStatus and preserves every task and source field', async () => {
-    const response = CampaignPb.GetCampaignStatusResponse.create({
+  test('dispatches GetCampaignStatus and preserves decimal INJ task progress', async () => {
+    const expected = {
       accountAddress,
-      eligible: false,
-      task1: {
-        done: true,
-        source: 'bridge',
-        txHash: 'tx-hash',
-        token: 'inj',
-        amount: '900719925474099312345678901',
-        completedAt: '2026-12-01T00:00:00.123456789Z',
+      swapBridge: {
+        done: false,
+        amount: '0.900719925474099312',
+        required: '1',
       },
-      task2: {
+      stake: {
         done: true,
-        staked: '1000000000000000001',
-        required: '1000000000000000000',
+        amount: '1.000000000000000001',
+        required: '1',
       },
       window: { start: '2026-12-01T00:00:00Z', end: '2027-01-01T00:00:00Z' },
-      sources: [
-        { source: 'bridge', syncedUntil: '2026-12-02T00:00:00Z' },
-        { source: 'staking' },
-      ],
-    })
-    const unary = mockResponse(response)
+      syncedUntil: '2026-12-02T00:00:00.123456789Z',
+    }
+    const unary = mockResponse(
+      CampaignPb.GetCampaignStatusResponse.create(expected),
+    )
     const signal = new AbortController().signal
 
     expect(
       await api.fetchCampaignStatus(accountAddress, { signal }),
-    ).toStrictEqual({
-      ...response,
-      sources: [
-        { source: 'bridge', syncedUntil: '2026-12-02T00:00:00Z' },
-        { source: 'staking', syncedUntil: undefined },
-      ],
-    })
+    ).toStrictEqual(expected)
     expect(unary).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         name: 'GetCampaignStatus',
@@ -67,30 +56,27 @@ describe('InjoneCampaignGrpcApi', () => {
     )
   })
 
-  test('keeps absent tasks, windows, and optional inflow details absent', async () => {
+  test('preserves absent tasks, sync time, and open-ended windows', async () => {
     mockResponse(CampaignPb.GetCampaignStatusResponse.create())
     expect(await api.fetchCampaignStatus(accountAddress)).toStrictEqual({
       accountAddress: '',
-      eligible: false,
-      task1: undefined,
-      task2: undefined,
+      swapBridge: undefined,
+      stake: undefined,
       window: undefined,
-      sources: [],
+      syncedUntil: undefined,
     })
 
     mockResponse(
-      CampaignPb.GetCampaignStatusResponse.create({ task1: { done: false } }),
+      CampaignPb.GetCampaignStatusResponse.create({
+        window: { start: '2026-12-01T00:00:00Z' },
+      }),
     )
-    expect((await api.fetchCampaignStatus(accountAddress)).task1).toStrictEqual(
-      {
-        done: false,
-        source: undefined,
-        txHash: undefined,
-        token: undefined,
-        amount: undefined,
-        completedAt: undefined,
-      },
-    )
+    expect(
+      (await api.fetchCampaignStatus(accountAddress)).window,
+    ).toStrictEqual({
+      start: '2026-12-01T00:00:00Z',
+      end: undefined,
+    })
   })
 
   test('propagates invalid-argument errors using existing gRPC handling', async () => {

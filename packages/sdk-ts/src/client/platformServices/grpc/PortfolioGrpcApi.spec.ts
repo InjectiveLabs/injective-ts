@@ -6,7 +6,9 @@ import { PortfolioGrpcApi } from './PortfolioGrpcApi.js'
 const api = new PortfolioGrpcApi('http://localhost:9090')
 const address = 'inj1995xnrrtnmtdgjmx0g937vf28dwefhkhy6gy5e'
 
-function mockResponse(response: PortfolioPb.BalanceResponse) {
+function mockResponse(
+  response: PortfolioPb.BalanceResponse | PortfolioPb.LiveResponse,
+) {
   const transport = api.getTransport()
   return vi
     .spyOn(transport, 'unary')
@@ -20,6 +22,46 @@ function mockResponse(response: PortfolioPb.BalanceResponse) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('PortfolioGrpcApi', () => {
+  test('dispatches Live and preserves the current balance without history', async () => {
+    const unary = mockResponse(
+      PortfolioPb.LiveResponse.create({
+        status: 'ok',
+        live: {
+          t: 1797358403n,
+          v: '156.047460',
+          height: 9007199254740993n,
+          priceAge: 0n,
+        },
+      }),
+    )
+    const signal = new AbortController().signal
+
+    expect(await api.fetchLive({ address }, { signal })).toStrictEqual({
+      status: 'ok',
+      live: {
+        t: '1797358403',
+        v: '156.047460',
+        dv: undefined,
+        height: '9007199254740993',
+        priceAge: '0',
+      },
+    })
+    expect(unary).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'Live' }),
+      PortfolioPb.LiveRequest.create({ address }),
+      expect.objectContaining({ abort: signal }),
+    )
+  })
+
+  test('preserves an absent live balance for an excluded account', async () => {
+    mockResponse(PortfolioPb.LiveResponse.create({ status: 'excluded' }))
+
+    expect(await api.fetchLive({ address })).toStrictEqual({
+      status: 'excluded',
+      live: undefined,
+    })
+  })
+
   test('dispatches Balance and maps all history, coverage, and live fields losslessly', async () => {
     const point = {
       bank: '1.000000000000000001',

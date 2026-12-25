@@ -9,7 +9,10 @@ const denoms = ['inj', 'unpriced-denom']
 const time = 9007199254740993n
 
 function mockResponse(
-  response: PricesPb.PriceAtResponse | PricesPb.PricesAtResponse,
+  response:
+    | PricesPb.PriceAtResponse
+    | PricesPb.PricesAtResponse
+    | PricesPb.PriceHistoryResponse,
 ) {
   const transport = api.getTransport()
   return vi
@@ -24,6 +27,30 @@ function mockResponse(
 afterEach(() => vi.restoreAllMocks())
 
 describe('PricesGrpcApi', () => {
+  test('dispatches PriceHistory and preserves close alignment and cache policy', async () => {
+    const params = { network, denoms: ['inj'], period: '1D' }
+    const series = [{ denom: 'inj', prices: ['0.000000000000000001', ''] }]
+    const unary = mockResponse(
+      PricesPb.PriceHistoryResponse.create({
+        times: [time, time + 1n],
+        series,
+        cacheControl: 'public, max-age=60',
+      }),
+    )
+    const signal = new AbortController().signal
+
+    expect(await api.fetchPriceHistory(params, { signal })).toStrictEqual({
+      times: ['9007199254740993', '9007199254740994'],
+      series,
+      cacheControl: 'public, max-age=60',
+    })
+    expect(unary).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'PriceHistory' }),
+      PricesPb.PriceHistoryRequest.create(params),
+      expect.objectContaining({ abort: signal }),
+    )
+  })
+
   test.each(['PriceAt', 'LatestPrices'] as const)(
     'dispatches %s and preserves price precision and omitted denoms',
     async (method) => {
