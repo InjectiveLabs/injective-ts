@@ -197,7 +197,7 @@ export class GrpcWebSocketTransport {
       throw new Error('Cannot send: WebSocket is not connected')
     }
 
-    this.ws!.send(data)
+    this.ws!.send(data as Uint8Array<ArrayBuffer>)
   }
 
   on<T extends TransportEventType>(

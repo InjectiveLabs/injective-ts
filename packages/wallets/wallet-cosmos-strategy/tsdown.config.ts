@@ -10,16 +10,18 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    '@injectivelabs/exceptions',
-    '@injectivelabs/networks',
-    '@injectivelabs/sdk-ts',
-    '@injectivelabs/ts-types',
-    '@injectivelabs/utils',
-    '@injectivelabs/wallet-base',
-    '@injectivelabs/wallet-core',
-    // Keep cosmos external for dynamic imports
-    '@injectivelabs/wallet-cosmos',
-  ],
+  deps: {
+    neverBundle: [
+      '@injectivelabs/exceptions',
+      '@injectivelabs/networks',
+      '@injectivelabs/sdk-ts',
+      '@injectivelabs/ts-types',
+      '@injectivelabs/utils',
+      '@injectivelabs/wallet-base',
+      '@injectivelabs/wallet-core',
+      // Keep cosmos external for dynamic imports
+      '@injectivelabs/wallet-cosmos',
+    ],
+  },
   onSuccess: createSimpleOnSuccess(),
 })

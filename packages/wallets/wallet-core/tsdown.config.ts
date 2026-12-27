@@ -14,13 +14,15 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    '@injectivelabs/exceptions',
-    '@injectivelabs/networks',
-    '@injectivelabs/sdk-ts',
-    '@injectivelabs/ts-types',
-    '@injectivelabs/utils',
-    '@injectivelabs/wallet-base',
-  ],
+  deps: {
+    neverBundle: [
+      '@injectivelabs/exceptions',
+      '@injectivelabs/networks',
+      '@injectivelabs/sdk-ts',
+      '@injectivelabs/ts-types',
+      '@injectivelabs/utils',
+      '@injectivelabs/wallet-base',
+    ],
+  },
   onSuccess: createNestedOnSuccess(),
 })

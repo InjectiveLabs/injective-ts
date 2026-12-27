@@ -10,6 +10,8 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: ['@injectivelabs/ts-types'],
+  deps: {
+    neverBundle: ['@injectivelabs/ts-types'],
+  },
   onSuccess: createSimpleOnSuccess(),
 })

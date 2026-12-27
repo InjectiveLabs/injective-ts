@@ -1,27 +1,5 @@
 {
   "extends": "../../../tsconfig.base.json",
-  "compilerOptions": {
-    "paths": {
-      "@injectivelabs/exceptions": [
-        "../../exceptions/src/index.ts"
-      ],
-      "@injectivelabs/wallet-core": [
-        "../wallet-core/src/index.ts"
-      ],
-      "@injectivelabs/wallet-core/strategy": [
-        "../wallet-core/src/strategy/index.ts"
-      ],
-      "@injectivelabs/wallet-base/light": [
-        "../wallet-base/src/light.ts"
-      ],
-      "@injectivelabs/wallet-evm": [
-        "../wallet-evm/src/index.ts"
-      ],
-      "@injectivelabs/wallet-magic": [
-        "../wallet-magic/src/index.ts"
-      ]
-    }
-  },
   "include": [
     "./src/**/*.ts"
   ],

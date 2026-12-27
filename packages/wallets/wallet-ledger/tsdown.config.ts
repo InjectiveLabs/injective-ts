@@ -10,22 +10,24 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    '@injectivelabs/exceptions',
-    '@injectivelabs/sdk-ts',
-    '@injectivelabs/ts-types',
-    '@injectivelabs/wallet-base',
-    // Transitive dependencies from @ledgerhq/* (declared as peerDependencies)
-    'axios',
-    'bignumber.js',
-    '@ethersproject/abi',
-    '@ethersproject/rlp',
-    '@ethersproject/transactions',
-    'viem',
-  ],
-  // Force bundling of @ledgerhq/* packages (even though they use dynamic imports)
-  // This is needed so Buffer injection can process their code
-  noExternal: [/@ledgerhq\/.*/],
+  deps: {
+    neverBundle: [
+      '@injectivelabs/exceptions',
+      '@injectivelabs/sdk-ts',
+      '@injectivelabs/ts-types',
+      '@injectivelabs/wallet-base',
+      // Transitive dependencies from @ledgerhq/* (declared as peerDependencies)
+      'axios',
+      'bignumber.js',
+      '@ethersproject/abi',
+      '@ethersproject/rlp',
+      '@ethersproject/transactions',
+      'viem',
+    ],
+    // Force bundling of @ledgerhq/* packages (even though they use dynamic imports)
+    // This is needed so Buffer injection can process their code
+    alwaysBundle: [/@ledgerhq\/.*/],
+  },
   inputOptions: {
     resolve: {
       // Required for platform: 'neutral' to resolve @ledgerhq packages correctly

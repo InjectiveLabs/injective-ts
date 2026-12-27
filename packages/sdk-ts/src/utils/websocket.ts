@@ -54,7 +54,7 @@ export function closeWebSocketSafely(socket: WebSocket): void {
     // Keep observing errors until its close event releases the handlers.
   } finally {
     // Also release handlers for synchronous close implementations.
-    if (socket.readyState === 3) {
+    if ((socket.readyState as number) === 3) {
       cleanup()
     }
   }

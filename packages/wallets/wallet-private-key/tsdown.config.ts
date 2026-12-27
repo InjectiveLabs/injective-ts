@@ -10,14 +10,16 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    '@injectivelabs/exceptions',
-    '@injectivelabs/networks',
-    '@injectivelabs/sdk-ts',
-    '@injectivelabs/ts-types',
-    '@injectivelabs/utils',
-    '@injectivelabs/wallet-base',
-    '@injectivelabs/wallet-core',
-  ],
+  deps: {
+    neverBundle: [
+      '@injectivelabs/exceptions',
+      '@injectivelabs/networks',
+      '@injectivelabs/sdk-ts',
+      '@injectivelabs/ts-types',
+      '@injectivelabs/utils',
+      '@injectivelabs/wallet-base',
+      '@injectivelabs/wallet-core',
+    ],
+  },
   onSuccess: createSimpleOnSuccess(),
 })

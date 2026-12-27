@@ -23,11 +23,13 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    'bignumber.js',
-    '@injectivelabs/exceptions',
-    '@injectivelabs/networks',
-    '@injectivelabs/ts-types',
-  ],
+  deps: {
+    neverBundle: [
+      'bignumber.js',
+      '@injectivelabs/exceptions',
+      '@injectivelabs/networks',
+      '@injectivelabs/ts-types',
+    ],
+  },
   onSuccess: createNestedOnSuccess(),
 })

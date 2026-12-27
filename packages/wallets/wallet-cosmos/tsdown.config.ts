@@ -10,14 +10,16 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  external: [
-    '@injectivelabs/exceptions',
-    '@injectivelabs/sdk-ts',
-    '@injectivelabs/ts-types',
-    '@injectivelabs/utils',
-    '@injectivelabs/wallet-base',
-    '@cosmjs/proto-signing',
-    '@cosmjs/stargate',
-  ],
+  deps: {
+    neverBundle: [
+      '@injectivelabs/exceptions',
+      '@injectivelabs/sdk-ts',
+      '@injectivelabs/ts-types',
+      '@injectivelabs/utils',
+      '@injectivelabs/wallet-base',
+      '@cosmjs/proto-signing',
+      '@cosmjs/stargate',
+    ],
+  },
   onSuccess: createSimpleOnSuccess(),
 })
