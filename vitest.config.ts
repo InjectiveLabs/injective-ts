@@ -7,7 +7,6 @@ export default defineConfig({
     environment: 'node',
     setupFiles: ['dotenv/config'],
     testTimeout: 30000,
-    maxWorkers: 'max',
     pool: 'threads',
     include: [
       'packages/**/__tests__/**/*.[jt]s?(x)',

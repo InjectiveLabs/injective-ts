@@ -517,6 +517,7 @@
   },
   "devDependencies": {
     "bignumber.js": "catalog:",
-    "ethers": "catalog:"
+    "ethers": "catalog:",
+    "ws": "^8.23.4"
   }
 }
