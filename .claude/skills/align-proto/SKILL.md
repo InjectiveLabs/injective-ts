@@ -209,9 +209,9 @@ All exports must be in **strict alphabetical order**.
 
 ### Step 11: Validation
 
-1. If `@injectivelabs/exceptions` was modified (new module added), build it first:
+1. If `@injectivelabs/exceptions` was modified (new module added), type-check and build it first:
    ```bash
-   cd packages/exceptions && pnpm build
+   cd packages/exceptions && pnpm type-check && pnpm build
    ```
 2. If regenerating the platform-services proto package itself, run `pnpm protos:generate platform-services` before SDK validation (its branch is set in `BRANCHES` in `protoV2/packages.mjs`).
 3. Run `pnpm type-check` in `packages/sdk-ts`
@@ -540,8 +540,8 @@ When implementing a new service, add the module to the exceptions package and bu
 ## Type-check Errors
 
 `pnpm type-check` is clean on `master`, so every error comes from the change, including errors in
-files you didn't touch (a changed import or type can break them). Fix them; don't fall back to
-`pnpm tsdown`, which builds without type-checking.
+files you didn't touch (a changed import or type can break them). Fix them; a passing `pnpm build`
+is not enough, since it does not type-check.
 
 ## Key Principles
 

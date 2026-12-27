@@ -42,8 +42,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "pnpm type-check && tsdown",
-    "build:fast": "tsdown",
+    "build": "tsdown",
     "build:watch": "tsdown --watch --no-clean",
     "clean": "shx rm -rf dist coverage *.log junit.xml && shx mkdir -p dist",
     "type-check": "tsc --noEmit",

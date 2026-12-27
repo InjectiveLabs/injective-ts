@@ -140,9 +140,9 @@ Map each detected change to SDK-side updates:
 
 **10. Validation**
 
-- **Important**: If you modified `@injectivelabs/exceptions` (e.g., added IndexerModule or AbacusModule), build it first:
+- **Important**: If you modified `@injectivelabs/exceptions` (e.g., added IndexerModule or AbacusModule), type-check and build it first:
   ```bash
-  cd packages/exceptions && pnpm build
+  cd packages/exceptions && pnpm type-check && pnpm build
   ```
 - AI runs `pnpm type-check` in `packages/sdk-ts`
 - AI runs `pnpm build` in `packages/sdk-ts`
@@ -1034,11 +1034,11 @@ pnpm type-check
 
 **Step 6.2: Build Test**
 
-**Important**: If you modified the `@injectivelabs/exceptions` package (e.g., added a new IndexerModule), build it first:
+**Important**: If you modified the `@injectivelabs/exceptions` package (e.g., added a new IndexerModule), type-check and build it first:
 
 ```bash
-# Build exceptions package first (if modified)
-cd packages/exceptions && pnpm build
+# Type-check and build exceptions first (if modified)
+cd packages/exceptions && pnpm type-check && pnpm build
 
 # Then build sdk-ts
 cd packages/sdk-ts && pnpm build
@@ -1058,7 +1058,7 @@ cd packages/sdk-ts && pnpm build
 
 `pnpm type-check` is clean on `master`, so every error it reports comes from the change, including
 errors in files you didn't touch (an import or type you changed can break them). Fix them before
-building; don't fall back to `pnpm tsdown`, which builds without type-checking.
+building; a passing `pnpm build` is not enough, since it does not type-check.
 
 ## Success Criteria
 

@@ -44,7 +44,7 @@ jobs:
         run: pnpm build --concurrency=2
 
       - name: Type check
-        run: pnpm type-check
+        run: pnpm type-check --concurrency=2
 
       - name: Lint
         run: pnpm lint --concurrency=1

@@ -1,6 +1,7 @@
 packages:
   - 'packages/*'
   - 'packages/wallets/*'
+  - 'etc/bundle-size'
 
 catalog:
   viem: ^2.58.15

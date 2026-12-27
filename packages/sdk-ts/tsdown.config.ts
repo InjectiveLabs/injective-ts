@@ -1,7 +1,6 @@
-import { defineConfig } from 'tsdown'
-import { createNestedOnSuccess } from '../../etc/tsdown-helpers.js'
+import { definePackageConfig } from '../../etc/tsdown-helpers.js'
 
-export default defineConfig({
+export default definePackageConfig({
   entry: {
     // Existing entry points (keep for backward compatibility)
     index: './src/index.ts',
@@ -28,35 +27,4 @@ export default defineConfig({
     'utils/light': './src/utils/light.ts',
     service: './src/service/index.ts',
   },
-  format: ['cjs', 'esm'],
-  dts: true,
-  clean: true,
-  treeshake: true,
-  platform: 'neutral',
-  target: 'es2022',
-  outDir: 'dist',
-  deps: {
-    neverBundle: [
-      '@injectivelabs/exceptions',
-      '@injectivelabs/networks',
-      '@injectivelabs/ts-types',
-      '@injectivelabs/utils',
-      '@injectivelabs/olp-proto-ts-v2',
-      '@injectivelabs/mito-proto-ts-v2',
-      '@injectivelabs/core-proto-ts-v2',
-      '@injectivelabs/abacus-proto-ts-v2',
-      '@injectivelabs/indexer-proto-ts-v2',
-      '@injectivelabs/platform-services-proto-ts-v2',
-      '@cosmjs/amino',
-      '@cosmjs/math',
-      '@cosmjs/proto-signing',
-      '@cosmjs/stargate',
-      '@cosmjs/tendermint-rpc',
-      '@cosmjs/utils',
-      'axios',
-      'rxjs',
-      'type-fest',
-    ],
-  },
-  onSuccess: createNestedOnSuccess(),
 })

@@ -5,12 +5,23 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/etc/tsdown-helpers.js"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/etc/tsdown-helpers.js",
+        "!**/*.spec.ts",
+        "!**/*.test.ts",
+        "!README.md",
+        "!CHANGELOG.md"
+      ],
       "outputs": ["dist/**"]
     },
     "build:watch": {
       "cache": false,
       "persistent": true
+    },
+    "type-check": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!README.md", "!CHANGELOG.md"]
     },
     "lint": {
       "dependsOn": ["^build"],

@@ -463,8 +463,7 @@
   ],
   "scripts": {
     "fetch:ofac": "node --experimental-fetch ./../../etc/ofac.cjs",
-    "build": "pnpm type-check && tsdown",
-    "build:fast": "tsdown",
+    "build": "tsdown",
     "build:watch": "tsdown --watch --no-clean",
     "clean": "shx rm -rf coverage *.log junit.xml .build-cache dist && shx mkdir -p dist",
     "type-check": "tsc --noEmit",

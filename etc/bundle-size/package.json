@@ -1,0 +1,12 @@
+{
+  "name": "@injectivelabs/dist-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@injectivelabs/exceptions": "workspace:*",
+    "@injectivelabs/sdk-ts": "workspace:*",
+    "@injectivelabs/utils": "workspace:*",
+    "@injectivelabs/wallet-base": "workspace:*"
+  }
+}

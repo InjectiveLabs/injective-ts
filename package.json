@@ -13,8 +13,8 @@
   "scripts": {
     "postinstall": "node etc/bootstrapEnv",
     "build": "node etc/bootstrapEnv && turbo run build",
-    "type-check": "tsc --noEmit",
-    "build:check": "pnpm type-check && pnpm build",
+    "type-check": "turbo run build && tsc --noEmit && turbo run type-check",
+    "build:check": "pnpm build && pnpm type-check",
     "protos:generate": "pnpm --dir protoV2 install --frozen-lockfile && pnpm --dir protoV2 run generate",
     "protos:publish": "pnpm --dir protoV2 install --frozen-lockfile && pnpm --dir protoV2 run publish-package",
     "generate:core-proto-ts": "pnpm protos:generate core",
@@ -49,10 +49,6 @@
   "devDependencies": {
     "@commitlint/cli": "^20.1.0",
     "@commitlint/config-conventional": "^20.0.0",
-    "@injectivelabs/exceptions": "workspace:*",
-    "@injectivelabs/sdk-ts": "workspace:*",
-    "@injectivelabs/utils": "workspace:*",
-    "@injectivelabs/wallet-base": "workspace:*",
     "@types/node": "^22.17.0",
     "@typescript-eslint/eslint-plugin": "^8.77.0",
     "@typescript-eslint/parser": "^8.77.0",

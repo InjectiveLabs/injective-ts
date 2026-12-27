@@ -1,17 +1,3 @@
-import { defineConfig } from 'tsdown'
-import { createSimpleOnSuccess } from '../../etc/tsdown-helpers.js'
+import { definePackageConfig } from '../../etc/tsdown-helpers.js'
 
-export default defineConfig({
-  entry: './src/index.ts',
-  format: ['cjs', 'esm'],
-  dts: true,
-  clean: true,
-  treeshake: true,
-  platform: 'neutral',
-  target: 'es2022',
-  outDir: 'dist',
-  deps: {
-    neverBundle: ['@injectivelabs/ts-types'],
-  },
-  onSuccess: createSimpleOnSuccess(),
-})
+export default definePackageConfig()

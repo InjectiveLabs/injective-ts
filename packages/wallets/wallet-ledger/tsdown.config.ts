@@ -1,32 +1,21 @@
-import { defineConfig } from 'tsdown'
-import { createSimpleOnSuccess } from '../../../etc/tsdown-helpers.js'
+import { definePackageConfig } from '../../../etc/tsdown-helpers.js'
 
-export default defineConfig({
-  entry: './src/index.ts',
-  format: ['cjs', 'esm'],
-  dts: true,
-  clean: true,
-  treeshake: true,
-  platform: 'neutral',
-  target: 'es2022',
-  outDir: 'dist',
+export default definePackageConfig({
   deps: {
-    neverBundle: [
-      '@injectivelabs/exceptions',
-      '@injectivelabs/sdk-ts',
-      '@injectivelabs/ts-types',
-      '@injectivelabs/wallet-base',
-      // Transitive dependencies from @ledgerhq/* (declared as peerDependencies)
-      'axios',
-      'bignumber.js',
-      '@ethersproject/abi',
-      '@ethersproject/rlp',
-      '@ethersproject/transactions',
-      'viem',
-    ],
     // Force bundling of @ledgerhq/* packages (even though they use dynamic imports)
     // This is needed so Buffer injection can process their code
     alwaysBundle: [/@ledgerhq\/.*/],
+    // Everything @ledgerhq/* pulls into the bundle; review additions.
+    onlyBundle: [
+      /^@ledgerhq\//,
+      '@ethersproject/constants',
+      'bip32-path',
+      'crypto-js',
+      'events',
+      'rxjs',
+      'semver',
+      'tslib',
+    ],
   },
   inputOptions: {
     resolve: {
@@ -39,5 +28,4 @@ export default defineConfig({
       },
     },
   },
-  onSuccess: createSimpleOnSuccess(),
 })

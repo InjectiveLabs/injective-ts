@@ -1,7 +1,6 @@
-import { defineConfig } from 'tsdown'
-import { createNestedOnSuccess } from '../../etc/tsdown-helpers.js'
+import { definePackageConfig } from '../../etc/tsdown-helpers.js'
 
-export default defineConfig({
+export default definePackageConfig({
   entry: {
     http: './src/http.ts',
     index: './src/index.ts',
@@ -16,20 +15,4 @@ export default defineConfig({
     'big-number': './src/big-number.ts',
     'test-utils/index': './src/test-utils/index.ts',
   },
-  format: ['cjs', 'esm'],
-  dts: true,
-  clean: true,
-  treeshake: true,
-  platform: 'neutral',
-  target: 'es2022',
-  outDir: 'dist',
-  deps: {
-    neverBundle: [
-      'bignumber.js',
-      '@injectivelabs/exceptions',
-      '@injectivelabs/networks',
-      '@injectivelabs/ts-types',
-    ],
-  },
-  onSuccess: createNestedOnSuccess(),
 })
