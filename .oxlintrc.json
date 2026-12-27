@@ -1,0 +1,138 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "jsPlugins": [
+    "eslint-plugin-perfectionist",
+    "eslint-plugin-prettier",
+    // Oxlint's own import/extensions rejects our "./file.js" imports, so use the ESLint plugin
+    {
+      "name": "import-js",
+      "specifier": "eslint-plugin-import"
+    },
+    "./scripts/eslint-rules/index.js"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "ignorePatterns": [
+    "protoV2/**",
+    "**/proto-ts/**",
+    "**/src/generated/**",
+    "**/*_pb.ts",
+    "**/*_pb.js",
+    "**/*_pb.mjs",
+    "**/*.d.ts",
+    "**/dist/**",
+    "deprecated/**",
+    "node_modules/**",
+    "**/tsdown.config.ts",
+    "**/src/utils/ofac.ts"
+  ],
+  "overrides": [
+    {
+      "files": ["**/*.{ts,tsx,cjs}"],
+      "rules": {
+        "perfectionist/sort-imports": [
+          "error",
+          {
+            "type": "line-length",
+            "order": "asc",
+            "groups": [
+              ["builtin", "external"],
+              "internal",
+              ["parent", "sibling", "index"],
+              "object",
+              "unknown",
+              "type",
+              "internal-type",
+              ["parent-type", "sibling-type", "index-type"]
+            ],
+            "newlinesBetween": "ignore",
+            "internalPattern": ["^@/", "^~/", "^#"]
+          }
+        ],
+        "perfectionist/sort-named-imports": [
+          "error",
+          {
+            "type": "line-length",
+            "order": "asc"
+          }
+        ],
+        "perfectionist/sort-exports": [
+          "error",
+          {
+            "type": "line-length",
+            "order": "asc"
+          }
+        ],
+        "prettier/prettier": "error"
+      }
+    },
+    {
+      "files": ["**/*.{ts,tsx}"],
+      "rules": {
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "prefer": "type-imports",
+            "fixStyle": "separate-type-imports",
+            "disallowTypeAnnotations": false
+          }
+        ],
+        "typescript/consistent-type-exports": [
+          "error",
+          {
+            "fixMixedExportsWithInlineTypeSpecifier": false
+          }
+        ],
+        "typescript/no-import-type-side-effects": "error",
+        "no-unused-vars": [
+          "error",
+          {
+            "argsIgnorePattern": "^_",
+            "varsIgnorePattern": "^_",
+            "caughtErrorsIgnorePattern": "^_"
+          }
+        ],
+        "custom/no-enum": "error",
+        "custom/no-sdk-ts-barrel": "error",
+        "import-js/extensions": [
+          "error",
+          "ignorePackages",
+          {
+            "js": "never",
+            "ts": "never",
+            "tsx": "never"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.cjs"],
+      "rules": {
+        "no-console": "warn"
+      }
+    },
+    // Test files are excluded from tsconfig
+    {
+      "files": ["**/*.test.ts", "**/*.spec.ts"],
+      "rules": {
+        "typescript/consistent-type-imports": "off",
+        "typescript/consistent-type-exports": "off",
+        "typescript/no-import-type-side-effects": "off"
+      }
+    }
+  ],
+  "settings": {
+    "import/resolver": {
+      "typescript": {
+        "alwaysTryTypes": true,
+        "project": "./tsconfig.json"
+      }
+    }
+  }
+}

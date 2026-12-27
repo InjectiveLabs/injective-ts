@@ -27,7 +27,7 @@
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/eslint.config.js",
+        "$TURBO_ROOT$/.oxlintrc.json",
         "$TURBO_ROOT$/scripts/eslint-rules/**",
         "$TURBO_ROOT$/.prettierrc*"
       ]

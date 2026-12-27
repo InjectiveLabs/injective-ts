@@ -192,8 +192,7 @@ export default {
         }
 
         // Get the filename to exclude sdk-ts internal files
-        const filename = context.getFilename()
-        if (filename.includes('packages/sdk-ts/')) {
+        if (context.filename.includes('packages/sdk-ts/')) {
           return // Don't lint sdk-ts internal files
         }
 

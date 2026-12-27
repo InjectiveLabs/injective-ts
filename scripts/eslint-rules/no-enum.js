@@ -24,7 +24,7 @@ export default {
     return {
       TSEnumDeclaration(node) {
         const enumName = node.id.name
-        const sourceCode = context.getSourceCode()
+        const { sourceCode } = context
 
         // Check if the enum is already exported by looking at the parent node
         const parentNode = node.parent
@@ -33,7 +33,7 @@ export default {
         const exportKeyword = isExported ? '' : 'export '
 
         // Get the enum members
-        const members = node.members.map((member) => {
+        const members = node.body.members.map((member) => {
           const key = member.id.name
           const value = member.initializer
             ? sourceCode.getText(member.initializer)

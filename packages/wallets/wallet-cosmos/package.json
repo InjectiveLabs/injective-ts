@@ -49,7 +49,7 @@
     "test": "vitest",
     "test:watch": "vitest --watch",
     "coverage": "vitest run --coverage",
-    "lint": "eslint . --ext .ts,.js"
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@cosmjs/proto-signing": "catalog:",
