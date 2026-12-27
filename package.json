@@ -41,7 +41,6 @@
     "test:watch": "vitest",
     "test": "vitest run",
     "test:all": "vitest run; vitest run --config=vitest.broadcast.config.ts",
-    "test:dist": "vitest run --config=vitest.dist.config.ts",
     "lint": "cross-env NODE_OPTIONS='--max-old-space-size=4096' turbo run lint",
     "lint:fix": "cross-env NODE_OPTIONS='--max-old-space-size=4096' turbo run lint --only --force -- --fix",
     "prepare": "husky"

@@ -315,21 +315,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.19.7)(@vitest/coverage-v8@5.1.2)(vite@7.3.8(@types/node@22.19.7)(jiti@2.6.1))
 
-  etc/bundle-size:
-    devDependencies:
-      '@injectivelabs/exceptions':
-        specifier: workspace:*
-        version: link:../../packages/exceptions
-      '@injectivelabs/sdk-ts':
-        specifier: workspace:*
-        version: link:../../packages/sdk-ts
-      '@injectivelabs/utils':
-        specifier: workspace:*
-        version: link:../../packages/utils
-      '@injectivelabs/wallet-base':
-        specifier: workspace:*
-        version: link:../../packages/wallets/wallet-base
-
   packages/exceptions:
     dependencies:
       http-status-codes:

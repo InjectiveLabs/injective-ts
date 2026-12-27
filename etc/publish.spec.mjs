@@ -126,6 +126,20 @@ describe('etc/publish.cjs', () => {
     expect(run.leftoverTarballs).toEqual([])
   })
 
+  it('ignores private packages', () => {
+    mkdirSync(join(workdir, 'packages/p'))
+    writeFileSync(
+      join(workdir, 'packages/p/package.json'),
+      JSON.stringify({ name: '@s/p', version: '1.0.0', private: true }),
+    )
+
+    const run = publish({ mode: 'publish_release' })
+
+    expect(run.status).toBe(0)
+    expect(run.published).toEqual(['@s/a', '@s/b', '@s/c', '@s/w'])
+    expect(run.failed).toEqual([])
+  })
+
   it('publishes nothing when any package fails to pack, and reports the held-back ones', () => {
     const run = publish({ mode: 'publish_release', FAILPACK: '@s/b' })
 

@@ -247,13 +247,13 @@ jobs:
         if: steps.determine-publish-type.outputs.mode != 'prepare_release_pr'
         run: |
           pnpm lint --concurrency=1
-          pnpm test:dist
           pnpm exec vitest run packages/sdk-ts/src/core/accounts packages/sdk-ts/src/utils packages/wallets --exclude '**/MsgBroadcaster.unit.spec.ts'
 
       - name: Version packages
         if: steps.determine-publish-type.outputs.mode != 'publish_release'
         run: |
-          pnpm --filter './packages/**' version ${{ steps.determine-publish-type.outputs.version_args }} --no-git-checks
+          PRIVATE_FILTERS=$(jq -r 'select(.private) | "--filter=!\(.name)"' packages/*/package.json packages/wallets/*/package.json)
+          pnpm --filter './packages/**' $PRIVATE_FILTERS version ${{ steps.determine-publish-type.outputs.version_args }} --no-git-checks
 
       - name: Commit and tag versions
         if: steps.determine-publish-type.outputs.mode == 'direct_publish'

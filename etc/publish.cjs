@@ -1,4 +1,4 @@
-// Publishes every workspace package to npm and records one result per package.
+// Publishes every non-private workspace package to npm and records one result per package.
 // Configured through env vars: DIST_TAG (npm dist-tag), MODE (publish_release or
 // direct_publish, only used for the recovery hint). Run from the repo root.
 //
@@ -42,18 +42,19 @@ const subdirs = (dir) =>
 const findPackages = () =>
   [...subdirs('packages'), ...subdirs('packages/wallets')]
     .filter((dir) => fs.existsSync(path.join(dir, 'package.json')))
-    .map((dir) => {
-      const { name, version } = JSON.parse(
+    .map((dir) => ({
+      dir,
+      manifest: JSON.parse(
         fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),
-      )
-
-      return {
-        dir,
-        name,
-        version,
-        tarball: `${name.replace('@', '').replace('/', '-')}-${version}.tgz`,
-      }
-    })
+      ),
+    }))
+    .filter(({ manifest }) => !manifest.private)
+    .map(({ dir, manifest: { name, version } }) => ({
+      dir,
+      name,
+      version,
+      tarball: `${name.replace('@', '').replace('/', '-')}-${version}.tgz`,
+    }))
 
 const results = []
 const record = (pkg, status) => results.push({ ...pkg, status })
