@@ -229,10 +229,11 @@ function hashStruct(
     }
   } else {
     // For message hash, we need the complete structure
-    // Use the domain data if it's available in types
+    const { domain, ...structTypes } = types
+
     typedData = {
-      domain: types.domain || {},
-      types,
+      domain: domain || {},
+      types: structTypes,
       primaryType,
       message: data,
     }

@@ -20,6 +20,7 @@ jobs:
     env:
       HUSKY: '0'
       NX_DAEMON: 'false'
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
 
     steps:
       - name: Checkout
@@ -28,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -55,5 +56,5 @@ jobs:
       - name: Proto pipeline tests
         run: pnpm exec vitest run etc/proto-
 
-      - name: Signing tests
-        run: pnpm exec vitest run packages/sdk-ts/src/core/accounts
+      - name: Signing and wallet tests
+        run: pnpm exec vitest run packages/sdk-ts/src/core/accounts packages/sdk-ts/src/utils packages/wallets --exclude '**/MsgBroadcaster.unit.spec.ts'

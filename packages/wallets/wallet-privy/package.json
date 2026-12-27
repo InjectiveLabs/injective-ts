@@ -50,7 +50,6 @@
     "test": "vitest",
     "test:watch": "vitest --watch",
     "coverage": "vitest run --coverage",
-    "coverage:show": "live-server coverage",
     "lint": "eslint . --ext .ts,.js"
   },
   "dependencies": {

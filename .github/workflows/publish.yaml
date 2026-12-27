@@ -48,6 +48,8 @@ jobs:
       # Hooks (type-check + lint + build) would re-run on every push below;
       # a step below runs type-check and lint before any publish instead.
       HUSKY: '0'
+      # `lerna version` edits would trigger a reinstall.
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
     permissions:
       contents: write
       id-token: write
@@ -90,7 +92,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       # Node from .nvmrc bundles npm >= 11.5.1, which OIDC trusted publishing needs
       - name: Using Node from .nvmrc
@@ -244,7 +246,7 @@ jobs:
           pnpm type-check
           pnpm lint --concurrency=1
           pnpm test:dist
-          pnpm exec vitest run packages/sdk-ts/src/core/accounts
+          pnpm exec vitest run packages/sdk-ts/src/core/accounts packages/sdk-ts/src/utils packages/wallets --exclude '**/MsgBroadcaster.unit.spec.ts'
 
       - name: Version packages
         if: steps.determine-publish-type.outputs.mode != 'publish_release'

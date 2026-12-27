@@ -160,7 +160,7 @@ export default class HttpClient {
       (requestConfig) => this.client.get(endpoint, requestConfig),
       { params, ...this.config },
       config,
-    )
+    ) as Promise<P>
   }
 
   post<T, P>(
@@ -172,7 +172,7 @@ export default class HttpClient {
       (requestConfig) => this.client.post(endpoint, data, requestConfig),
       this.config,
       config,
-    )
+    ) as Promise<P>
   }
 
   put<T, P>(
@@ -184,7 +184,7 @@ export default class HttpClient {
       (requestConfig) => this.client.put(endpoint, data, requestConfig),
       this.config,
       config,
-    )
+    ) as Promise<P>
   }
 
   delete<T, P>(
@@ -196,6 +196,6 @@ export default class HttpClient {
       (requestConfig) => this.client.delete(endpoint, requestConfig),
       { params, ...this.config },
       config,
-    )
+    ) as Promise<P>
   }
 }

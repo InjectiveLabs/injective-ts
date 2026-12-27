@@ -1,2 +1,11 @@
 packages:
   - '.'
+
+allowBuilds:
+  '@bufbuild/buf': false
+  esbuild: false
+
+minimumReleaseAge: 1440
+
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 43200
