@@ -48,7 +48,7 @@ jobs:
       # Hooks (type-check + lint + build) would re-run on every push below;
       # a step below runs type-check and lint before any publish instead.
       HUSKY: '0'
-      # `lerna version` edits would trigger a reinstall.
+      # Version bumps would trigger a reinstall.
       PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
     permissions:
       contents: write
@@ -138,17 +138,17 @@ jobs:
               MODE="prepare_release_pr"
               TYPE="latest"
               DIST_TAG="latest"
-              VERSION_ARGS="patch --force-publish --no-changelog --yes --no-push --no-git-tag-version"
+              VERSION_ARGS="patch"
             elif [[ "$RELEASE_TYPE" == "canary" ]]; then
               MODE="direct_publish"
               TYPE="canary"
               DIST_TAG="alpha"
-              VERSION_ARGS="${CANARY_VERSION:-prerelease --preid alpha} --force-publish --force-git-tag --no-changelog --yes --no-push"
+              VERSION_ARGS="${CANARY_VERSION:-prerelease --preid alpha}"
             elif [[ "$RELEASE_TYPE" == "beta" ]]; then
               MODE="direct_publish"
               TYPE="beta"
               DIST_TAG="beta"
-              VERSION_ARGS="prerelease --preid beta --force-publish --force-git-tag --no-changelog --yes --no-push"
+              VERSION_ARGS="prerelease --preid beta"
             else
               echo "::error::Unrecognized release_type '$RELEASE_TYPE'"
               exit 1
@@ -201,7 +201,7 @@ jobs:
                 BUMP_TYPE="patch"
               fi
 
-              VERSION_ARGS="$BUMP_TYPE --force-publish --no-changelog --yes --no-push --no-git-tag-version"
+              VERSION_ARGS="$BUMP_TYPE"
             fi
           elif [[ "$HAS_CANARY" == "true" && "$HAS_BETA" == "true" ]]; then
             echo "::error::Commit message contains both 'canary' and 'beta'. Please use only one."
@@ -210,12 +210,12 @@ jobs:
             MODE="direct_publish"
             TYPE="canary"
             DIST_TAG="alpha"
-            VERSION_ARGS="prerelease --preid alpha --force-publish --force-git-tag --no-changelog --yes --no-push"
+            VERSION_ARGS="prerelease --preid alpha"
           elif [[ "$HAS_BETA" == "true" ]]; then
             MODE="direct_publish"
             TYPE="beta"
             DIST_TAG="beta"
-            VERSION_ARGS="prerelease --preid beta --force-publish --force-git-tag --no-changelog --yes --no-push"
+            VERSION_ARGS="prerelease --preid beta"
           else
             echo "::error::No valid publish type determined. This should not happen."
             exit 1
@@ -251,7 +251,18 @@ jobs:
       - name: Version packages
         if: steps.determine-publish-type.outputs.mode != 'publish_release'
         run: |
-          pnpm exec lerna version ${{ steps.determine-publish-type.outputs.version_args }}
+          pnpm --filter './packages/**' version ${{ steps.determine-publish-type.outputs.version_args }} --no-git-checks
+
+      - name: Commit and tag versions
+        if: steps.determine-publish-type.outputs.mode == 'direct_publish'
+        run: |
+          git add 'packages/*package.json'
+          git diff --exit-code
+          RELEASES=$(git diff --cached --name-only | xargs jq -r '"\(.name)@\(.version)"')
+          git commit -m 'chore: release [skip ci]' -m "$(sed 's/^/ - /' <<< "$RELEASES")"
+          for RELEASE in $RELEASES; do
+            git tag --force --annotate "$RELEASE" -m "$RELEASE"
+          done
 
       # The pre-commit hook used to refresh this (HUSKY=0 now); create-pull-request
       # commits the change with `git add -A`.
@@ -346,7 +357,7 @@ jobs:
                         | head -n1)
 
             # Build changelog from git log, categorised by conventional-commit prefix.
-            # Excludes merge commits and the lerna "chore: release" commit.
+            # Excludes merge commits and the "chore: release" commit.
             if [ -n "$PREV_TAG" ]; then
               COMMITS=$(git log --pretty=format:'%s (%h)' "${PREV_TAG}..${TAG}" --no-merges \
                         | grep -v '^chore: release')

@@ -3,6 +3,7 @@ junit.xml
 dist
 .build-cache
 .nx/
+.turbo/
 .DS_STORE
 .eslintcache
 .tsbuildinfo
@@ -63,7 +64,6 @@ logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-lerna-debug.log*
 
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 

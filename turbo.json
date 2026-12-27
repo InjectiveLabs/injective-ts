@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": ["tsconfig*.json"],
+  "globalPassThroughEnv": ["PNPM_CONFIG_*"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/etc/tsdown-helpers.js"],
+      "outputs": ["dist/**"]
+    },
+    "build:watch": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.js",
+        "$TURBO_ROOT$/scripts/eslint-rules/**",
+        "$TURBO_ROOT$/.prettierrc*"
+      ]
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}

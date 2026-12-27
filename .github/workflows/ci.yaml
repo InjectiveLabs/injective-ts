@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 20
     env:
       HUSKY: '0'
-      NX_DAEMON: 'false'
       PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
 
     steps:
