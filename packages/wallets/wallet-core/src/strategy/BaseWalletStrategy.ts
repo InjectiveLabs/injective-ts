@@ -169,7 +169,7 @@ export default class BaseWalletStrategy implements WalletStrategyInterface {
 
   public async getWalletClient<T>(): Promise<T> {
     if (this.getStrategy()?.getWalletClient) {
-      const result = this.getStrategy()?.getWalletClient<T>?.()
+      const result = (this.getStrategy()?.getWalletClient<T>)?.()
       if (result) {
         return result
       }

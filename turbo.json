@@ -28,8 +28,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.oxlintrc.json",
-        "$TURBO_ROOT$/scripts/eslint-rules/**",
-        "$TURBO_ROOT$/.prettierrc*"
+        "$TURBO_ROOT$/scripts/eslint-rules/**"
       ]
     },
     "clean": {

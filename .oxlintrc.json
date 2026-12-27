@@ -3,7 +3,6 @@
   "plugins": ["typescript"],
   "jsPlugins": [
     "eslint-plugin-perfectionist",
-    "eslint-plugin-prettier",
     // Oxlint's own import/extensions rejects our "./file.js" imports, so use the ESLint plugin
     {
       "name": "import-js",
@@ -68,8 +67,7 @@
             "type": "line-length",
             "order": "asc"
           }
-        ],
-        "prettier/prettier": "error"
+        ]
       }
     },
     {
