@@ -1,5 +1,5 @@
-import { GeneralException } from '@injectivelabs/exceptions'
 import * as CosmosAuthzV1Beta1AuthzPb from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
+import * as CosmosStakingV1Beta1AuthzPb from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/authz_pb'
 import { protobufTimestampToUnixSeconds } from '../../../utils/time.js'
 import { ChainGrpcCommonTransformer } from './ChainGrpcCommonTransformer.js'
 import type * as GoogleProtobufAnyPbPb from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
@@ -87,8 +87,19 @@ const decodeAuthorization = (authorization: GoogleProtobufAnyPbPb.Any) => {
           ),
         authorizationType: '/cosmos.authz.v1beta1.GenericAuthorization',
       }
+    case '/cosmos.staking.v1beta1.StakeAuthorization':
+      return {
+        authorization:
+          CosmosStakingV1Beta1AuthzPb.StakeAuthorization.fromBinary(
+            authorization.value,
+          ),
+        authorizationType: '/cosmos.staking.v1beta1.StakeAuthorization',
+      }
     default:
-      throw new GeneralException(new Error('Unsupported authorization type'))
+      return {
+        authorization: undefined,
+        authorizationType: authorization.typeUrl,
+      }
   }
 }
 

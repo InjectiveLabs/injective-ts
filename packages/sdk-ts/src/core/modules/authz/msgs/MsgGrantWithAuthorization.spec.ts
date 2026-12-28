@@ -1,13 +1,21 @@
 import { EIP712Version } from '@injectivelabs/ts-types'
 import { mockFactory, prepareEip712 } from '@injectivelabs/utils/test-utils'
+import * as CosmosStakingV1Beta1AuthzPb from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/authz_pb'
+import { StakeAuthorizationType } from '../types.js'
 import { getEip712TypedDataV2 } from '../../../tx/eip712/eip712.js'
 import MsgGrantWithAuthorization from './MsgGrantWithAuthorization.js'
+import StakeAuthorization from './authorizations/StakeAuthorization.js'
 import GenericAuthorization from './authorizations/GenericAuthorization.js'
 import ContractExecutionAuthorization from './authorizations/ContractExecutionAuthorization.js'
 import { IndexerGrpcWeb3GwApi } from './../../../../client/indexer/grpc/IndexerGrpcWeb3GwApi.js'
 import ContractExecutionCompatAuthorization from './authorizations/ContractExecutionCompatAuthorization.js'
 
-const { injectiveAddress, injectiveAddress2 } = mockFactory
+const {
+  injectiveAddress,
+  injectiveAddress2,
+  validatorAddress,
+  validatorAddress2,
+} = mockFactory
 
 describe('MsgGrantWithAuthorization', () => {
   describe('GenericAuthorization', () => {
@@ -364,6 +372,127 @@ describe('MsgGrantWithAuthorization', () => {
 
         expect(eip712TypedData).toStrictEqual(JSON.parse(txResponse.data))
       })
+    })
+  })
+
+  describe('StakeAuthorization', () => {
+    const maxTokens = { denom: 'inj', amount: '1000000000000000000' }
+
+    const cases = [
+      {
+        name: 'allow list with a spend limit',
+        authorization: StakeAuthorization.fromJSON({
+          maxTokens,
+          allowList: [validatorAddress, validatorAddress2],
+          authorizationType: StakeAuthorizationType.DELEGATE,
+        }),
+        proto: {
+          maxTokens,
+          validators: {
+            oneofKind: 'allowList',
+            allowList: { address: [validatorAddress, validatorAddress2] },
+          },
+          authorizationType: 1,
+        },
+        amino: {
+          max_tokens: maxTokens,
+          Validators: {
+            type: 'cosmos-sdk/StakeAuthorization/AllowList',
+            value: {
+              allow_list: { address: [validatorAddress, validatorAddress2] },
+            },
+          },
+          authorization_type: 1,
+        },
+      },
+      {
+        name: 'deny list without a spend limit',
+        authorization: StakeAuthorization.fromJSON({
+          denyList: [validatorAddress],
+          authorizationType: StakeAuthorizationType.REDELEGATE,
+        }),
+        proto: {
+          validators: {
+            oneofKind: 'denyList',
+            denyList: { address: [validatorAddress] },
+          },
+          authorizationType: 3,
+        },
+        amino: {
+          Validators: {
+            type: 'cosmos-sdk/StakeAuthorization/DenyList',
+            value: { deny_list: { address: [validatorAddress] } },
+          },
+          authorization_type: 3,
+        },
+      },
+    ]
+
+    describe.each(cases)('$name', ({ authorization, proto, amino }) => {
+      const message = MsgGrantWithAuthorization.fromJSON({
+        authorization,
+        grantee: injectiveAddress,
+        granter: injectiveAddress2,
+        expiration: 1800000000,
+      })
+
+      it('generates proper proto', () => {
+        const any = message.toProto().grant!.authorization!
+
+        expect(any.typeUrl).toBe('/cosmos.staking.v1beta1.StakeAuthorization')
+        expect(
+          CosmosStakingV1Beta1AuthzPb.StakeAuthorization.fromBinary(any.value),
+        ).toEqual(proto)
+      })
+
+      it('generates proper amino', () => {
+        expect(message.toAmino()).toStrictEqual({
+          type: 'cosmos-sdk/MsgGrant',
+          value: {
+            grantee: injectiveAddress,
+            granter: injectiveAddress2,
+            grant: {
+              authorization: {
+                type: 'cosmos-sdk/StakeAuthorization',
+                value: amino,
+              },
+              expiration: '2027-01-15T08:00:00Z',
+            },
+          },
+        })
+      })
+
+      test('EIP712 v2 matches the Web3Gw (chain)', async () => {
+        const { endpoints, eip712Args, prepareEip712Request } = prepareEip712({
+          messages: message,
+        })
+
+        const txResponse = await new IndexerGrpcWeb3GwApi(
+          endpoints.indexer,
+        ).prepareEip712Request({
+          ...prepareEip712Request,
+          eip712Version: EIP712Version.V2,
+        })
+
+        expect(getEip712TypedDataV2(eip712Args)).toStrictEqual(
+          JSON.parse(txResponse.data),
+        )
+      })
+    })
+
+    it.each([
+      ['both lists', { allowList: ['a'], denyList: ['b'] }],
+      ['no list', {}],
+      ['empty lists', { allowList: [], denyList: [] }],
+    ])('rejects %s', (_, lists) => {
+      const authorization = StakeAuthorization.fromJSON({
+        ...lists,
+        authorizationType: StakeAuthorizationType.DELEGATE,
+      })
+
+      expect(() => authorization.toAny()).toThrow(
+        'Either allowList or denyList must be provided, but not both',
+      )
     })
   })
 })
