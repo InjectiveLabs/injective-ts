@@ -76,8 +76,9 @@ export const ListSpotOrdersError = /* @__PURE__ */ makeErrorGuard(
 )
 
 /**
- * Lists spot orders, the newest first. Only open ones by default. An order can
- * show up on two pages when others are placed in between.
+ * Lists spot orders, only open ones by default. The newest come first when
+ * filtered by market or subaccount, otherwise they are in no particular order.
+ * An order can show up on two pages when others are placed in between.
  *
  * @example
  * ```ts

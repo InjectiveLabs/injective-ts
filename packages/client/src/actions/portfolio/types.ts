@@ -33,8 +33,12 @@ export type PortfolioPosition = {
   readonly subaccountId: Hex
   readonly direction: PositionDirection
   readonly quantity: string
+  /** In USD. */
   readonly markPrice: string
-  /** In the quote token. */
+  /**
+   * Approximately in USD. Exact when the quote token of the market is a USD
+   * stablecoin.
+   */
   readonly unrealizedPnl: string
   readonly chainEntryPrice: string
   readonly chainMargin: string
@@ -45,8 +49,12 @@ export type PortfolioPosition = {
 
 export type AccountPortfolio = {
   readonly address: InjectiveAddress
-  /** In base units. */
+  /**
+   * In base units. A balance that was spent completely can remain, with an
+   * amount of `0`.
+   */
   readonly bankBalances: readonly BankBalance[]
+  /** A balance that was spent completely can remain, with a deposit of `0`. */
   readonly subaccountBalances: readonly SubaccountBalance[]
   readonly positions: readonly PortfolioPosition[]
 }

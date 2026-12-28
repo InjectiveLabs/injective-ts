@@ -22,21 +22,50 @@ import type {
   SubscribeOptions,
 } from '../../types/index.js'
 
-export type SubscribePortfolioRequest = {
-  /** An `inj1` or `0x` address. */
-  readonly address: string
-  /** Leaves out the other subaccounts and the bank balance. */
-  readonly subaccountId?: string
-  /** Every type when omitted. */
-  readonly type?: PortfolioUpdateType
-}
+export type SubscribePortfolioRequest =
+  | {
+      /** An `inj1` or `0x` address. */
+      readonly address: string
+      /** Omit to subscribe to the bank balance only, never a subaccount. */
+      readonly subaccountId?: undefined
+      /** Only `'bank'` is allowed without a `subaccountId`. */
+      readonly type?: 'bank'
+    }
+  | {
+      /** An `inj1` or `0x` address. */
+      readonly address: string
+      /** Subscribes to this subaccount only, without the bank balance. */
+      readonly subaccountId: string
+      /** Both balances of the subaccount when omitted. */
+      readonly type?: 'totalBalance' | 'availableBalance'
+    }
 
 const createRequestSchema = () =>
-  v.object({
-    address: createAddressSchema(),
-    subaccountId: v.optional(createSubaccountIdSchema()),
-    type: v.optional(v.picklist(Object.values(PortfolioUpdateType))),
-  })
+  v.pipe(
+    v.object({
+      address: createAddressSchema(),
+      subaccountId: v.optional(createSubaccountIdSchema()),
+      type: v.optional(v.picklist(Object.values(PortfolioUpdateType))),
+    }),
+    v.forward(
+      v.check(
+        ({ type, subaccountId }) =>
+          type === undefined ||
+          type === PortfolioUpdateType.bank ||
+          subaccountId !== undefined,
+        'Expected a subaccount id for the balances of a subaccount',
+      ),
+      ['subaccountId'],
+    ),
+    v.forward(
+      v.check(
+        ({ type, subaccountId }) =>
+          type !== PortfolioUpdateType.bank || subaccountId === undefined,
+        'Expected no subaccount id for the bank balance',
+      ),
+      ['subaccountId'],
+    ),
+  )
 
 export type SubscribePortfolioError =
   | StreamError
@@ -50,12 +79,22 @@ export const SubscribePortfolioError = /* @__PURE__ */ makeErrorGuard(
 )
 
 /**
- * Subscribes to the balances of an account and of its subaccounts. Each item is
- * the new value of one of them.
+ * Subscribes to the bank balance of an account or, with a `subaccountId`, to the
+ * balances of that subaccount only. Without one, it never yields the balance of
+ * a subaccount. Each item is the new value of one balance.
+ *
+ * It yields live changes only: neither the current balances at the start nor
+ * what changed while it was reconnecting. Call `fetchPortfolio` to load the
+ * initial state and to resync on reconnect (`options.onReconnect` runs right
+ * before the new connection opens, so changes around the handshake can still be
+ * missed).
  *
  * @example
  * ```ts
- * const updates = subscribePortfolio(client, { address: 'inj1...' })
+ * const updates = subscribePortfolio(client, {
+ *   address: 'inj1...',
+ *   subaccountId: '0x...',
+ * })
  *
  * for await (const { type, denom, amount } of updates) {
  *   console.log(type, denom, amount)

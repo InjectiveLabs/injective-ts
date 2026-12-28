@@ -33,7 +33,7 @@ import type {
   PaginationRequest,
 } from '../../types/index.js'
 
-/** Needs a market, a subaccount or an account. */
+/** Needs a market, a subaccount, an account or a `cid`. */
 export type ListSpotTradesRequest = Omit<
   PaginationRequest,
   'limit' | 'reverse'
@@ -84,9 +84,9 @@ export const ListSpotTradesError = /* @__PURE__ */ makeErrorGuard(
 )
 
 /**
- * Lists the spot trades of a market, a subaccount or an account, the newest
- * first. Each side of a trade is an item of its own. A trade can show up on two
- * pages when there are new ones in between.
+ * Lists the spot trades of a market, a subaccount, an account or a `cid`, the
+ * newest first. Each side of a trade is an item of its own. A trade can show up
+ * on two pages when there are new ones in between.
  *
  * @example
  * ```ts

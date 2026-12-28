@@ -78,8 +78,8 @@ export type SpotReadActions = {
     options?: RequestOptions,
   ): Promise<SpotMarket | undefined>
   /**
-   * Fetches every spot market with a status, the active ones by default. Leaves
-   * out those with tokens whose decimals are not known.
+   * Fetches every spot market with one of the given statuses, the active ones by
+   * default. Leaves out those with tokens whose decimals are not known.
    *
    * @example
    * ```ts
@@ -94,7 +94,8 @@ export type SpotReadActions = {
   ): Promise<readonly SpotMarket[]>
   /**
    * Fetches the orderbook of a spot market, with human-readable prices and
-   * quantities.
+   * quantities. It is empty, at sequence `0n`, for a market without any orders
+   * yet.
    *
    * @example
    * ```ts
@@ -111,8 +112,9 @@ export type SpotReadActions = {
     options?: RequestOptions,
   ): Promise<SpotOrderbook>
   /**
-   * Lists spot orders, the newest first. Only open ones by default. An order
-   * can show up on two pages when others are placed in between.
+   * Lists spot orders, only open ones by default. The newest come first when
+   * filtered by market or subaccount, otherwise they are in no particular
+   * order. An order can show up on two pages when others are placed in between.
    *
    * @example
    * ```ts
@@ -133,9 +135,9 @@ export type SpotReadActions = {
     options?: RequestOptions,
   ): Paginated<SpotOrder>
   /**
-   * Lists the spot trades of a market, a subaccount or an account, the newest
-   * first. Each side of a trade is an item of its own. A trade can show up on
-   * two pages when there are new ones in between.
+   * Lists the spot trades of a market, a subaccount, an account or a `cid`, the
+   * newest first. Each side of a trade is an item of its own. A trade can show
+   * up on two pages when there are new ones in between.
    *
    * @example
    * ```ts
@@ -301,7 +303,8 @@ export type SpotReadActions = {
   ): Subscription<SpotTrade>
   /**
    * Subscribes to spot orders. An order is an item each time it is placed,
-   * filled or canceled: look at its `state`.
+   * filled or canceled: look at its `state`. Several `marketIds` are filtered by
+   * the client, from the orders of every market.
    *
    * @example
    * ```ts

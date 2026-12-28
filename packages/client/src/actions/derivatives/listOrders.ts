@@ -63,8 +63,11 @@ export type ListDerivativeOrdersError = DerivativesReadError
 export const ListDerivativeOrdersError = DerivativesReadError
 
 /**
- * Lists orders with human-readable prices, by default the open ones. Pages move
- * along when orders are placed or canceled in the meantime.
+ * Lists orders with human-readable prices, by default the open ones. The most
+ * recently updated come first when filtered by market or subaccount, otherwise
+ * they are in no particular order. Pages move along when orders are placed or
+ * canceled in the meantime. Leaves out orders of unsupported market types, such
+ * as binary options.
  *
  * @example
  * ```ts

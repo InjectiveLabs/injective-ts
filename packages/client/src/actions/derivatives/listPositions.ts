@@ -52,8 +52,9 @@ export type ListPositionsError = DerivativesReadError
 export const ListPositionsError = DerivativesReadError
 
 /**
- * Lists open positions with human-readable prices and margins. Pages move along
- * when positions are opened or closed in the meantime.
+ * Lists open positions with human-readable prices and margins, in no particular
+ * order. Pages move along when positions are opened or closed in the meantime.
+ * Leaves out positions in unsupported market types, such as binary options.
  *
  * @example
  * ```ts

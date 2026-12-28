@@ -1,10 +1,13 @@
-import { OrderbookV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
+import {
+  OrderbookV2Request,
+  OrderbookV2Response,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import { derivativeMarkets } from './marketCache.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
 import { toDerivativeOrderbook } from './normalize.js'
 import { DerivativesReadError } from './readErrors.js'
+import { isNotFound, parseUserInput } from '../../errors/index.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import type { DerivativeOrderbook } from './types.js'
@@ -22,7 +25,8 @@ export const FetchDerivativeOrderbookError = DerivativesReadError
 
 /**
  * Fetches the open buy and sell orders of a market by price level, with
- * human-readable prices and quantities.
+ * human-readable prices and quantities. There are none, at sequence `0n`, for a
+ * market without any orders yet.
  *
  * @example
  * ```ts
@@ -50,7 +54,16 @@ export const fetchOrderbook = async (
     executeGrpcRead(
       (rpcOptions) => client.orderbookV2(message, rpcOptions).response,
       resolveReadOptions(internals, options),
-    ),
+    ).catch((error: unknown) => {
+      if (!isNotFound(error)) {
+        throw error
+      }
+
+      // A market has no orderbook on the server until its first order.
+      return OrderbookV2Response.create({
+        orderbook: { sequence: 0n, buys: [], sells: [] },
+      })
+    }),
   ])
 
   return toDerivativeOrderbook(orderbook, market)

@@ -398,9 +398,52 @@ describe('fetchMarkets', () => {
       MarketsRequest.create({ marketStatus: 'active', quoteDenom: '' }),
     ])
   })
+
+  it('takes several statuses instead of the default one', async () => {
+    const { reader, requests } = createChain({ Markets: () => ({}) })
+
+    await fetchMarkets(reader, { marketStatuses: ['paused', 'forcepaused'] })
+    await fetchMarkets(reader, {
+      marketStatus: 'active',
+      marketStatuses: ['paused', 'forcepaused'],
+    })
+    expect(requests('Markets')).toEqual([
+      MarketsRequest.create({ marketStatuses: ['paused', 'forcepaused'] }),
+      MarketsRequest.create({ marketStatuses: ['paused', 'forcepaused'] }),
+    ])
+    await expect(fetchMarkets(reader, { marketStatuses: [] })).rejects.toThrow(
+      ValidationError,
+    )
+    expect(requests('Markets')).toHaveLength(2)
+  })
 })
 
 describe('fetchOrderbook', () => {
+  it('is empty for a market without an orderbook yet', async () => {
+    const { reader } = createChain({ OrderbookV2: failWith('NOT_FOUND', 'no') })
+
+    expect(await fetchOrderbook(reader, { marketId: MARKET_ID })).toEqual({
+      marketId: MARKET_ID,
+      sequence: 0n,
+      buys: [],
+      sells: [],
+    })
+  })
+
+  it.each([
+    ['Market', 'NOT_FOUND', ValidationError],
+    ['OrderbookV2', 'INTERNAL', GrpcTransportError],
+  ])('fails when %s fails with %s', async (method, code, expected) => {
+    const { reader } = createChain({
+      OrderbookV2: failWith('NOT_FOUND', 'no'),
+      [method]: failWith(code, 'no'),
+    })
+
+    await expect(
+      fetchOrderbook(reader, { marketId: MARKET_ID }),
+    ).rejects.toThrow(expected)
+  })
+
   it('scales the levels and forwards the depth', async () => {
     const level = { price: '25500000', quantity: '3', timestamp: 5n }
     const { reader, requests } = createChain({
@@ -503,17 +546,29 @@ describe('listOrders', () => {
     expect(page.nextCursor).toBeDefined()
   })
 
-  it('loads several unknown markets with one request', async () => {
+  it('loads several markets of any status with one request', async () => {
     const orders = [wireOrder, { ...wireOrder, marketId: OTHER_MARKET_ID }]
-    const { reader, methods } = createChain({
+    const paused = { marketId: OTHER_MARKET_ID, marketStatus: 'forcepaused' }
+    const { reader, methods, requests } = createChain({
       Orders: () => ({ orders }),
-      Markets: () => ({
-        markets: [wireMarket, { ...wireMarket, marketId: OTHER_MARKET_ID }],
-      }),
+      Markets: () => ({ markets: [wireMarket, { ...wireMarket, ...paused }] }),
     })
+    const { items } = await listOrders(reader).firstPage()
 
-    await listOrders(reader).firstPage()
+    expect(items).toHaveLength(2)
     expect(methods()).toEqual(['Orders', 'Markets'])
+    expect(requests('Markets')).toEqual([
+      MarketsRequest.create({
+        marketStatuses: [
+          'active',
+          'paused',
+          'expired',
+          'suspended',
+          'demolished',
+          'forcepaused',
+        ],
+      }),
+    ])
   })
 })
 
@@ -621,7 +676,16 @@ describe('listTrades', () => {
     const { reader } = createChain()
 
     expect(() => listTrades(reader, {})).toThrow(ValidationError)
-    expect(() => listTrades(reader, { cid: 'mine' })).toThrow(ValidationError)
+  })
+
+  it('takes only a cid', async () => {
+    const { reader, requests } = createChain({
+      Trades: () => ({ trades: [wireTrade] }),
+    })
+    const { items } = await listTrades(reader, { cid: 'mine' }).firstPage()
+
+    expect(items).toMatchObject([{ cid: 'mine' }])
+    expect(requests('Trades')[0]).toMatchObject({ cid: 'mine', marketIds: [] })
   })
 })
 
@@ -673,13 +737,13 @@ describe('the market cache', () => {
     expect(count('Market')).toBe(2)
   })
 
-  it('forgets failed lookups and unknown markets', async () => {
+  it('forgets failed lookups, but not unknown markets', async () => {
     const answers: RpcHandler[] = [
       failWith('PERMISSION_DENIED', 'no'),
       failWith('NOT_FOUND', 'no'),
       () => ({ market: wireMarket }),
     ]
-    const { reader } = createChain({
+    const { reader, count } = createChain({
       Market: (request) => answers.shift()!(request),
     })
 
@@ -689,6 +753,11 @@ describe('the market cache', () => {
     await expect(derivativeMarkets.get(reader, MARKET_ID)).rejects.toThrow(
       ValidationError,
     )
+    await expect(derivativeMarkets.get(reader, MARKET_ID)).rejects.toThrow(
+      ValidationError,
+    )
+    expect(count('Market')).toBe(2)
+    derivativeMarkets.invalidate(reader, [MARKET_ID])
     expect(await derivativeMarkets.get(reader, MARKET_ID)).toMatchObject({
       marketId: MARKET_ID,
     })
@@ -1423,6 +1492,26 @@ describe('subscribeOrderbook', () => {
     await books.close()
   })
 
+  it('starts empty for a market without an orderbook yet', async () => {
+    const chain = createChain({ OrderbookV2: failWith('NOT_FOUND', 'no') })
+    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
+
+    expect(await next(books)).toEqual({
+      marketId: MARKET_ID,
+      sequence: 0n,
+      buys: [],
+      sells: [],
+    })
+    chain.connections[0]!.send(update(1n, { buys: [level('25000000', '2')] }))
+    expect(await next(books)).toMatchObject({
+      sequence: 1n,
+      sells: [],
+      buys: [{ price: '25', quantity: '2' }],
+    })
+    expect(chain.count('OrderbookV2')).toBe(1)
+    await books.close()
+  })
+
   it('limits the depth but tracks every level', async () => {
     const chain = createChain({ OrderbookV2: () => snapshot(1n) })
     const books = subscribeOrderbook(chain.reader, {
@@ -1672,6 +1761,26 @@ describe('subscribeOrders', () => {
     send({ order: { ...wireOrder, marketId: OTHER_MARKET_ID } })
     expect(await first).toMatchObject({ marketId: OTHER_MARKET_ID })
     expect(request).toMatchObject({ marketId: '' })
+    await orders.close()
+  })
+
+  it('looks an unknown market up once for all of its orders', async () => {
+    const chain = createChain({
+      Market: ({ marketId }) =>
+        marketId === MARKET_ID ? { market: wireMarket } : {},
+    })
+    const orders = subscribeOrders(chain.reader)
+    const first = next(orders)
+    const { send } = await chain.connection(0)
+    const unknown = { order: { ...wireOrder, marketId: OTHER_MARKET_ID } }
+
+    send(unknown, unknown, unknown, { order: wireOrder })
+
+    expect(await first).toEqual(order)
+    expect(chain.requests('Market')).toEqual([
+      { marketId: OTHER_MARKET_ID },
+      { marketId: MARKET_ID },
+    ])
     await orders.close()
   })
 

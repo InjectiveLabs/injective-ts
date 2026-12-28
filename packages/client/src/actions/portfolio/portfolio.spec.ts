@@ -1,3 +1,4 @@
+import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest'
 import {
   MsgDeposit,
@@ -22,18 +23,21 @@ import { transferBetweenSubaccounts } from './transferBetweenSubaccounts.js'
 import { prepareTransferToSubaccount } from './prepareTransferToSubaccount.js'
 import { prepareTransferBetweenSubaccounts } from './prepareTransferBetweenSubaccounts.js'
 import {
-  StreamError,
-  ValidationError,
-  UnexpectedResponseError,
-} from '../../errors/index.js'
-import {
   signer,
   FIXED_TX,
   catchError,
   BLOCK_HEIGHT,
   createTestChain,
 } from '../testing.js'
+import {
+  StreamError,
+  ValidationError,
+  GrpcTransportError,
+  HttpTransportError,
+  UnexpectedResponseError,
+} from '../../errors/index.js'
 import type { SigningClientContext } from '../../types/index.js'
+import type { SubscribePortfolioRequest } from './subscribePortfolio.js'
 
 const MARKET_ID = `0x${'a1'.repeat(32)}`
 const OTHER = 'inj1cml96vmptgw99syqrrz8az79xer2pcgp0a885r'
@@ -130,6 +134,44 @@ describe('fetchPortfolio', () => {
       subaccountBalances: [],
       bankBalances: [],
     })
+  })
+
+  it('is empty for an account that the server does not know', async () => {
+    const { reader } = createTestChain({
+      AccountPortfolio: () => {
+        throw new RpcError('account address not found', 'UNKNOWN')
+      },
+    })
+
+    expect(await fetchPortfolio(reader, { address: SENDER })).toEqual({
+      address: SENDER,
+      positions: [],
+      subaccountBalances: [],
+      bankBalances: [],
+    })
+  })
+
+  it.each([
+    ['another message', new RpcError('database is down', 'UNKNOWN')],
+    ['another code', new RpcError('account address not found', 'INTERNAL')],
+    [
+      'an HTTP status',
+      Object.assign(new RpcError('account address not found', 'UNKNOWN'), {
+        cause: new HttpTransportError('HTTP 500', { status: 500 }),
+      }),
+    ],
+  ])('fails for an error with %s', async (_name, rpcError) => {
+    const { reader } = createTestChain({
+      AccountPortfolio: () => {
+        throw rpcError
+      },
+    })
+    const error = await catchError(() =>
+      fetchPortfolio(reader, { address: SENDER }),
+    )
+
+    expect(error).toBeInstanceOf(GrpcTransportError)
+    expect(error).toMatchObject({ code: rpcError.code })
   })
 
   it('does not pass on what it can not decode', async () => {
@@ -372,17 +414,50 @@ describe('subscribePortfolio', () => {
     vi.useRealTimers()
   })
 
-  it('yields new balances and skips unknown types', async () => {
+  it('yields the bank balance and skips unknown types', async () => {
     const chain = createStreamingChain({}, [
       ({ send }) =>
         send(
+          { type: 'new_kind', denom: 'inj', amount: '5' },
           {
             type: 'bank',
             denom: 'inj',
             amount: '5',
             timestamp: 1_700_000_000n,
           },
-          { type: 'new_kind', denom: 'inj', amount: '5' },
+        ),
+    ])
+    const updates = subscribePortfolio(chain.reader, {
+      address: injectiveToEth(SENDER),
+    })
+
+    expect(await take(updates, 1)).toEqual([
+      {
+        type: 'bank',
+        denom: 'inj',
+        amount: '5',
+        timestamp: 1_700_000_000_000,
+      },
+    ])
+    expect(chain.connections[0]!.request).toEqual({
+      type: '',
+      subaccountId: '',
+      accountAddress: SENDER,
+    })
+    expect(chain.connections[0]!.isClosed()).toBe(true)
+  })
+
+  it('yields both balances of a subaccount', async () => {
+    const chain = createStreamingChain({}, [
+      ({ send }) =>
+        send(
+          {
+            type: 'total_balances',
+            denom: 'usdt',
+            amount: '7.10',
+            subaccountId: FIRST,
+            timestamp: 1_700_000_000_000n,
+          },
           {
             type: 'available_balances',
             denom: 'usdt',
@@ -393,14 +468,16 @@ describe('subscribePortfolio', () => {
         ),
     ])
     const updates = subscribePortfolio(chain.reader, {
-      address: injectiveToEth(SENDER),
+      address: SENDER,
+      subaccountId: FIRST,
     })
 
     expect(await take(updates, 2)).toEqual([
       {
-        type: 'bank',
-        denom: 'inj',
-        amount: '5',
+        type: 'totalBalance',
+        denom: 'usdt',
+        amount: '7.1',
+        subaccountId: FIRST,
         timestamp: 1_700_000_000_000,
       },
       {
@@ -413,10 +490,9 @@ describe('subscribePortfolio', () => {
     ])
     expect(chain.connections[0]!.request).toEqual({
       type: '',
-      subaccountId: '',
+      subaccountId: FIRST,
       accountAddress: SENDER,
     })
-    expect(chain.connections[0]!.isClosed()).toBe(true)
   })
 
   it('sends its filters again after a reconnect', async () => {
@@ -454,6 +530,24 @@ describe('subscribePortfolio', () => {
     )
 
     expect(error).toBeInstanceOf(StreamError)
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['totalBalance without a subaccount', { type: 'totalBalance' }],
+    ['availableBalance without a subaccount', { type: 'availableBalance' }],
+    ['bank with a subaccount', { type: 'bank', subaccountId: FIRST }],
+  ])('rejects the type %s', async (_name, filters) => {
+    const chain = createStreamingChain({})
+    const error = await catchError(() =>
+      subscribePortfolio(chain.reader, {
+        address: SENDER,
+        ...filters,
+      } as SubscribePortfolioRequest),
+    )
+
+    expect(error).toBeInstanceOf(ValidationError)
+    expect(error).toMatchObject({ issues: [{ path: 'subaccountId' }] })
+    expect(chain.connections).toEqual([])
   })
 
   it('rejects the subaccount of someone else', () => {

@@ -1,11 +1,15 @@
-import { OrderbookV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
+import {
+  OrderbookV2Request,
+  OrderbookV2Response,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import { spotMarkets } from './marketCache.js'
 import { toSpotOrderbook } from './normalize.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
+  isNotFound,
   TimeoutError,
   makeErrorGuard,
   parseUserInput,
@@ -37,7 +41,7 @@ export const FetchSpotOrderbookError = /* @__PURE__ */ makeErrorGuard(
 
 /**
  * Fetches the orderbook of a spot market, with human-readable prices and
- * quantities.
+ * quantities. It is empty, at sequence `0n`, for a market without any orders yet.
  *
  * @example
  * ```ts
@@ -65,7 +69,16 @@ export const fetchOrderbook = async (
     executeGrpcRead(
       (rpcOptions) => client.orderbookV2(message, rpcOptions).response,
       resolveReadOptions(internals, options),
-    ),
+    ).catch((error: unknown) => {
+      if (!isNotFound(error)) {
+        throw error
+      }
+
+      // A market has no orderbook on the server until its first order.
+      return OrderbookV2Response.create({
+        orderbook: { sequence: 0n, buys: [], sells: [] },
+      })
+    }),
   ])
 
   if (!orderbook) {

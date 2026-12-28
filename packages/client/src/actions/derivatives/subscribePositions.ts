@@ -43,7 +43,8 @@ export const SubscribePositionsError = DerivativesStreamError
 
 /**
  * Subscribes to positions. A position is an item each time it changes, and has
- * the quantity `'0'` once it is closed.
+ * the quantity `'0'` once it is closed. Leaves out positions in unsupported
+ * market types, such as binary options.
  *
  * @example
  * ```ts

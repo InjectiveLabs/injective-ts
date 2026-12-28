@@ -97,9 +97,10 @@ export type DerivativesReadActions = {
     options?: RequestOptions,
   ): Promise<DerivativeMarket | undefined>
   /**
-   * Fetches every perpetual and expiry market with a status, by default the
-   * active ones. Prices, tick sizes and minimum notionals are human-readable.
-   * Leaves out the markets of quote tokens whose decimals are not known.
+   * Fetches every perpetual and expiry market with one of the given statuses, by
+   * default the active ones. Prices, tick sizes and minimum notionals are
+   * human-readable. Leaves out the markets of quote tokens whose decimals are not
+   * known.
    *
    * @example
    * ```ts
@@ -117,7 +118,8 @@ export type DerivativesReadActions = {
   ): Promise<readonly DerivativeMarket[]>
   /**
    * Fetches the open buy and sell orders of a market by price level, with
-   * human-readable prices and quantities.
+   * human-readable prices and quantities. There are none, at sequence `0n`, for
+   * a market without any orders yet.
    *
    * @example
    * ```ts
@@ -134,8 +136,11 @@ export type DerivativesReadActions = {
     options?: RequestOptions,
   ): Promise<DerivativeOrderbook>
   /**
-   * Lists orders with human-readable prices, by default the open ones. Pages
-   * move along when orders are placed or canceled in the meantime.
+   * Lists orders with human-readable prices, by default the open ones. The most
+   * recently updated come first when filtered by market or subaccount, otherwise
+   * they are in no particular order. Pages move along when orders are placed or
+   * canceled in the meantime. Leaves out orders of unsupported market types, such
+   * as binary options.
    *
    * @example
    * ```ts
@@ -156,8 +161,10 @@ export type DerivativesReadActions = {
     options?: RequestOptions,
   ): Paginated<DerivativeOrder>
   /**
-   * Lists open positions with human-readable prices and margins. Pages move
-   * along when positions are opened or closed in the meantime.
+   * Lists open positions with human-readable prices and margins, in no
+   * particular order. Pages move along when positions are opened or closed in
+   * the meantime. Leaves out positions in unsupported market types, such as
+   * binary options.
    *
    * @example
    * ```ts
@@ -178,7 +185,8 @@ export type DerivativesReadActions = {
   ): Paginated<DerivativePosition>
   /**
    * Lists trades from the newest to the oldest, with human-readable prices and
-   * amounts. Needs at least a market, a subaccount or an account.
+   * amounts. Needs at least a market, a subaccount, an account or a `cid`.
+   * Leaves out trades of unsupported market types, such as binary options.
    *
    * @example
    * ```ts
@@ -238,7 +246,8 @@ export type DerivativesReadActions = {
   ): Subscription<DerivativeOrderbook>
   /**
    * Subscribes to positions. A position is an item each time it changes, and
-   * has the quantity `'0'` once it is closed.
+   * has the quantity `'0'` once it is closed. Leaves out positions in unsupported
+   * market types, such as binary options.
    *
    * @example
    * ```ts
@@ -259,7 +268,9 @@ export type DerivativesReadActions = {
   ): Subscription<DerivativePosition>
   /**
    * Subscribes to orders. An order is an item each time it is placed, filled or
-   * canceled: look at its `state`.
+   * canceled: look at its `state`. Leaves out orders of unsupported market types,
+   * such as binary options. Several `marketIds` are filtered by the client, from
+   * the orders of every market.
    *
    * @example
    * ```ts

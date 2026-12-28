@@ -60,7 +60,8 @@ export const SubscribeSpotOrdersError = /* @__PURE__ */ makeErrorGuard(
 
 /**
  * Subscribes to spot orders. An order is an item each time it is placed,
- * filled or canceled: look at its `state`.
+ * filled or canceled: look at its `state`. Several `marketIds` are filtered by
+ * the client, from the orders of every market.
  *
  * @example
  * ```ts

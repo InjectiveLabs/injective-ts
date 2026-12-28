@@ -18,17 +18,22 @@ import type { SpotMarket } from './types.js'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
 
 export type FetchSpotMarketsRequest = {
-  /** Defaults to `active`. */
+  /** Defaults to `active`. Has no effect together with `marketStatuses`. */
   readonly marketStatus?: SpotMarketStatusFilter
+  /** With any of these statuses. */
+  readonly marketStatuses?: readonly SpotMarketStatusFilter[]
   readonly baseDenom?: string
   readonly quoteDenom?: string
 }
 
 const createRequestSchema = () =>
   v.object({
-    marketStatus: v.optional(
-      v.picklist(Object.values(SpotMarketStatusFilter)),
-      SpotMarketStatusFilter.active,
+    marketStatus: v.optional(v.picklist(Object.values(SpotMarketStatusFilter))),
+    marketStatuses: v.optional(
+      v.pipe(
+        v.array(v.picklist(Object.values(SpotMarketStatusFilter))),
+        v.nonEmpty('Expected at least one status'),
+      ),
     ),
     baseDenom: v.optional(createDenomSchema()),
     quoteDenom: v.optional(createDenomSchema()),
@@ -48,8 +53,8 @@ export const FetchSpotMarketsError = /* @__PURE__ */ makeErrorGuard(
 )
 
 /**
- * Fetches every spot market with a status, the active ones by default. Leaves
- * out those with tokens whose decimals are not known.
+ * Fetches every spot market with one of the given statuses, the active ones by
+ * default. Leaves out those with tokens whose decimals are not known.
  *
  * @example
  * ```ts
@@ -63,12 +68,21 @@ export const fetchMarkets = async (
   request: FetchSpotMarketsRequest = {},
   options?: RequestOptions,
 ): Promise<readonly SpotMarket[]> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const { marketStatus, marketStatuses, ...filters } = parseUserInput(
+    createRequestSchema(),
+    request,
+  )
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveSpotExchangeRPCClient(
     internals.transports.indexer,
   )
-  const message = MarketsRequest.create(input)
+  const message = MarketsRequest.create({
+    ...filters,
+    marketStatuses,
+    marketStatus: marketStatuses
+      ? undefined
+      : (marketStatus ?? SpotMarketStatusFilter.active),
+  })
   const { markets } = await executeGrpcRead(
     (rpcOptions) => client.markets(message, rpcOptions).response,
     resolveReadOptions(internals, options),

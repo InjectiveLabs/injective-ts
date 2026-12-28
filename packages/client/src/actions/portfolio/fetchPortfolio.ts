@@ -36,9 +36,17 @@ export const FetchPortfolioError = /* @__PURE__ */ makeErrorGuard(
   UnexpectedResponseError,
 )
 
+/** The server answers `UNKNOWN` for an account that never had anything. */
+const isUnknownAccount = (error: unknown): boolean =>
+  error instanceof GrpcTransportError &&
+  error.code === 'UNKNOWN' &&
+  error.status === undefined &&
+  error.message.includes('account address not found')
+
 /**
  * Fetches everything an account has: its bank balance, the balances of its
- * subaccounts and its derivative positions.
+ * subaccounts and its derivative positions. All of them are empty for an account
+ * that was never used.
  *
  * @example
  * ```ts
@@ -58,10 +66,19 @@ export const fetchPortfolio = async (
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectivePortfolioRPCClient(internals.transports.indexer)
   const message = AccountPortfolioRequest.create({ accountAddress: address })
-  const { portfolio } = await executeGrpcRead(
-    (rpcOptions) => client.accountPortfolio(message, rpcOptions).response,
-    resolveReadOptions(internals, options),
-  )
 
-  return toAccountPortfolio(address, portfolio)
+  try {
+    const { portfolio } = await executeGrpcRead(
+      (rpcOptions) => client.accountPortfolio(message, rpcOptions).response,
+      resolveReadOptions(internals, options),
+    )
+
+    return toAccountPortfolio(address, portfolio)
+  } catch (error) {
+    if (isUnknownAccount(error)) {
+      return toAccountPortfolio(address, undefined)
+    }
+
+    throw error
+  }
 }

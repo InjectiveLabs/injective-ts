@@ -241,9 +241,74 @@ describe('fetchMarkets', () => {
 
     expect(markets.map(({ marketId }) => marketId)).toEqual([MARKET_ID])
   })
+
+  it('has a default only without them', async () => {
+    const { calls, reader } = createTestChain({ Markets: () => ({}) })
+
+    await fetchMarkets(reader)
+    await fetchMarkets(reader, { marketStatuses: ['paused', 'expired'] })
+    await fetchMarkets(reader, {
+      marketStatus: 'active',
+      marketStatuses: ['paused', 'expired'],
+    })
+
+    expect(calls.map(({ request }) => request)).toMatchObject([
+      { marketStatus: 'active', marketStatuses: [] },
+      { marketStatus: '', marketStatuses: ['paused', 'expired'] },
+      { marketStatus: '', marketStatuses: ['paused', 'expired'] },
+    ])
+  })
+
+  it('rejects an empty list', async () => {
+    const { calls, reader } = createTestChain()
+    const error = await catchError(() =>
+      fetchMarkets(reader, { marketStatuses: [] }),
+    )
+
+    expect(error).toMatchObject({ issues: [{ path: 'marketStatuses' }] })
+    expect(calls).toEqual([])
+  })
 })
 
 describe('fetchOrderbook', () => {
+  const OrderbookV2: RpcHandler = () => {
+    throw new RpcError('market orderbook not found', 'NOT_FOUND')
+  }
+
+  it('is empty for a market without an orderbook yet', async () => {
+    const { reader } = createTestChain({ Market, OrderbookV2 })
+
+    expect(await fetchOrderbook(reader, { marketId: MARKET_ID })).toEqual({
+      marketId: MARKET_ID,
+      sequence: 0n,
+      buys: [],
+      sells: [],
+    })
+  })
+
+  it('rejects an unknown market', async () => {
+    const { reader } = createTestChain({ OrderbookV2, Market: () => ({}) })
+    const error = await catchError(() =>
+      fetchOrderbook(reader, { marketId: MARKET_ID }),
+    )
+
+    expect(error).toBeInstanceOf(ValidationError)
+  })
+
+  it('throws other failures', async () => {
+    const { reader } = createTestChain({
+      Market,
+      OrderbookV2: () => {
+        throw new RpcError('database is down', 'INTERNAL')
+      },
+    })
+    const error = await catchError(() =>
+      fetchOrderbook(reader, { marketId: MARKET_ID }),
+    )
+
+    expect(error).toBeInstanceOf(GrpcTransportError)
+  })
+
   it('returns human-readable levels and looks the market up once', async () => {
     const { reader, methods } = createTestChain({
       Market,
@@ -355,17 +420,32 @@ describe('listOrders', () => {
     expect(pages).toEqual([[], ['c'], ['e']])
   })
 
-  it('loads several markets with one request', async () => {
-    const { reader, methods } = createTestChain({
+  it('loads several markets of any status with one request', async () => {
+    const { calls, reader, methods } = createTestChain({
       Orders: () => ({
         orders: [order(), order({ marketId: OTHER_MARKET_ID })],
       }),
-      Markets: () => ({ markets: [market(), market(OTHER_MARKET_ID)] }),
+      Markets: () => ({
+        markets: [
+          market(),
+          { ...market(OTHER_MARKET_ID), marketStatus: 'paused' },
+        ],
+      }),
     })
     const { items } = await listOrders(reader).firstPage()
 
     expect(items).toHaveLength(2)
     expect(methods()).toEqual(['Orders', 'Markets'])
+    expect(calls[1]!.request).toMatchObject({
+      marketStatus: '',
+      marketStatuses: [
+        'active',
+        'paused',
+        'expired',
+        'suspended',
+        'demolished',
+      ],
+    })
   })
 
   it('sends a single market in the field for one', async () => {
@@ -443,9 +523,19 @@ describe('listTrades', () => {
     ])
   })
 
+  it('takes only a cid', async () => {
+    const { calls, reader } = createTestChain({
+      Market,
+      Trades: () => ({ trades: [trade({ cid: 'mine' })] }),
+    })
+    const { items } = await listTrades(reader, { cid: 'mine' }).firstPage()
+
+    expect(items).toMatchObject([{ cid: 'mine' }])
+    expect(calls[0]!.request).toMatchObject({ cid: 'mine', marketId: '' })
+  })
+
   it.each([
     [{}, 'marketId'],
-    [{ cid: 'mine' }, 'marketId'],
     [{ marketId: MARKET_ID, limit: 1_001 }, 'limit'],
   ])('rejects %o', async (request, path) => {
     const { calls, reader } = createTestChain()
@@ -1196,6 +1286,38 @@ describe('streams', () => {
       expect(chain.connections[0]!.request).toEqual({ marketIds: [MARKET_ID] })
       expect(chain.connections[0]!.isClosed()).toBe(true)
       expect(count(chain.methods(), 'OrderbookV2')).toBe(1)
+    })
+
+    it('starts empty for a market without an orderbook yet', async () => {
+      const chain = createStreamingChain(
+        {
+          Market,
+          OrderbookV2: () => {
+            throw new RpcError('market orderbook not found', 'NOT_FOUND')
+          },
+        },
+        [({ send }) => send(update(1n, { buys: [level('25', '2')] }))],
+      )
+      const [first, second] = await settle(
+        take(subscribeOrderbook(chain.reader, REQUEST), 2),
+      )
+
+      expect(first).toEqual({ ...REQUEST, sequence: 0n, buys: [], sells: [] })
+      expect(second).toMatchObject({
+        sequence: 1n,
+        sells: [],
+        buys: [{ price: '25', quantity: '2' }],
+      })
+      expect(count(chain.methods(), 'OrderbookV2')).toBe(1)
+    })
+
+    it('fails when the market is unknown', async () => {
+      const { reader } = createStreamingChain({ Market: () => ({}) })
+      const error = await catchError(() =>
+        settle(take(subscribeOrderbook(reader, REQUEST), 1)),
+      )
+
+      expect(error).toBeInstanceOf(ValidationError)
     })
 
     it('keeps only the latest book for a slow reader', async () => {

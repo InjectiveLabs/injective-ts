@@ -12,8 +12,10 @@ import type { DerivativeMarket } from './types.js'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
 
 export type FetchDerivativeMarketsRequest = {
-  /** Defaults to `active`. */
+  /** Defaults to `active`. Has no effect together with `marketStatuses`. */
   readonly marketStatus?: DerivativeMarketStatusFilter
+  /** With any of these statuses. */
+  readonly marketStatuses?: readonly DerivativeMarketStatusFilter[]
   readonly quoteDenom?: string
 }
 
@@ -22,7 +24,12 @@ const createRequestSchema = () =>
     quoteDenom: v.optional(createDenomSchema()),
     marketStatus: v.optional(
       v.picklist(Object.values(DerivativeMarketStatusFilter)),
-      DerivativeMarketStatusFilter.active,
+    ),
+    marketStatuses: v.optional(
+      v.pipe(
+        v.array(v.picklist(Object.values(DerivativeMarketStatusFilter))),
+        v.nonEmpty('Expected at least one status'),
+      ),
     ),
   })
 
@@ -31,9 +38,10 @@ export type FetchDerivativeMarketsError = DerivativesReadError
 export const FetchDerivativeMarketsError = DerivativesReadError
 
 /**
- * Fetches every perpetual and expiry market with a status, by default the
- * active ones. Prices, tick sizes and minimum notionals are human-readable.
- * Leaves out the markets of quote tokens whose decimals are not known.
+ * Fetches every perpetual and expiry market with one of the given statuses, by
+ * default the active ones. Prices, tick sizes and minimum notionals are
+ * human-readable. Leaves out the markets of quote tokens whose decimals are not
+ * known.
  *
  * @example
  * ```ts
@@ -48,12 +56,21 @@ export const fetchMarkets = async (
   request: FetchDerivativeMarketsRequest = {},
   options?: RequestOptions,
 ): Promise<readonly DerivativeMarket[]> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const { marketStatus, marketStatuses, ...filters } = parseUserInput(
+    createRequestSchema(),
+    request,
+  )
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveDerivativeExchangeRPCClient(
     internals.transports.indexer,
   )
-  const message = MarketsRequest.create(input)
+  const message = MarketsRequest.create({
+    ...filters,
+    marketStatuses,
+    marketStatus: marketStatuses
+      ? undefined
+      : (marketStatus ?? DerivativeMarketStatusFilter.active),
+  })
   const { markets } = await executeGrpcRead(
     (rpcOptions) => client.markets(message, rpcOptions).response,
     resolveReadOptions(internals, options),

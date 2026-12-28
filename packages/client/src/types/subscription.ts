@@ -22,9 +22,10 @@ export type SubscribeOptions = {
   readonly idleTimeoutMs?: number
   /**
    * Consecutive reconnects without a working connection before the subscription
-   * fails. Unlimited by default. A connection worked when it received something,
-   * or was open for 30 seconds before it was lost. One that `idleTimeoutMs`
-   * ended worked when the server had answered.
+   * fails. Unlimited by default. A connection worked when it was open for 30
+   * seconds, or received something before failing. A clean close by the server
+   * counts only after 30 seconds; one that `idleTimeoutMs` ended counts when
+   * the server had answered.
    */
   readonly maxReconnectAttempts?: number
   /**

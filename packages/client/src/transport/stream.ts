@@ -165,7 +165,9 @@ const readConnection = async <O extends object, T>(
       }
 
       if (frame.done) {
-        return { wasHealthy: hasReceived || wasOpenLongEnough }
+        // The server also ends the stream of a reader that is too slow, soon
+        // after its first frames. Those must not start the backoff over.
+        return { wasHealthy: wasOpenLongEnough }
       }
 
       hasReceived = true

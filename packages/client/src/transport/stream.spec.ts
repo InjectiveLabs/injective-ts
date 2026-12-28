@@ -377,6 +377,40 @@ describe('createGrpcStreamSubscription', () => {
     expect(delays()).toEqual([250, 500, 250, 500])
   })
 
+  it('keeps backing off when the server ends the stream early', async () => {
+    const { delays, subscription } = subscribe([
+      all(send('a'), complete),
+      all(send('b'), complete),
+      all(send('c'), complete),
+      send('d'),
+    ])
+
+    expect(await take(subscription, 4)).toEqual(['a', 'b', 'c', 'd'])
+    expect(delays()).toEqual([250, 500, 1_000])
+  })
+
+  it('starts the backoff over when a long connection ends', async () => {
+    const { delays, connections, subscription } = subscribe([
+      all(send('a'), complete),
+      all(send('b'), complete),
+      send('c'),
+      send('d'),
+    ])
+
+    for (const value of ['a', 'b', 'c']) {
+      expect(await next(subscription)).toEqual({ value, done: false })
+    }
+
+    const read = next(subscription)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    complete(connections[2]!)
+
+    expect(await read).toEqual({ value: 'd', done: false })
+    expect(delays()).toEqual([250, 500, 250])
+    await subscription.close()
+  })
+
   it.each([
     ['ends', complete],
     ['is cut', fail('UNAVAILABLE')],

@@ -48,7 +48,8 @@ import type {
 export type PortfolioReadActions = {
   /**
    * Fetches everything an account has: its bank balance, the balances of its
-   * subaccounts and its derivative positions.
+   * subaccounts and its derivative positions. All of them are empty for an
+   * account that was never used.
    *
    * @example
    * ```ts
@@ -184,12 +185,22 @@ export type PortfolioReadActions = {
     options?: RequestOptions,
   ): Promise<EncodedMsg>
   /**
-   * Subscribes to the balances of an account and of its subaccounts. Each item
-   * is the new value of one of them.
+   * Subscribes to the bank balance of an account or, with a `subaccountId`, to
+   * the balances of that subaccount only. Without one, it never yields the
+   * balance of a subaccount. Each item is the new value of one balance.
+   *
+   * It yields live changes only: neither the current balances at the start nor
+   * what changed while it was reconnecting. Call `fetchPortfolio` to load the
+   * initial state and to resync on reconnect (`options.onReconnect` runs right
+   * before the new connection opens, so changes around the handshake can still
+   * be missed).
    *
    * @example
    * ```ts
-   * const updates = client.portfolio.subscribePortfolio({ address: 'inj1...' })
+   * const updates = client.portfolio.subscribePortfolio({
+   *   address: 'inj1...',
+   *   subaccountId: '0x...',
+   * })
    *
    * for await (const { type, denom, amount } of updates) {
    *   console.log(type, denom, amount)

@@ -13,9 +13,9 @@ export type MarketSource<Market> = {
     request: MarketItem,
     options?: RequestOptions,
   ) => Promise<Market | undefined>
+  /** Of every status, so that a paused market needs no request of its own. */
   readonly fetchMarkets: (
     context: TransportContext,
-    request?: Record<string, never>,
     options?: RequestOptions,
   ) => Promise<readonly Market[]>
 }
@@ -65,7 +65,7 @@ export const createMarketCache = <Market extends MarketItem>({
 }: MarketSource<Market>): MarketCache<Market> => {
   const entriesByTransport = new WeakMap<
     RpcTransport,
-    Map<string, Promise<Market>>
+    Map<string, Promise<Market | undefined>>
   >()
 
   const getEntries = (context: TransportContext) => {
@@ -77,49 +77,41 @@ export const createMarketCache = <Market extends MarketItem>({
     return entries
   }
 
+  /** Also remembers that a market is unknown, but never a failed request. */
   const load = async (
     context: TransportContext,
     marketId: string,
-    options: RequestOptions,
-  ): Promise<Market> => {
-    const market = await fetchMarket(context, { marketId }, options)
+    options: RequestOptions = {},
+  ): Promise<Market | undefined> => {
+    throwIfAborted(options.signal)
 
-    if (!market) {
-      throw invalid('marketId', `Unknown ${kind} market ${marketId}`)
+    const entries = getEntries(context)
+    const cached = entries.get(marketId)
+
+    if (cached) {
+      return withDeadline(cached, options)
     }
 
-    return market
+    const loading = fetchMarket(
+      context,
+      { marketId },
+      toSharedLoadOptions(context, options),
+    )
+
+    entries.set(marketId, loading)
+    loading.catch(() => {
+      if (entries.get(marketId) === loading) {
+        entries.delete(marketId)
+      }
+    })
+
+    return withDeadline(loading, options)
   }
 
-  const cache: MarketCache<Market> = {
-    get: async (context, marketId, options = {}) => {
-      throwIfAborted(options.signal)
-
-      const entries = getEntries(context)
-      const cached = entries.get(marketId)
-
-      if (cached) {
-        return withDeadline(cached, options)
-      }
-
-      const loading = load(
-        context,
-        marketId,
-        toSharedLoadOptions(context, options),
-      )
-
-      entries.set(marketId, loading)
-      loading.catch(() => {
-        if (entries.get(marketId) === loading) {
-          entries.delete(marketId)
-        }
-      })
-
-      return withDeadline(loading, options)
-    },
+  return {
     find: async (context, marketId, options) => {
       try {
-        return await cache.get(context, marketId, options)
+        return await load(context, marketId, options)
       } catch (error) {
         if (error instanceof ValidationError) {
           return undefined
@@ -127,6 +119,15 @@ export const createMarketCache = <Market extends MarketItem>({
 
         throw error
       }
+    },
+    get: async (context, marketId, options) => {
+      const market = await load(context, marketId, options)
+
+      if (!market) {
+        throw invalid('marketId', `Unknown ${kind} market ${marketId}`)
+      }
+
+      return market
     },
     preload: async (context, marketIds, options) => {
       const entries = getEntries(context)
@@ -138,10 +139,8 @@ export const createMarketCache = <Market extends MarketItem>({
         return
       }
 
-      for (const market of await fetchMarkets(context, {}, options)) {
-        if (!entries.has(market.marketId)) {
-          entries.set(market.marketId, Promise.resolve(market))
-        }
+      for (const market of await fetchMarkets(context, options)) {
+        entries.set(market.marketId, Promise.resolve(market))
       }
     },
     invalidate: (context, marketIds) => {
@@ -150,8 +149,6 @@ export const createMarketCache = <Market extends MarketItem>({
       marketIds.forEach((marketId) => entries.delete(marketId))
     },
   }
-
-  return cache
 }
 
 export const normalizeKnownMarketItems = async <

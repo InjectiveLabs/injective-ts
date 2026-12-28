@@ -27,7 +27,7 @@ import type {
   TransportContext,
 } from '../../types/index.js'
 
-/** Needs a market, a subaccount or an account. */
+/** Needs a market, a subaccount, an account or a `cid`. */
 export type ListDerivativeTradesRequest = MarketFilter & {
   readonly subaccountId?: string
   /** Several subaccounts. Merged with `subaccountId`. */
@@ -68,7 +68,8 @@ export const ListDerivativeTradesError = DerivativesReadError
 
 /**
  * Lists trades from the newest to the oldest, with human-readable prices and
- * amounts. Needs at least a market, a subaccount or an account.
+ * amounts. Needs at least a market, a subaccount, an account or a `cid`. Leaves
+ * out trades of unsupported market types, such as binary options.
  *
  * @example
  * ```ts

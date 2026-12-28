@@ -14,6 +14,7 @@ export type TradeFilter = MarketFilter & {
   readonly subaccountId?: string
   readonly subaccountIds?: readonly string[]
   readonly accountAddress?: string
+  readonly cid?: string
 }
 
 const DEC_PRECISION = 18
@@ -151,18 +152,19 @@ export const createTradeFilterEntries = () => ({
 })
 
 export const hasTradeFilter = ({
+  cid,
   marketId,
   marketIds,
   subaccountId,
   subaccountIds,
   accountAddress,
 }: TradeFilter): boolean =>
-  [marketId, marketIds, subaccountId, subaccountIds, accountAddress].some(
+  [cid, marketId, marketIds, subaccountId, subaccountIds, accountAddress].some(
     (filter) => filter !== undefined,
   )
 
 export const MISSING_TRADE_FILTER =
-  'Expected a market, a subaccount or an account'
+  'Expected a market, a subaccount, an account or a cid'
 
 export const createOrderbookRequestSchema = () =>
   v.object({
