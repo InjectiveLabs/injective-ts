@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { utf8ToBytes } from '@noble/hashes/utils'
 import { escapeGoJson, stringifyGoJson } from '../../encoding/json.js'
 
 const JSON_STRING_OR_SPACE = /("[^"\\]*(?:\\.[^"\\]*)*")|[\t\n\r ]+/g
@@ -15,7 +16,7 @@ const toBytes = (message: unknown): Uint8Array => {
           typeof entry === 'bigint' ? entry.toString() : entry,
         )
 
-  return new TextEncoder().encode(json)
+  return utf8ToBytes(json)
 }
 
 const toJsonText = (message: unknown): string => {

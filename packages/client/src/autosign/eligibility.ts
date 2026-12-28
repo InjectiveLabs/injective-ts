@@ -1,3 +1,4 @@
+import { bytesToUtf8 } from '@noble/hashes/utils'
 import { MsgExecuteContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
 import { normalizeAddress } from '../encoding/address.js'
@@ -84,7 +85,7 @@ const decodeExecution = ({
       return {
         contract,
         funds: toAmountCoins(funds),
-        msg: new TextDecoder().decode(msg),
+        msg: bytesToUtf8(msg),
       }
     }
 

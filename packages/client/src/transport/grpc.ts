@@ -1,5 +1,9 @@
 import { RpcError } from '@protobuf-ts/runtime-rpc'
-import { GrpcWebFetchTransport } from '@protobuf-ts/grpcweb-transport'
+import {
+  GrpcStatusCode,
+  GrpcWebFetchTransport,
+  readGrpcWebResponseHeader,
+} from '@protobuf-ts/grpcweb-transport'
 import { sleep, backoffDelay, MAX_TIMER_MS } from './timing.js'
 import { mapGrpcError, HttpTransportError } from '../errors/index.js'
 import type { RpcOptions, RpcTransport } from '@protobuf-ts/runtime-rpc'
@@ -39,18 +43,6 @@ type RequestGuard = {
 const DEFAULT_RETRIES = 2
 const DEFAULT_TX_TIMEOUT_MS = 30_000
 const RETRY_BACKOFF = { baseMs: 200, maxMs: 5_000 } as const
-
-const HTTP_STATUS_TO_GRPC_CODE: Partial<Record<number, string>> = {
-  400: 'INVALID_ARGUMENT',
-  401: 'UNAUTHENTICATED',
-  403: 'PERMISSION_DENIED',
-  404: 'NOT_FOUND',
-  429: 'RESOURCE_EXHAUSTED',
-  501: 'UNIMPLEMENTED',
-  502: 'UNAVAILABLE',
-  503: 'UNAVAILABLE',
-  504: 'DEADLINE_EXCEEDED',
-}
 
 const isTransientCode = (code: string): boolean =>
   code === 'ABORTED' ||
@@ -154,12 +146,16 @@ const assertHttpOk = (response: Response): void => {
 
   const { status } = response
   const message = `The server answered with HTTP ${status}`
+  const [statusCode] = readGrpcWebResponseHeader(response)
+  // `protobuf-ts` maps 502 to UNKNOWN, but gateway errors are transient.
+  const code =
+    status === 502
+      ? 'UNAVAILABLE'
+      : statusCode !== undefined
+        ? (GrpcStatusCode[statusCode] ?? 'UNKNOWN')
+        : 'UNKNOWN'
 
-  throw rpcError(
-    HTTP_STATUS_TO_GRPC_CODE[status] ?? 'UNKNOWN',
-    message,
-    new HttpTransportError(message, { status }),
-  )
+  throw rpcError(code, message, new HttpTransportError(message, { status }))
 }
 
 const guardResponse = (response: Response, guard: RequestGuard): Response => {

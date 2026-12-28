@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { utf8ToBytes } from '@noble/hashes/utils'
 import { GenericAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import { ContractExecutionCompatAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/authz_pb'
 import {
@@ -185,7 +186,7 @@ const encodeAcceptedMessages = (messages: readonly string[]): EncodedMsg => {
   const { toProtoJson, ...encoded } = encodeMsg({
     typeUrl: ACCEPTED_MESSAGES_FILTER,
     value: AcceptedMessagesFilter.toBinary({
-      messages: messages.map((message) => new TextEncoder().encode(message)),
+      messages: messages.map(utf8ToBytes),
     }),
     toFields: () => ({
       messages: messages.map((message): unknown => JSON.parse(message)),

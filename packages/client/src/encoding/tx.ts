@@ -3,6 +3,7 @@ import { keccak_256 } from '@noble/hashes/sha3'
 import { bytesToHex } from '@noble/hashes/utils'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
 import { EthAccount } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/account_pb'
+import { SignMode } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/signing/v1beta1/signing_pb'
 import { PubKey } from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import { ExtensionOptionsWeb3Tx } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/tx_ext_pb'
 import {
@@ -28,9 +29,9 @@ export const WEB3_EXT_TYPE_URL =
 
 /** Values of `cosmos.tx.signing.v1beta1.SignMode`. */
 export const SIGN_MODE = {
-  direct: 1,
-  aminoJson: 127,
-  eip712V2: 128,
+  direct: SignMode.DIRECT,
+  aminoJson: SignMode.LEGACY_AMINO_JSON,
+  eip712V2: SignMode.EIP712_V2,
 } as const
 
 /** A `google.protobuf.Any`: an encoded message with its type. */

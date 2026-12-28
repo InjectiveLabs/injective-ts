@@ -1,3 +1,4 @@
+import { bytesToUtf8 } from '@noble/hashes/utils'
 import { GenericAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import { ContractExecutionCompatAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/authz_pb'
 import {
@@ -82,7 +83,7 @@ const decodeFilter = (
 
       return {
         type: 'acceptedMessages',
-        messages: messages.map((message) => new TextDecoder().decode(message)),
+        messages: messages.map(bytesToUtf8),
       }
     }
     default:

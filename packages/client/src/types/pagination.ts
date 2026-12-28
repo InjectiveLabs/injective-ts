@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2'
 import { base64urlnopad } from '@scure/base'
+import { bytesToUtf8, utf8ToBytes } from '@noble/hashes/utils'
 import { invalid, UnexpectedResponseError } from '../errors/index.js'
 
 declare const paginationCursorBrand: unique symbol
@@ -66,9 +67,7 @@ const canonicalize = (value: unknown): unknown => {
 const fingerprintQuery = (query: unknown): string => {
   const json = JSON.stringify(canonicalize(query)) ?? ''
 
-  return base64urlnopad.encode(
-    sha256(new TextEncoder().encode(json)).slice(0, 8),
-  )
+  return base64urlnopad.encode(sha256(utf8ToBytes(json)).slice(0, 8))
 }
 
 export const encodeCursor = (
@@ -78,7 +77,7 @@ export const encodeCursor = (
   const payload = [CURSOR_VERSION, fingerprintQuery(query), rawCursor]
 
   return base64urlnopad.encode(
-    new TextEncoder().encode(JSON.stringify(payload)),
+    utf8ToBytes(JSON.stringify(payload)),
   ) as PaginationCursor
 }
 
@@ -87,7 +86,7 @@ const invalidCursor = (message: string, cause?: unknown) =>
 
 const parseCursor = (cursor: string): unknown => {
   try {
-    return JSON.parse(new TextDecoder().decode(base64urlnopad.decode(cursor)))
+    return JSON.parse(bytesToUtf8(base64urlnopad.decode(cursor)))
   } catch (error) {
     throw invalidCursor('The pagination cursor is malformed', error)
   }

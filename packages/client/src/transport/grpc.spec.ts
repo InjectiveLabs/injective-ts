@@ -250,6 +250,26 @@ describe('executeGrpcRead', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it('retries HTTP 502 as unavailable and maps other HTTP statuses via grpc-web', async () => {
+    const badGateway = inTurn((_request, response) => {
+      response.writeHead(502).end()
+    })
+
+    await expect(
+      readBalance(await startServer(badGateway), { retries: 1 }),
+    ).rejects.toMatchObject({ status: 502, code: 'UNAVAILABLE' })
+    expect(badGateway).toHaveBeenCalledTimes(2)
+
+    const precondition = inTurn((_request, response) => {
+      response.writeHead(412).end()
+    })
+
+    await expect(
+      readBalance(await startServer(precondition), { retries: 1 }),
+    ).rejects.toMatchObject({ status: 412, code: 'FAILED_PRECONDITION' })
+    expect(precondition).toHaveBeenCalledTimes(1)
+  })
+
   it('does not retry other failures', async () => {
     const listener = inTurn(respondStatus(5))
 
