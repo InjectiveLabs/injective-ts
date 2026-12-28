@@ -6,10 +6,10 @@ import {
   ServerStreamingCall,
   RpcOutputStreamController,
 } from '@protobuf-ts/runtime-rpc'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import {
   StreamTradesRequest,
   StreamTradesResponse,
-  InjectiveSpotExchangeRPC,
 } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import { createGrpcTransport } from './grpc.js'
 import {
@@ -28,7 +28,7 @@ import type {
   RpcOptions,
   RpcTransport,
 } from '@protobuf-ts/runtime-rpc'
-import type { StreamEnvironment, GrpcStreamDescriptor } from './stream.js'
+import type { StreamEnvironment } from './stream.js'
 import type { Subscription, SubscribeOptions } from '../types/subscription.js'
 
 type Connection = {
@@ -38,17 +38,10 @@ type Connection = {
 
 type Script = (connection: Connection) => void
 
-const STREAM_TRADES: GrpcStreamDescriptor<
-  StreamTradesRequest,
-  StreamTradesResponse
-> = {
-  service: InjectiveSpotExchangeRPC,
-  index: InjectiveSpotExchangeRPC.methods.findIndex(
-    ({ name }) => name === 'StreamTrades',
-  ),
-}
-
 const INPUT = StreamTradesRequest.create({ marketId: '0x1' })
+
+const streamTrades = (transport: RpcTransport) => (options: RpcOptions) =>
+  new InjectiveSpotExchangeRPCClient(transport).streamTrades(INPUT, options)
 
 const trade = (operationType: string) =>
   StreamTradesResponse.create({ operationType })
@@ -140,10 +133,8 @@ const subscribe = (
   const subscription = createGrpcStreamSubscription({
     map,
     options,
-    transport,
     environment,
-    input: INPUT,
-    descriptor: STREAM_TRADES,
+    openStream: streamTrades(transport),
   })
 
   return { delays, connections, subscription }
@@ -507,9 +498,7 @@ describe('createGrpcStreamSubscription', () => {
       fail('UNAVAILABLE'),
     )
     const subscription = createGrpcStreamSubscription({
-      transport,
-      input: INPUT,
-      descriptor: STREAM_TRADES,
+      openStream: streamTrades(transport),
       map: (frame) => frame.operationType,
     })
     const read = next(subscription)
@@ -565,9 +554,7 @@ describe('createGrpcStreamSubscription over HTTP', () => {
   const subscribeTo = (url: string, options?: SubscribeOptions) =>
     createGrpcStreamSubscription({
       options,
-      input: INPUT,
-      descriptor: STREAM_TRADES,
-      transport: createGrpcTransport(url, { timeout: 50 }),
+      openStream: streamTrades(createGrpcTransport(url, { timeout: 50 })),
       environment: createEnvironment().environment,
       map: (frame) => frame.operationType,
     })

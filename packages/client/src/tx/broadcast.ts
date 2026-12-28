@@ -1,7 +1,8 @@
+import { BroadcastMode } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb'
+import { ServiceClient as TxServiceClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb.client'
 import { throwIfAborted } from './async.js'
 import { assertWaitOptions } from './options.js'
 import { computeTxHash } from '../encoding/tx.js'
-import { createMinimalTxServiceClient } from './tx-service.js'
 import { ConfirmMode, CLIENT_INTERNAL } from '../types/index.js'
 import {
   sleep,
@@ -22,7 +23,7 @@ import {
   AmbiguousBroadcastError,
 } from '../errors/index.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
-import type { TxServiceResponse } from './tx-service.js'
+import type { TxResponse } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/abci/v1beta1/abci_pb'
 import type {
   TxReceipt,
   RequestOptions,
@@ -48,8 +49,6 @@ export type SubmitOptions = {
   readonly signal?: AbortSignal
   readonly txHash?: string
 }
-
-const BROADCAST_MODE_SYNC = 2
 
 const DEFAULT_WAIT_TIMEOUT_MS = 60_000
 const DEFAULT_POLL_INTERVAL_MS = 500
@@ -136,14 +135,14 @@ export const submitTxBytes = (
   txBytes: Uint8Array,
   options: RequestOptions = {},
 ): Promise<string> => {
-  const client = createMinimalTxServiceClient(grpcTransport)
+  const client = new TxServiceClient(grpcTransport)
   const txHash = computeTxHash(txBytes)
 
   return submitOnce(
     async () => {
       const { txResponse } = await executeGrpcWrite(
         (rpcOptions) =>
-          client.broadcastTx({ txBytes, mode: BROADCAST_MODE_SYNC }, rpcOptions)
+          client.broadcastTx({ txBytes, mode: BroadcastMode.SYNC }, rpcOptions)
             .response,
         options,
       )
@@ -170,7 +169,7 @@ const toReceipt = ({
   codespace,
   gasWanted,
   timestamp,
-}: TxServiceResponse): TxReceipt => ({
+}: TxResponse): TxReceipt => ({
   code,
   height,
   rawLog,
@@ -190,7 +189,7 @@ export const fetchTxReceipt = async (
   txHash: string,
   options?: RequestOptions,
 ): Promise<TxReceipt> => {
-  const client = createMinimalTxServiceClient(internals.transports.grpc)
+  const client = new TxServiceClient(internals.transports.grpc)
   const hash = normalizeTxHash(txHash)
 
   const { txResponse } = await executeGrpcRead(

@@ -1,13 +1,15 @@
 import * as v from 'valibot'
+import { OrdersRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { DerivativeOrderSide } from './types.js'
-import { ORDERS } from './derivatives-service.js'
 import { derivativeMarkets } from './marketCache.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
-import { callIndexer } from '../trading/callIndexer.js'
 import { DERIVATIVE_LIMIT_ORDER_TYPES } from './orderInput.js'
 import { toWireOrderType, toDerivativeOrder } from './normalize.js'
 import { normalizeKnownMarketItems } from '../trading/marketCache.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   paginateByOffset,
   createOffsetPaginationEntries,
@@ -89,22 +91,25 @@ export const listOrders = (
   )
   const query = { ...filters, marketIds: toMarketIds({ marketId, marketIds }) }
   const { orderType, isConditional } = query
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    internals.transports.indexer,
+  )
 
   return paginateByOffset(context, {
     query,
     cursor,
     method: 'derivatives.listOrders',
     fetchItems: async (page) => {
-      const { orders } = await callIndexer(
-        context,
-        ORDERS,
-        {
-          ...query,
-          ...page,
-          isConditional: isConditional === undefined ? '' : `${isConditional}`,
-          orderType: orderType ? toWireOrderType(orderType) : '',
-        },
-        options,
+      const message = OrdersRequest.create({
+        ...query,
+        ...page,
+        isConditional: isConditional === undefined ? '' : `${isConditional}`,
+        orderType: orderType ? toWireOrderType(orderType) : '',
+      })
+      const { orders } = await executeGrpcRead(
+        (rpcOptions) => client.orders(message, rpcOptions).response,
+        resolveReadOptions(internals, options),
       )
 
       return orders

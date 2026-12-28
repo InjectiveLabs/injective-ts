@@ -1,10 +1,12 @@
 import * as v from 'valibot'
+import { StreamOrdersRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { DerivativeOrderSide } from './types.js'
 import { toDerivativeOrder } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
 import { parseUserInput } from '../../errors/index.js'
-import { ORDER_UPDATES } from './derivatives-service.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
 import {
@@ -66,17 +68,20 @@ export const subscribeOrders = (
   )
   const { subaccountId } = filters
   const [marketId, ...otherMarketIds] = toMarketIds({ marketIds })
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamOrdersRequest.create({
+    ...filters,
+    ...(otherMarketIds.length === 0 && { marketId }),
+  })
 
   return subscribeItems(
     context,
     {
-      method: ORDER_UPDATES,
+      openStream: (rpcOptions) => client.streamOrders(message, rpcOptions),
       markets: derivativeMarkets,
       normalize: toDerivativeOrder,
-      input: {
-        ...filters,
-        ...(otherMarketIds.length === 0 && { marketId }),
-      },
       // The server only takes one market.
       select: ({ order }) =>
         order &&

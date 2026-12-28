@@ -7,9 +7,9 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 - Build directly on `@protobuf-ts/*` and exact-pinned `@injectivelabs/*-proto-ts-v2` packages. Keep zero runtime dependency on `@injectivelabs/sdk-ts`, `@injectivelabs/wallet-*`, `@injectivelabs/exceptions`, `axios`, `rxjs`, `cosmjs`, `viem`, `ethers`, or `bignumber.js`.
 - Preserve one-way internal layers: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `actions` / `autosign` → `client`. `autosign` builds on `actions`, never the other way around.
   - `encoding/` owns addresses, decimals, and transaction encoding (Direct, Amino, EIP-712). It never does I/O, and its `index.ts` lists the public exports explicitly.
-  - `tx/` owns the pipeline, sequences, fee modes, and the hand-written service descriptors, which `services.spec.ts` compares to the generated proto types.
+  - `tx/` owns the pipeline, sequences, and fee modes using the generated proto clients.
   - `errors/` also owns what every reader needs: `decodeResponse` around whatever parses an answer (`UnexpectedResponseError`), and `isNotFound`, which a 404 of the HTTP server is not.
-  - `actions/` owns user-input Valibot schemas, workflow orchestration, recovery, and public error unions. `actions/trading/` is internal, not a scope: it owns what `spot`, `derivatives`, and `portfolio` share (hand-written indexer messages and calls, market cache, orderbook synchronizer), while each scope normalizes its own responses.
+  - `actions/` owns user-input Valibot schemas, workflow orchestration, recovery, and public error unions. `actions/trading/` is internal, not a scope: it owns what `spot`, `derivatives`, and `portfolio` share (market cache, orderbook synchronizer, shared wire order types/schemas), while each scope normalizes its own responses from the generated proto clients.
   - `client/` composes transports, signers, extensions, and scope decorators.
 - Keep `packages/client/package.json` marked `"private": true` until v1 is ready for npm release. Leave all existing workspace packages untouched.
 - Keep wallet-library adapters isolated to their own subpath entry points (`./viem`, `./cosmos`, `./local`, `./legacy-wallet`) with zero runtime peer dependencies. Core modules must stay runtime-neutral (Fetch + Web Crypto, ESM-only, `platform: 'neutral'`).
@@ -75,10 +75,10 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 ## Tree-Shaking & Bundle Budgets
 
 - Keep every module `sideEffects: false` and avoid top-level eager evaluation of proto or schema singletons (annotate pure constants where needed).
-- Enforce browser ESM esbuild budgets (minified + gzipped). They include every chunk that the default path loads lazily; only what needs an opt-in, such as fee delegation, is counted separately:
+- Enforce browser ESM esbuild budgets (minified + gzipped) against the official generated protos (tightening further once `protoV2` emits `/*#__PURE__*/`). Budgets include every chunk that the default path loads lazily; only what needs an opt-in, such as fee delegation, is counted separately:
   - `createBaseClient` + single query (`fetchBalance`): ≤ 35 KB
-  - `createBaseClient` + single write (`bank.send`) + `fromViem`: ≤ 65 KB
-  - Full `createClient`: ≤ 150 KB
+  - `createBaseClient` + single write (`bank.send`) + `fromViem`: ≤ 85 KB
+  - Full `createClient`: ≤ 195 KB
 
 ## Testing & Verification
 

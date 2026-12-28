@@ -1,11 +1,13 @@
 import * as v from 'valibot'
+import { OrdersRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { SpotSide } from './types.js'
-import { ORDERS } from './spot-service.js'
 import { toSpotOrder } from './normalize.js'
 import { spotMarkets } from './marketCache.js'
 import { toMarketIdsInput } from './marketIds.js'
-import { callIndexer } from '../trading/callIndexer.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { normalizeKnownMarketItems } from '../trading/marketCache.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   paginateByOffset,
   createOffsetPaginationEntries,
@@ -101,17 +103,20 @@ export const listOrders = (
     request,
   )
   const query = { ...filters, ...toMarketIdsInput({ marketId, marketIds }) }
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveSpotExchangeRPCClient(
+    internals.transports.indexer,
+  )
 
   return paginateByOffset(context, {
     query,
     cursor,
     method: 'spot.listOrders',
     fetchItems: async (page) => {
-      const { orders } = await callIndexer(
-        context,
-        ORDERS,
-        { ...query, ...page },
-        options,
+      const message = OrdersRequest.create({ ...query, ...page })
+      const { orders } = await executeGrpcRead(
+        (rpcOptions) => client.orders(message, rpcOptions).response,
+        resolveReadOptions(internals, options),
       )
 
       return orders

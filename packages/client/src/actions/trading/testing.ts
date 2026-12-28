@@ -1,4 +1,3 @@
-import { ScalarType } from '@protobuf-ts/runtime'
 import {
   RpcError,
   ServerStreamingCall,
@@ -6,8 +5,7 @@ import {
 } from '@protobuf-ts/runtime-rpc'
 import { createTestChain } from '../testing.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import type { FieldInfo, IMessageType } from '@protobuf-ts/runtime'
-import type { ServiceType, RpcTransport } from '@protobuf-ts/runtime-rpc'
+import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { RpcHandler } from '../testing.js'
 import type { Subscription } from '../../types/subscription.js'
 import type { SigningClientContext } from '../../types/index.js'
@@ -97,60 +95,3 @@ export const take = async <T>(
 
   return items
 }
-
-const describeField = (field: FieldInfo) => ({
-  no: field.no,
-  name: field.name,
-  repeat: field.repeat,
-  localName: field.localName,
-  type:
-    field.kind === 'scalar'
-      ? { scalar: field.T, isBigInt: field.L === 0 }
-      : field.kind === 'enum'
-        ? { scalar: ScalarType.INT32, isBigInt: false }
-        : field.kind,
-})
-
-const describePairs = (
-  written: IMessageType<any>,
-  generated: IMessageType<any>,
-  path = written.typeName,
-): object[] =>
-  written.fields.flatMap((field) => {
-    const twin = generated.fields.find(({ no }) => no === field.no)
-    const name = `${path}.${field.name}`
-
-    return [
-      {
-        path: name,
-        written: describeField(field),
-        generated: twin && describeField(twin),
-      },
-      ...(field.kind === 'message' && twin?.kind === 'message'
-        ? describePairs(field.T(), twin.T(), name)
-        : []),
-    ]
-  })
-
-export const compareMethods = (written: ServiceType, generated: ServiceType) =>
-  written.methods.map((method) => {
-    const twin = generated.methods.find(({ name }) => name === method.name)
-
-    if (!twin) {
-      throw new Error(`There is no generated method ${method.name}`)
-    }
-
-    return {
-      name: method.name,
-      types: [
-        [method.I.typeName, twin.I.typeName],
-        [method.O.typeName, twin.O.typeName],
-        [method.serverStreaming, twin.serverStreaming],
-        [method.clientStreaming, twin.clientStreaming],
-      ],
-      fields: [
-        ...describePairs(method.I, twin.I),
-        ...describePairs(method.O, twin.O),
-      ] as { path: string; written: object; generated?: object }[],
-    }
-  })

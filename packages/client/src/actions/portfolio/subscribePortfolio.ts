@@ -1,10 +1,10 @@
 import * as v from 'valibot'
+import { StreamAccountPortfolioRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb'
+import { InjectivePortfolioRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb.client'
 import { PortfolioUpdateType } from './types.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { createInput } from '../trading/callIndexer.js'
 import { assertOwnSubaccount } from '../trading/parties.js'
 import { createSubaccountIdSchema } from '../trading/schemas.js'
-import { STREAM_ACCOUNT_PORTFOLIO } from './portfolio-service.js'
 import { toPortfolioUpdate, UPDATE_TYPE_NAMES } from './normalize.js'
 import { createGrpcStreamSubscription } from '../../transport/index.js'
 import { createAddressSchema, assertSubscribeOptions } from '../schemas.js'
@@ -80,15 +80,19 @@ export const subscribePortfolio = (
     assertOwnSubaccount(address, subaccountId)
   }
 
+  const client = new InjectivePortfolioRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamAccountPortfolioRequest.create({
+    accountAddress: address,
+    ...(subaccountId && { subaccountId }),
+    ...(type && { type: UPDATE_TYPE_NAMES[type] }),
+  })
+
   return createGrpcStreamSubscription({
     options,
     map: toPortfolioUpdate,
-    descriptor: STREAM_ACCOUNT_PORTFOLIO,
-    transport: context[CLIENT_INTERNAL].transports.indexer,
-    input: createInput(STREAM_ACCOUNT_PORTFOLIO, {
-      accountAddress: address,
-      ...(subaccountId && { subaccountId }),
-      ...(type && { type: UPDATE_TYPE_NAMES[type] }),
-    }),
+    openStream: (rpcOptions) =>
+      client.streamAccountPortfolio(message, rpcOptions),
   })
 }

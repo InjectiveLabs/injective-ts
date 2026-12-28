@@ -1,8 +1,10 @@
-import { ORDERBOOK } from './spot-service.js'
+import { OrderbookV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { spotMarkets } from './marketCache.js'
 import { toSpotOrderbook } from './normalize.js'
-import { callIndexer } from '../trading/callIndexer.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
   makeErrorGuard,
@@ -53,9 +55,17 @@ export const fetchOrderbook = async (
   options?: RequestOptions,
 ): Promise<SpotOrderbook> => {
   const input = parseUserInput(createOrderbookRequestSchema(), request)
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveSpotExchangeRPCClient(
+    internals.transports.indexer,
+  )
+  const message = OrderbookV2Request.create(input)
   const [market, { orderbook }] = await Promise.all([
     spotMarkets.get(context, input.marketId, options),
-    callIndexer(context, ORDERBOOK, input, options),
+    executeGrpcRead(
+      (rpcOptions) => client.orderbookV2(message, rpcOptions).response,
+      resolveReadOptions(internals, options),
+    ),
   ])
 
   if (!orderbook) {

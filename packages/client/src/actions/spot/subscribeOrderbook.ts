@@ -1,8 +1,10 @@
+import { StreamOrderbookUpdateRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { spotMarkets } from './marketCache.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
 import { toSpotOrderbookUpdate } from './normalize.js'
-import { STREAM_ORDERBOOK_UPDATE } from './spot-service.js'
 import { syncOrderbook } from '../trading/syncOrderbook.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import {
@@ -71,6 +73,10 @@ export const subscribeOrderbook = (
     createOrderbookRequestSchema(),
     request,
   )
+  const client = new InjectiveSpotExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamOrderbookUpdateRequest.create({ marketIds: [marketId] })
 
   return syncOrderbook(
     context,
@@ -79,7 +85,8 @@ export const subscribeOrderbook = (
       marketId,
       markets: spotMarkets,
       fetchSnapshot: fetchOrderbook,
-      method: STREAM_ORDERBOOK_UPDATE,
+      openStream: (rpcOptions) =>
+        client.streamOrderbookUpdate(message, rpcOptions),
       toUpdate: toSpotOrderbookUpdate,
     },
     options,

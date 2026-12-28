@@ -1,4 +1,3 @@
-import { stackIntercept } from '@protobuf-ts/runtime-rpc'
 import { notify } from './notify.js'
 import { sleep, backoffDelay, MAX_TIMER_MS } from './timing.js'
 import {
@@ -7,11 +6,9 @@ import {
   decodeResponse,
   InjectiveClientError,
 } from '../errors/index.js'
-import type { ServiceType, RpcTransport } from '@protobuf-ts/runtime-rpc'
+import type { RpcOptions, ServerStreamingCall } from '@protobuf-ts/runtime-rpc'
 import type { RetryEnvironment } from './grpc.js'
 import type { Subscription, SubscribeOptions } from '../types/subscription.js'
-
-declare const STREAM_TYPES: unique symbol
 
 export type StreamTimer = ReturnType<typeof globalThis.setTimeout>
 
@@ -20,16 +17,12 @@ export type StreamEnvironment = RetryEnvironment & {
   clearTimeout(timer: StreamTimer | undefined): void
 }
 
-export type GrpcStreamDescriptor<I extends object, O extends object> = {
-  readonly service: ServiceType
-  readonly index: number
-  readonly [STREAM_TYPES]?: { readonly input: I; readonly output: O }
-}
+export type OpenGrpcStream<O extends object> = (
+  options: RpcOptions,
+) => ServerStreamingCall<object, O>
 
-export type GrpcStreamParams<I extends object, O extends object, T> = {
-  readonly transport: RpcTransport
-  readonly descriptor: GrpcStreamDescriptor<I, O>
-  readonly input: I
+export type GrpcStreamParams<O extends object, T> = {
+  readonly openStream: OpenGrpcStream<O>
   readonly map: (frame: O) => T | undefined
   readonly options?: SubscribeOptions
   readonly environment?: StreamEnvironment
@@ -114,15 +107,13 @@ const readUntilAbort = <T>(
       .finally(() => signal.removeEventListener('abort', onAbort))
   })
 
-const readConnection = async <I extends object, O extends object, T>(
+const readConnection = async <O extends object, T>(
   {
     map,
-    input,
-    transport,
-    descriptor,
+    openStream,
     options: { headers, idleTimeoutMs = 0 } = {},
     environment = defaultStreamEnvironment,
-  }: GrpcStreamParams<I, O, T>,
+  }: GrpcStreamParams<O, T>,
   emit: (item: T) => void,
   signal: AbortSignal,
 ): Promise<ConnectionEnd> => {
@@ -151,16 +142,10 @@ const readConnection = async <I extends object, O extends object, T>(
   signal.addEventListener('abort', disconnect, { once: true })
 
   try {
-    const call = stackIntercept<I, O>(
-      'serverStreaming',
-      transport,
-      descriptor.service.methods[descriptor.index]!,
-      transport.mergeOptions({
-        abort: connection.signal,
-        ...(headers && { meta: headers }),
-      }),
-      input,
-    )
+    const call = openStream({
+      abort: connection.signal,
+      ...(headers && { meta: headers }),
+    })
     const frames = call.responses[Symbol.asyncIterator]()
 
     call.headers.then(
@@ -327,12 +312,8 @@ export const createAsyncSubscription = <T>(
   }
 }
 
-export const createGrpcStreamSubscription = <
-  I extends object,
-  O extends object,
-  T,
->(
-  params: GrpcStreamParams<I, O, T>,
+export const createGrpcStreamSubscription = <O extends object, T>(
+  params: GrpcStreamParams<O, T>,
 ): Subscription<T> => {
   const { options = {}, environment = defaultStreamEnvironment } = params
   const { onReconnect, maxReconnectAttempts = Infinity } = options

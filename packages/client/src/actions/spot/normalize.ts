@@ -1,6 +1,6 @@
 import { WIRE_ORDER_SIDES } from '../trading/orderTypes.js'
 import { toPriceLevelUpdate } from '../trading/orderbook.js'
-import { decodeIndexerResponse } from '../trading/callIndexer.js'
+import { decodeIndexerResponse } from '../trading/decodeIndexerResponse.js'
 import {
   SpotOrderState,
   SpotExecutionSide,
@@ -11,6 +11,14 @@ import {
   spotChainPriceToHuman,
   spotChainQuantityToHuman,
 } from '../../encoding/trading.js'
+import type {
+  PriceLevel,
+  SpotLimitOrder,
+  SpotMarketInfo,
+  SpotLimitOrderbookV2,
+  OrderbookLevelUpdates,
+  SpotTrade as SpotTradeMessage,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import type { Hex } from '../../types/index.js'
 import type { OrderbookUpdate } from '../trading/orderbook.js'
 import type {
@@ -21,14 +29,6 @@ import type {
   SpotOrderbook,
   SpotPriceLevel,
 } from './types.js'
-import type {
-  OrderbookMessage,
-  SpotOrderMessage,
-  SpotTradeMessage,
-  PriceLevelMessage,
-  SpotMarketMessage,
-  OrderbookUpdatesMessage,
-} from './spot-service.js'
 
 const ORDER_STATES: Partial<Record<string, SpotOrderState>> = {
   booked: SpotOrderState.booked,
@@ -55,7 +55,7 @@ const toSide = (value: string): SpotSide => {
 const isKnownHash = (hash: string): boolean => /[1-9a-f]/i.test(hash.slice(2))
 
 const toPriceLevel = (
-  { price, quantity, timestamp }: PriceLevelMessage,
+  { price, quantity, timestamp }: PriceLevel,
   { baseDecimals, quoteDecimals }: SpotMarket,
 ): SpotPriceLevel => ({
   price: spotChainPriceToHuman(price, baseDecimals, quoteDecimals),
@@ -63,9 +63,7 @@ const toPriceLevel = (
   timestamp: Number(timestamp),
 })
 
-export const toSpotMarket = (
-  message: SpotMarketMessage,
-): SpotMarket | undefined =>
+export const toSpotMarket = (message: SpotMarketInfo): SpotMarket | undefined =>
   decodeIndexerResponse(() => {
     const { baseDenom, quoteDenom, baseTokenMeta, quoteTokenMeta } = message
 
@@ -102,7 +100,7 @@ export const toSpotMarket = (
   })
 
 export const toSpotOrderbook = (
-  { buys, sells, sequence }: OrderbookMessage,
+  { buys, sells, sequence }: SpotLimitOrderbookV2,
   market: SpotMarket,
 ): SpotOrderbook =>
   decodeIndexerResponse(() => ({
@@ -113,7 +111,7 @@ export const toSpotOrderbook = (
   }))
 
 export const toSpotOrderbookUpdate = (
-  { buys, sells, sequence }: OrderbookUpdatesMessage,
+  { buys, sells, sequence }: OrderbookLevelUpdates,
   market: SpotMarket,
 ): OrderbookUpdate =>
   decodeIndexerResponse(() => ({
@@ -127,7 +125,7 @@ export const toSpotOrderbookUpdate = (
   }))
 
 export const toSpotOrder = (
-  message: SpotOrderMessage,
+  message: SpotLimitOrder,
   { baseDecimals, quoteDecimals }: SpotMarket,
 ): SpotOrder =>
   decodeIndexerResponse(() => ({

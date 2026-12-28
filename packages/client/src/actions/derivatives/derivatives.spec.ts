@@ -1,6 +1,10 @@
 import { it, vi, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
-import { InjectiveDerivativeExchangeRPC as GeneratedService } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import {
+  MarketsRequest,
+  StreamOrdersRequest,
+  StreamPositionsV2Request,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import {
   MsgBatchUpdateOrders,
   MsgCancelDerivativeOrder,
@@ -30,12 +34,11 @@ import { subscribeOrderbook } from './subscribeOrderbook.js'
 import { subscribePositions } from './subscribePositions.js'
 import { prepareCancelOrder } from './prepareCancelOrder.js'
 import { signer, FIXED_TX, catchError } from '../testing.js'
-import { DerivativesService } from './derivatives-service.js'
+import { createStreamingChain } from '../trading/testing.js'
 import { getSubaccountId } from '../../encoding/subaccount.js'
 import { preparePlaceLimitOrder } from './preparePlaceLimitOrder.js'
 import { preparePlaceMarketOrder } from './preparePlaceMarketOrder.js'
 import { prepareBatchUpdateOrders } from './prepareBatchUpdateOrders.js'
-import { compareMethods, createStreamingChain } from '../trading/testing.js'
 import {
   ChainError,
   StreamError,
@@ -261,37 +264,6 @@ const next = async <T>(subscription: Subscription<T>): Promise<T> => {
   return value as T
 }
 
-describe('DerivativesService', () => {
-  const methods = compareMethods(DerivativesService, GeneratedService)
-
-  it('has the methods in the order that the client uses', () => {
-    expect(DerivativesService.typeName).toBe(GeneratedService.typeName)
-    expect(methods.map(({ name }) => name)).toEqual([
-      'Markets',
-      'Market',
-      'OrderbookV2',
-      'Orders',
-      'PositionsV2',
-      'FundingRates',
-      'Trades',
-      'StreamOrderbookUpdate',
-      'StreamPositionsV2',
-      'StreamOrders',
-    ])
-  })
-
-  it.each(methods)(
-    'describes $name like the generated types do',
-    ({ types, fields }) => {
-      types.forEach(([written, twin]) => expect(written).toBe(twin))
-      expect(fields.length).toBeGreaterThan(0)
-      fields.forEach(({ written, generated }) =>
-        expect(written).toEqual(generated),
-      )
-    },
-  )
-})
-
 describe('fetchMarket', () => {
   it('scales prices and leaves ratios and quantities alone', async () => {
     const chain = createChain()
@@ -422,8 +394,8 @@ describe('fetchMarkets', () => {
     expect(markets.map(({ marketId }) => marketId)).toEqual([MARKET_ID])
     await fetchMarkets(reader)
     expect(requests('Markets')).toEqual([
-      { marketStatus: 'paused', quoteDenom: 'usdt' },
-      { marketStatus: 'active', quoteDenom: '' },
+      MarketsRequest.create({ marketStatus: 'paused', quoteDenom: 'usdt' }),
+      MarketsRequest.create({ marketStatus: 'active', quoteDenom: '' }),
     ])
   })
 })
@@ -1615,11 +1587,13 @@ describe('subscribePositions', () => {
 
     expect(await first).toEqual(position)
     expect(await next(positions)).toEqual({ ...position, quantity: '0' })
-    expect(request).toEqual({
-      subaccountId: '',
-      marketIds: [MARKET_ID],
-      accountAddress: SENDER,
-    })
+    expect(request).toEqual(
+      StreamPositionsV2Request.create({
+        subaccountId: '',
+        marketIds: [MARKET_ID],
+        accountAddress: SENDER,
+      }),
+    )
     expect(chain.count('Market')).toBe(1)
     await positions.close()
   })
@@ -1661,11 +1635,13 @@ describe('subscribeOrders', () => {
 
     send({ order: wireOrder })
     expect(await first).toEqual(order)
-    expect(request).toEqual({
-      orderSide: 'buy',
-      marketId: MARKET_ID,
-      subaccountId: SUBACCOUNT_ID,
-    })
+    expect(request).toEqual(
+      StreamOrdersRequest.create({
+        orderSide: 'buy',
+        marketId: MARKET_ID,
+        subaccountId: SUBACCOUNT_ID,
+      }),
+    )
     await orders.close()
   })
 

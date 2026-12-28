@@ -1,10 +1,12 @@
+import { OrderbookV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { derivativeMarkets } from './marketCache.js'
-import { ORDERBOOK } from './derivatives-service.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { parseUserInput } from '../../errors/index.js'
 import { toDerivativeOrderbook } from './normalize.js'
 import { DerivativesReadError } from './readErrors.js'
-import { callIndexer } from '../trading/callIndexer.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import type { DerivativeOrderbook } from './types.js'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
 
@@ -38,9 +40,17 @@ export const fetchOrderbook = async (
   options?: RequestOptions,
 ): Promise<DerivativeOrderbook> => {
   const input = parseUserInput(createOrderbookRequestSchema(), request)
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    internals.transports.indexer,
+  )
+  const message = OrderbookV2Request.create(input)
   const [market, { orderbook }] = await Promise.all([
     derivativeMarkets.get(context, input.marketId, options),
-    callIndexer(context, ORDERBOOK, input, options),
+    executeGrpcRead(
+      (rpcOptions) => client.orderbookV2(message, rpcOptions).response,
+      resolveReadOptions(internals, options),
+    ),
   ])
 
   return toDerivativeOrderbook(orderbook, market)

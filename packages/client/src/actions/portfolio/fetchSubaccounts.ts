@@ -1,7 +1,9 @@
 import * as v from 'valibot'
+import { SubaccountsListRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb'
+import { InjectiveAccountsRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb.client'
 import { createAddressSchema } from '../schemas.js'
-import { SUBACCOUNTS } from './portfolio-service.js'
-import { callIndexer } from '../trading/callIndexer.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
   makeErrorGuard,
@@ -49,11 +51,12 @@ export const fetchSubaccounts = async (
   options?: RequestOptions,
 ): Promise<readonly Hex[]> => {
   const { address } = parseUserInput(createRequestSchema(), request)
-  const { subaccounts } = await callIndexer(
-    context,
-    SUBACCOUNTS,
-    { accountAddress: address },
-    options,
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveAccountsRPCClient(internals.transports.indexer)
+  const message = SubaccountsListRequest.create({ accountAddress: address })
+  const { subaccounts } = await executeGrpcRead(
+    (rpcOptions) => client.subaccountsList(message, rpcOptions).response,
+    resolveReadOptions(internals, options),
   )
 
   return subaccounts as readonly Hex[]

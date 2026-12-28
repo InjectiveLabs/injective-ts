@@ -21,7 +21,7 @@ const CASES = [
   },
   {
     name: 'createBaseClient + bank.send + fromViem',
-    budget: 65 * KIB,
+    budget: 85 * KIB,
     code: `
       export { createBaseClient } from '@injectivelabs/client'
       export { send } from '@injectivelabs/client/actions/bank'
@@ -31,7 +31,7 @@ const CASES = [
   },
   {
     name: 'createClient, with all of its scopes',
-    budget: 150 * KIB,
+    budget: 195 * KIB,
     code: `
       import { createClient } from '@injectivelabs/client'
 

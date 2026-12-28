@@ -1,11 +1,13 @@
 import * as v from 'valibot'
-import { MARKET } from './derivatives-service.js'
+import { MarketRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toDerivativeMarket } from './normalize.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { DerivativesReadError } from './readErrors.js'
 import { parseUserInput } from '../../errors/index.js'
-import { callIndexer } from '../trading/callIndexer.js'
 import { createMarketIdSchema } from '../trading/schemas.js'
 import { isUnknownMarket } from '../trading/isUnknownMarket.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import type { DerivativeMarket } from './types.js'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
 
@@ -39,9 +41,17 @@ export const fetchMarket = async (
   options?: RequestOptions,
 ): Promise<DerivativeMarket | undefined> => {
   const input = parseUserInput(createRequestSchema(), request)
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    internals.transports.indexer,
+  )
+  const message = MarketRequest.create(input)
 
   try {
-    const { market } = await callIndexer(context, MARKET, input, options)
+    const { market } = await executeGrpcRead(
+      (rpcOptions) => client.market(message, rpcOptions).response,
+      resolveReadOptions(internals, options),
+    )
 
     return market && toDerivativeMarket(market)
   } catch (error) {

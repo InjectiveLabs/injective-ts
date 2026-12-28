@@ -1,8 +1,10 @@
 import * as v from 'valibot'
+import { StreamTradesRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { toSpotTrade } from './normalize.js'
 import { spotMarkets } from './marketCache.js'
-import { STREAM_TRADES } from './spot-service.js'
 import { toMarketIdsInput } from './marketIds.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
 import { SpotSide, SpotExecutionSide } from './types.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
@@ -88,18 +90,21 @@ export const subscribeTrades = (
     createRequestSchema(),
     request,
   )
+  const client = new InjectiveSpotExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamTradesRequest.create({
+    ...filters,
+    ...toMarketIdsInput({ marketIds }),
+    ...(subaccountIds && { subaccountIds }),
+  })
 
   return subscribeItems(
     context,
     {
       markets: spotMarkets,
-      method: STREAM_TRADES,
+      openStream: (rpcOptions) => client.streamTrades(message, rpcOptions),
       normalize: toSpotTrade,
-      input: {
-        ...filters,
-        ...toMarketIdsInput({ marketIds }),
-        ...(subaccountIds && { subaccountIds }),
-      },
       select: ({ trade }) =>
         trade &&
         isIncluded(marketIds, trade.marketId) &&

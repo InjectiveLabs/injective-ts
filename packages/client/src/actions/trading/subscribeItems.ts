@@ -1,11 +1,9 @@
-import { createInput } from './callIndexer.js'
 import { retryTransient } from './retryTransient.js'
-import { CLIENT_INTERNAL } from '../../types/index.js'
 import {
   createAsyncSubscription,
   createGrpcStreamSubscription,
 } from '../../transport/index.js'
-import type { IndexerMethod } from './callIndexer.js'
+import type { OpenGrpcStream } from '../../transport/index.js'
 import type { MarketItem, MarketCache } from './marketCache.js'
 import type {
   Subscription,
@@ -14,15 +12,13 @@ import type {
 } from '../../types/index.js'
 
 export type SubscribeItemsParams<
-  I extends object,
   O extends object,
   Item extends MarketItem,
   Market,
   T,
 > = {
   readonly markets: MarketCache<Market>
-  readonly method: IndexerMethod<I, O>
-  readonly input: Partial<I>
+  readonly openStream: OpenGrpcStream<O>
   readonly select: (frame: O) => Item | undefined
   readonly normalize: (item: Item, market: Market) => T
 }
@@ -34,7 +30,6 @@ export const isIncluded = (
 ): boolean => !ids || ids.includes(id)
 
 export const subscribeItems = <
-  I extends object,
   O extends object,
   Item extends MarketItem,
   Market,
@@ -42,21 +37,18 @@ export const subscribeItems = <
 >(
   context: TransportContext,
   {
-    input,
-    method,
     select,
     markets,
     normalize,
-  }: SubscribeItemsParams<I, O, Item, Market, T>,
+    openStream,
+  }: SubscribeItemsParams<O, Item, Market, T>,
   options: SubscribeOptions = {},
 ): Subscription<T> =>
   createAsyncSubscription(async (emit, signal) => {
     const { headers, maxReconnectAttempts } = options
     const items = createGrpcStreamSubscription({
       map: select,
-      descriptor: method,
-      input: createInput(method, input),
-      transport: context[CLIENT_INTERNAL].transports.indexer,
+      openStream,
       options: { ...options, signal },
     })
 

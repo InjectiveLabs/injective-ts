@@ -1,7 +1,7 @@
 import { WIRE_ORDER_TYPES } from '../trading/orderTypes.js'
 import { toPriceLevelUpdate } from '../trading/orderbook.js'
 import { UnexpectedResponseError } from '../../errors/index.js'
-import { decodeIndexerResponse } from '../trading/callIndexer.js'
+import { decodeIndexerResponse } from '../trading/decodeIndexerResponse.js'
 import {
   shiftDecimalString,
   derivativeChainPriceToHuman,
@@ -15,6 +15,17 @@ import {
   DerivativePositionDirection,
   DerivativeMarketStatusFilter,
 } from './types.js'
+import type {
+  PriceLevel,
+  DerivativeLimitOrder,
+  DerivativeMarketInfo,
+  DerivativePositionV2,
+  OrderbookLevelUpdates,
+  DerivativeLimitOrderbookV2,
+  FundingRate as FundingRateMessage,
+  DerivativeTrade as DerivativeTradeMessage,
+  PriceLevelUpdate as PriceLevelUpdateMessage,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import type { Hex } from '../../types/index.js'
 import type { OrderbookUpdate, PriceLevelUpdate } from '../trading/orderbook.js'
 import type {
@@ -27,17 +38,6 @@ import type {
   DerivativePriceLevel,
   DerivativeListedOrderType,
 } from './types.js'
-import type {
-  WireOrder,
-  WireTrade,
-  WireMarket,
-  WirePosition,
-  WireOrderbook,
-  WirePriceLevel,
-  WireFundingRate,
-  WireOrderbookUpdate,
-  WirePriceLevelUpdate,
-} from './derivatives-service.js'
 
 type QuoteScaling = { readonly quoteDecimals: number }
 
@@ -82,7 +82,7 @@ const isPresent = (value: string): boolean => value !== '' && value !== '0'
 const toMarketType = ({
   isPerpetual,
   expiryFuturesMarketInfo,
-}: WireMarket): DerivativeMarketType => {
+}: DerivativeMarketInfo): DerivativeMarketType => {
   if (isPerpetual) {
     return DerivativeMarketType.perpetual
   }
@@ -101,7 +101,7 @@ const toOrderType = (wireName: string): DerivativeListedOrderType =>
   ) ?? 'unspecified'
 
 export const toDerivativeMarket = (
-  market: WireMarket,
+  market: DerivativeMarketInfo,
 ): DerivativeMarket | undefined =>
   decodeIndexerResponse(() => {
     if (!market.quoteTokenMeta) {
@@ -171,7 +171,7 @@ export const toDerivativeMarket = (
   })
 
 const toPriceLevel = (
-  { price, quantity, timestamp }: WirePriceLevel,
+  { price, quantity, timestamp }: PriceLevel,
   quoteDecimals: number,
 ): DerivativePriceLevel => ({
   price: derivativeChainPriceToHuman(price, quoteDecimals),
@@ -180,7 +180,7 @@ const toPriceLevel = (
 })
 
 export const toDerivativeOrderbook = (
-  orderbook: WireOrderbook | undefined,
+  orderbook: DerivativeLimitOrderbookV2 | undefined,
   { marketId, quoteDecimals }: DerivativeMarket,
 ): DerivativeOrderbook =>
   decodeIndexerResponse(() => {
@@ -195,11 +195,11 @@ export const toDerivativeOrderbook = (
   })
 
 export const toOrderbookUpdate = (
-  { buys, sells, sequence }: WireOrderbookUpdate,
+  { buys, sells, sequence }: OrderbookLevelUpdates,
   { quoteDecimals }: QuoteScaling,
 ): OrderbookUpdate =>
   decodeIndexerResponse(() => {
-    const toLevelUpdate = (update: WirePriceLevelUpdate): PriceLevelUpdate =>
+    const toLevelUpdate = (update: PriceLevelUpdateMessage): PriceLevelUpdate =>
       toPriceLevelUpdate(toPriceLevel(update, quoteDecimals), update.isActive)
 
     return {
@@ -210,7 +210,7 @@ export const toOrderbookUpdate = (
   })
 
 export const toDerivativeOrder = (
-  order: WireOrder,
+  order: DerivativeLimitOrder,
   { quoteDecimals }: QuoteScaling,
 ): DerivativeOrder =>
   decodeIndexerResponse(() => {
@@ -242,7 +242,7 @@ export const toDerivativeOrder = (
   })
 
 export const toDerivativePosition = (
-  position: WirePosition,
+  position: DerivativePositionV2,
   { quoteDecimals }: QuoteScaling,
 ): DerivativePosition =>
   decodeIndexerResponse(() => {
@@ -268,7 +268,7 @@ export const toDerivativePosition = (
   })
 
 export const toDerivativeTrade = (
-  trade: WireTrade,
+  trade: DerivativeTradeMessage,
   { quoteDecimals }: QuoteScaling,
 ): DerivativeTrade =>
   decodeIndexerResponse(() => {
@@ -307,7 +307,7 @@ export const toFundingRate = ({
   rate,
   marketId,
   timestamp,
-}: WireFundingRate): FundingRate =>
+}: FundingRateMessage): FundingRate =>
   decodeIndexerResponse(() => ({
     marketId: marketId as Hex,
     rate: normalizeDecimal(rate),

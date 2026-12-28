@@ -1,8 +1,10 @@
 import * as v from 'valibot'
+import { StreamPositionsV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { derivativeMarkets } from './marketCache.js'
 import { toDerivativePosition } from './normalize.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { parseUserInput } from '../../errors/index.js'
-import { POSITION_UPDATES } from './derivatives-service.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
 import { createAddressSchema, assertSubscribeOptions } from '../schemas.js'
@@ -63,12 +65,15 @@ export const subscribePositions = (
 
   const input = parseUserInput(createRequestSchema(), request)
   const { marketIds, subaccountId } = input
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamPositionsV2Request.create(input)
 
   return subscribeItems(
     context,
     {
-      input,
-      method: POSITION_UPDATES,
+      openStream: (rpcOptions) => client.streamPositionsV2(message, rpcOptions),
       markets: derivativeMarkets,
       normalize: toDerivativePosition,
       select: ({ position, operationType }) => {

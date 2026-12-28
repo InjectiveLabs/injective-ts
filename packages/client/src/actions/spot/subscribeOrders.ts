@@ -1,9 +1,11 @@
 import * as v from 'valibot'
+import { StreamOrdersRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { SpotSide } from './types.js'
 import { toSpotOrder } from './normalize.js'
 import { spotMarkets } from './marketCache.js'
-import { STREAM_ORDERS } from './spot-service.js'
 import { toMarketIdsInput } from './marketIds.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
 import {
@@ -83,14 +85,20 @@ export const subscribeOrders = (
     request,
   )
   const { subaccountId } = filters
+  const client = new InjectiveSpotExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamOrdersRequest.create({
+    ...filters,
+    ...toMarketIdsInput({ marketIds }),
+  })
 
   return subscribeItems(
     context,
     {
       markets: spotMarkets,
-      method: STREAM_ORDERS,
+      openStream: (rpcOptions) => client.streamOrders(message, rpcOptions),
       normalize: toSpotOrder,
-      input: { ...filters, ...toMarketIdsInput({ marketIds }) },
       select: ({ order }) =>
         order &&
         isIncluded(marketIds, order.marketId) &&

@@ -1,10 +1,11 @@
 import { QueryClient as AuthClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/query_pb.client'
+import { ServiceClient as TxServiceClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb.client'
+import { QueryClient as TxFeesClient } from '@injectivelabs/core-proto-ts-v2/generated/injective/txfees/v1beta1/query_pb.client'
+import { ServiceClient as TendermintServiceClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/tendermint/v1beta1/query_pb.client'
 import { throwIfAborted } from './async.js'
 import { decodeAccountAny } from '../encoding/tx.js'
-import { createMinimalTxServiceClient } from './tx-service.js'
+import { executeGrpcRead } from '../transport/index.js'
 import { invalid, GrpcTransportError } from '../errors/index.js'
-import { createLatestBlockServiceClient } from './block-service.js'
-import { loadModule, executeGrpcRead } from '../transport/index.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type {
   TxFee,
@@ -80,9 +81,9 @@ export const fetchLatestBlockHeight = async (
   grpcTransport: RpcTransport,
   options?: RequestOptions,
 ): Promise<bigint> => {
-  const client = createLatestBlockServiceClient(grpcTransport)
+  const client = new TendermintServiceClient(grpcTransport)
   const { block, sdkBlock } = await executeGrpcRead(
-    (rpcOptions) => client.getLatestBlock(rpcOptions).response,
+    (rpcOptions) => client.getLatestBlock({}, rpcOptions).response,
     options,
   )
   const height = sdkBlock?.header?.height ?? block?.header?.height
@@ -99,11 +100,7 @@ export const fetchDynamicGasPrice = async (
   options: RequestOptions = {},
 ): Promise<bigint> => {
   try {
-    const { QueryClient } = await loadModule(
-      () =>
-        import('@injectivelabs/core-proto-ts-v2/generated/injective/txfees/v1beta1/query_pb.client'),
-    )
-    const client = new QueryClient(grpcTransport)
+    const client = new TxFeesClient(grpcTransport)
     const { baseFee } = await executeGrpcRead(
       (rpcOptions) => client.getEipBaseFee({}, rpcOptions).response,
       options,
@@ -125,7 +122,7 @@ export const simulateTxBytes = async (
   txBytes: Uint8Array,
   options?: RequestOptions,
 ): Promise<SimulateResult> => {
-  const client = createMinimalTxServiceClient(grpcTransport)
+  const client = new TxServiceClient(grpcTransport)
   const { gasInfo } = await executeGrpcRead(
     (rpcOptions) => client.simulate({ txBytes }, rpcOptions).response,
     options,

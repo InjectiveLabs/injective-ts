@@ -1,9 +1,11 @@
 import * as v from 'valibot'
+import { SubaccountBalancesListRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb'
+import { InjectiveAccountsRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb.client'
 import { createDenomSchema } from '../schemas.js'
 import { toSubaccountBalance } from './normalize.js'
-import { callIndexer } from '../trading/callIndexer.js'
-import { SUBACCOUNT_BALANCES } from './portfolio-service.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { createSubaccountIdSchema } from '../trading/schemas.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
   makeErrorGuard,
@@ -60,11 +62,15 @@ export const fetchSubaccountBalances = async (
   options?: RequestOptions,
 ): Promise<readonly SubaccountBalance[]> => {
   const { denom, subaccountId } = parseUserInput(createRequestSchema(), request)
-  const { balances } = await callIndexer(
-    context,
-    SUBACCOUNT_BALANCES,
-    { subaccountId, denoms: denom === undefined ? [] : [denom] },
-    options,
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveAccountsRPCClient(internals.transports.indexer)
+  const message = SubaccountBalancesListRequest.create({
+    subaccountId,
+    denoms: denom === undefined ? [] : [denom],
+  })
+  const { balances } = await executeGrpcRead(
+    (rpcOptions) => client.subaccountBalancesList(message, rpcOptions).response,
+    resolveReadOptions(internals, options),
   )
 
   return balances.map(toSubaccountBalance)

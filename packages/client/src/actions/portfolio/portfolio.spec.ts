@@ -1,6 +1,4 @@
 import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest'
-import { InjectiveAccountsRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb'
-import { InjectivePortfolioRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb'
 import {
   MsgDeposit,
   MsgWithdraw,
@@ -18,15 +16,10 @@ import { injectiveToEth } from '../../encoding/address.js'
 import { subscribePortfolio } from './subscribePortfolio.js'
 import { getSubaccountId } from '../../encoding/subaccount.js'
 import { transferToSubaccount } from './transferToSubaccount.js'
+import { take, createStreamingChain } from '../trading/testing.js'
 import { fetchSubaccountBalances } from './fetchSubaccountBalances.js'
-import { AccountsService, PortfolioService } from './portfolio-service.js'
 import { transferBetweenSubaccounts } from './transferBetweenSubaccounts.js'
 import { prepareTransferToSubaccount } from './prepareTransferToSubaccount.js'
-import {
-  take,
-  compareMethods,
-  createStreamingChain,
-} from '../trading/testing.js'
 import { prepareTransferBetweenSubaccounts } from './prepareTransferBetweenSubaccounts.js'
 import {
   StreamError,
@@ -58,37 +51,6 @@ const TRANSFER = {
   sourceSubaccountId: FIRST,
   destinationSubaccountId: SECOND,
 }
-
-describe.each([
-  [
-    PortfolioService,
-    InjectivePortfolioRPC,
-    ['AccountPortfolio', 'StreamAccountPortfolio'],
-  ],
-  [
-    AccountsService,
-    InjectiveAccountsRPC,
-    ['SubaccountsList', 'SubaccountBalancesList'],
-  ],
-])('$typeName', (written, generated, names) => {
-  const methods = compareMethods(written, generated)
-
-  it('has the methods in the order that the client uses', () => {
-    expect(written.typeName).toBe(generated.typeName)
-    expect(methods.map(({ name }) => name)).toEqual(names)
-  })
-
-  it.each(methods)(
-    'describes $name like the generated types do',
-    ({ types, fields }) => {
-      types.forEach(([mine, theirs]) => expect(mine).toBe(theirs))
-      expect(fields.length).toBeGreaterThan(0)
-      fields.forEach(({ path, written: mine, generated: theirs }) =>
-        expect({ path, ...mine }).toEqual({ path, ...theirs }),
-      )
-    },
-  )
-})
 
 describe('fetchPortfolio', () => {
   const position = {

@@ -721,6 +721,18 @@ describe('executeTransaction', () => {
     expect(chain.accepted[0]!.body.timeoutHeight).toBe(height + 60n)
   })
 
+  it('reads the height of a node that only answers with `block`', async () => {
+    const chain = createChain({
+      GetLatestBlock: () => ({ block: { header: { height: HEIGHT } } }),
+    })
+
+    await executeTransaction(createContext(chain, directSigner()), MSGS, {
+      gas: FIXED.gas,
+    })
+
+    expect(chain.accepted[0]!.body.timeoutHeight).toBe(HEIGHT + 60n)
+  })
+
   it('resolves the timeout height again to sign again', async () => {
     let height = HEIGHT
     const chain = createChain({

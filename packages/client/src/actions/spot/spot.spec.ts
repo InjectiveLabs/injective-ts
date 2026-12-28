@@ -1,6 +1,5 @@
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest'
-import { InjectiveSpotExchangeRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import {
   MsgCancelSpotOrder,
   MsgBatchUpdateOrders,
@@ -13,7 +12,6 @@ import { listTrades } from './listTrades.js'
 import { cancelOrder } from './cancelOrder.js'
 import { fetchMarket } from './fetchMarket.js'
 import { spotMarkets } from './marketCache.js'
-import { SpotService } from './spot-service.js'
 import { fetchMarkets } from './fetchMarkets.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
 import { subscribeTrades } from './subscribeTrades.js'
@@ -24,15 +22,11 @@ import { subscribeOrderbook } from './subscribeOrderbook.js'
 import { prepareCancelOrder } from './prepareCancelOrder.js'
 import { getSubaccountId } from '../../encoding/subaccount.js'
 import { shiftDecimalString } from '../../encoding/trading.js'
+import { take, createStreamingChain } from '../trading/testing.js'
 import { preparePlaceLimitOrder } from './preparePlaceLimitOrder.js'
 import { preparePlaceMarketOrder } from './preparePlaceMarketOrder.js'
 import { prepareBatchUpdateOrders } from './prepareBatchUpdateOrders.js'
 import { placeLimitOrder, PlaceSpotLimitOrderError } from './placeLimitOrder.js'
-import {
-  take,
-  compareMethods,
-  createStreamingChain,
-} from '../trading/testing.js'
 import {
   signer,
   FIXED_TX,
@@ -149,35 +143,6 @@ const ORDER_REQUEST = {
   price: '25.0019',
   quantity: '10.019',
 } as const
-
-describe('SpotService', () => {
-  const methods = compareMethods(SpotService, InjectiveSpotExchangeRPC)
-
-  it('has the methods in the order that the client uses', () => {
-    expect(SpotService.typeName).toBe(InjectiveSpotExchangeRPC.typeName)
-    expect(methods.map(({ name }) => name)).toEqual([
-      'Market',
-      'Markets',
-      'OrderbookV2',
-      'Orders',
-      'Trades',
-      'StreamOrderbookUpdate',
-      'StreamOrders',
-      'StreamTrades',
-    ])
-  })
-
-  it.each(methods)(
-    'describes $name like the generated types do',
-    ({ types, fields }) => {
-      types.forEach(([written, generated]) => expect(written).toBe(generated))
-      expect(fields.length).toBeGreaterThan(0)
-      fields.forEach(({ path, written, generated }) =>
-        expect({ path, ...written }).toEqual({ path, ...generated }),
-      )
-    },
-  )
-})
 
 describe('fetchMarket', () => {
   it('converts the tick sizes to human-readable ones', async () => {

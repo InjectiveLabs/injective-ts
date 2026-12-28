@@ -36,31 +36,6 @@ export const OrderType = {
   sellAtomic: 10,
 } as const satisfies Record<string, OrderType>
 
-export type OrderTypeName =
-  | 'BUY'
-  | 'SELL'
-  | 'STOP_BUY'
-  | 'STOP_SELL'
-  | 'TAKE_BUY'
-  | 'TAKE_SELL'
-  | 'BUY_PO'
-  | 'SELL_PO'
-  | 'BUY_ATOMIC'
-  | 'SELL_ATOMIC'
-
-export const ORDER_TYPE_NAMES = {
-  1: 'BUY',
-  2: 'SELL',
-  3: 'STOP_BUY',
-  4: 'STOP_SELL',
-  5: 'TAKE_BUY',
-  6: 'TAKE_SELL',
-  7: 'BUY_PO',
-  8: 'SELL_PO',
-  9: 'BUY_ATOMIC',
-  10: 'SELL_ATOMIC',
-} as const satisfies Record<OrderType, OrderTypeName>
-
 export type DerivativeMarginParams = {
   /** Human-readable, in the quote token. */
   readonly price: string

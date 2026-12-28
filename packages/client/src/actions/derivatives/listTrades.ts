@@ -1,12 +1,14 @@
 import * as v from 'valibot'
-import { TRADES } from './derivatives-service.js'
+import { TradesRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toDerivativeTrade } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
-import { callIndexer } from '../trading/callIndexer.js'
 import { normalizeKnownMarketItems } from '../trading/marketCache.js'
 import { DerivativeOrderSide, DerivativeExecutionSide } from './types.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   paginateByOffset,
   createOffsetPaginationEntries,
@@ -96,17 +98,20 @@ export const listTrades = (
       ...new Set([...(subaccountId ? [subaccountId] : []), ...subaccountIds]),
     ],
   }
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    internals.transports.indexer,
+  )
 
   return paginateByOffset(context, {
     query,
     cursor,
     method: 'derivatives.listTrades',
     fetchItems: async (page) => {
-      const { trades } = await callIndexer(
-        context,
-        TRADES,
-        { ...query, ...page },
-        options,
+      const message = TradesRequest.create({ ...query, ...page })
+      const { trades } = await executeGrpcRead(
+        (rpcOptions) => client.trades(message, rpcOptions).response,
+        resolveReadOptions(internals, options),
       )
 
       return trades

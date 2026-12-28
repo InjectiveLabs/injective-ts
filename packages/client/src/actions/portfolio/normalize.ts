@@ -1,13 +1,14 @@
 import { toBankBalance } from '../bank/normalize.js'
-import { decodeIndexerResponse } from '../trading/callIndexer.js'
 import { normalizeDecimalString } from '../../encoding/decimal.js'
-import type { Hex, InjectiveAddress } from '../../types/index.js'
+import { decodeIndexerResponse } from '../trading/decodeIndexerResponse.js'
+import type { SubaccountBalance as SubaccountBalanceMessage } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_accounts_rpc_pb'
 import type {
-  PortfolioMessage,
-  PositionWithPnlMessage,
-  PortfolioUpdateMessage,
-  SubaccountBalanceMessage,
-} from './portfolio-service.js'
+  Portfolio,
+  PositionsWithUPNL,
+  SubaccountBalanceV2,
+  StreamAccountPortfolioResponse,
+} from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb'
+import type { Hex, InjectiveAddress } from '../../types/index.js'
 import type {
   PortfolioUpdate,
   AccountPortfolio,
@@ -48,7 +49,7 @@ const toDirection = (direction: string): PositionDirection => {
 const toPosition = ({
   position,
   unrealizedPnl,
-}: PositionWithPnlMessage): PortfolioPosition[] =>
+}: PositionsWithUPNL): PortfolioPosition[] =>
   position
     ? [
         {
@@ -71,7 +72,7 @@ export const toSubaccountBalance = ({
   denom,
   deposit,
   subaccountId,
-}: SubaccountBalanceMessage): SubaccountBalance =>
+}: SubaccountBalanceMessage | SubaccountBalanceV2): SubaccountBalance =>
   decodeIndexerResponse(() => ({
     subaccountId: subaccountId as Hex,
     denom,
@@ -83,7 +84,7 @@ export const toSubaccountBalance = ({
 
 export const toAccountPortfolio = (
   address: InjectiveAddress,
-  portfolio?: PortfolioMessage,
+  portfolio?: Portfolio,
 ): AccountPortfolio =>
   decodeIndexerResponse(() => ({
     address,
@@ -101,7 +102,7 @@ export const toPortfolioUpdate = ({
   amount,
   timestamp,
   subaccountId,
-}: PortfolioUpdateMessage): PortfolioUpdate | undefined => {
+}: StreamAccountPortfolioResponse): PortfolioUpdate | undefined => {
   const type = Object.keys(UPDATE_TYPE_NAMES)
     .filter(isUpdateType)
     .find((name) => UPDATE_TYPE_NAMES[name] === typeName)

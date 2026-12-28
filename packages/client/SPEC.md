@@ -80,11 +80,11 @@ Zero runtime dependency on `sdk-ts`, `wallet-*`, `exceptions`, `utils`, `network
 
 ### Build & Bundle Budgets
 - Dedicated `packages/client/tsdown.config.ts`: `format: ['esm']`, `platform: 'neutral'`, `dts: true`, `sourcemap: true`, `onlyBundle: []` (fails if any undeclared dependency would be bundled).
-- CI esbuild bundle-size checks (minified + gzipped, browser ESM), including the chunks that the default path loads lazily. The fee delegation client is optional and reported separately:
+- CI esbuild bundle-size checks (minified + gzipped, browser ESM) against the official generated protos (no hand-written proto rewrites; budgets will tighten once `protoV2` emits `/*#__PURE__*/`). The fee delegation client is optional and reported separately:
   - `createBaseClient` + single query (`fetchBalance`): **≤ 35 KB gzip**
-  - `createBaseClient` + single write (`bank.send`) + `fromViem`: **≤ 65 KB gzip**
-  - Full `createClient`: **≤ 150 KB gzip**
-- `protoV2` codegen stays untouched initially; only add a `/*#__PURE__*/` post-processing pass on `new X$Type()` singletons if measurements show proto dead-code retention breaching these budgets.
+  - `createBaseClient` + single write (`bank.send`) + `fromViem`: **≤ 85 KB gzip**
+  - Full `createClient`: **≤ 195 KB gzip**
+- `protoV2` codegen stays untouched initially; a `/*#__PURE__*/` post-processing pass on `new X$Type()` singletons will let us tighten budgets later without hand-written proto rewrites.
 
 ---
 
@@ -390,4 +390,4 @@ export const FetchBalanceError = makeErrorGuard(TimeoutError, ValidationError, G
 |---|---|---|
 | **Slice 1: Foundation + Proof** | Scaffolding, `tsdown.config.ts`, Vitest/CI/bundle-size wiring, `createBaseClient`, immutable `.extend()`, `withSigner()`, `NetworkConfig` + `forkNetwork`, shared gRPC-web `RpcTransport`, `Paginated<T>`, `InjectiveClientError` + `makeErrorGuard`, `SequenceManager`, signers (`./viem`, `./cosmos`, `./local`), unified tx pipeline (all 4 fee modes), `bank` + `tx` scopes | End-to-end tests passing (unit + live/mocked integration), `type-check` & `lint` green, single-query & single-write bundle budgets met |
 | **Slice 2: Core Chain + Autosign** | `authz`, `feegrant`, `staking`, `wasm` scopes; `@injectivelabs/client/autosign` extension (v1-compatible HKDF derivation verified against `true-current` test vectors, `memoryVault`, `indexedDbVault`, grant diff/setup/renew/revoke, grant-derived `MsgExec` routing) | All chain scopes + autosign unit/integration tests passing, byte-identical v1 key derivation proof |
-| **Slice 3: Trading, Streams & Bridge** | `spot`, `derivatives`, `portfolio` scopes (human-readable defaults, internal `WeakMap` metadata cache + tick-mismatch auto-refetch, raw/explicit-market bypass, default subaccount `0`), unified async-iterable `Subscription<T>` streams, batteries-included `createClient`, `./legacy-wallet` (`fromWalletStrategy`) bridge | Full v1 scope coverage, stream reconnect/metadata tests, full-client ≤ 150 KB gzip budget met, ready for incremental adoption in `true-current` |
+| **Slice 3: Trading, Streams & Bridge** | `spot`, `derivatives`, `portfolio` scopes (human-readable defaults, internal `WeakMap` metadata cache + tick-mismatch auto-refetch, raw/explicit-market bypass, default subaccount `0`), unified async-iterable `Subscription<T>` streams, batteries-included `createClient`, `./legacy-wallet` (`fromWalletStrategy`) bridge | Full v1 scope coverage, stream reconnect/metadata tests, full-client ≤ 195 KB gzip budget met, ready for incremental adoption in `true-current` |

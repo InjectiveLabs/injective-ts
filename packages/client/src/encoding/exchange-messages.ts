@@ -1,14 +1,32 @@
-import { defineMessage } from './define-message.js'
-import { toV2DecWire, ORDER_TYPE_NAMES, toV2DecProtoJson } from './trading.js'
+import { OrderMask } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/order_pb'
+import {
+  MsgDeposit,
+  MsgWithdraw,
+  MsgCancelSpotOrder,
+  MsgExternalTransfer,
+  MsgBatchUpdateOrders,
+  MsgSubaccountTransfer,
+  MsgCreateSpotLimitOrder,
+  MsgCancelDerivativeOrder,
+  MsgCreateSpotMarketOrder,
+  MsgDecreasePositionMargin,
+  MsgIncreasePositionMargin,
+  MsgCreateDerivativeLimitOrder,
+  MsgCreateDerivativeMarketOrder,
+} from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
+import { toV2DecWire, toV2DecProtoJson } from './trading.js'
 import type { JsonValue, MessageType } from '@protobuf-ts/runtime'
+import type { OrderData } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
+import type {
+  OrderInfo,
+  SpotOrder,
+  DerivativeOrder,
+} from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/order_pb'
 import type { OrderType } from './trading.js'
-import type { FieldKind } from './define-message.js'
 import type { Coin, EncodedMsg } from '../types/index.js'
 
 const PROTO_PACKAGE = 'injective.exchange.v2.'
 const AMINO_PREFIX = 'exchange/v2/'
-
-const ANY_ORDER_MASK = 1
 
 const HAS_INTEGERS = 'it has integer fields'
 const HAS_DECIMALS = 'it has a decimal field'
@@ -88,71 +106,6 @@ export type BatchUpdateOrdersRequest = {
   readonly derivativeMarketOrdersToCreate?: readonly DerivativeOrderRequest[]
 }
 
-type OrderInfoMessage = {
-  readonly subaccountId: string
-  readonly feeRecipient: string
-  readonly price: string
-  readonly quantity: string
-  readonly cid: string
-}
-
-type SpotOrderMessage = {
-  readonly marketId: string
-  readonly orderInfo: OrderInfoMessage
-  readonly orderType: OrderType
-  readonly triggerPrice: string
-  readonly expirationBlock: bigint
-}
-
-type DerivativeOrderMessage = SpotOrderMessage & { readonly margin: string }
-
-type OrderDataMessage = {
-  readonly marketId: string
-  readonly subaccountId: string
-  readonly orderHash: string
-  readonly orderMask: number
-  readonly cid: string
-}
-
-type CreateSpotOrderMessage = {
-  readonly sender: string
-  readonly order: SpotOrderMessage
-}
-
-type CreateDerivativeOrderMessage = {
-  readonly sender: string
-  readonly order: DerivativeOrderMessage
-}
-
-type CancelSpotOrderMessage = {
-  readonly sender: string
-  readonly marketId: string
-  readonly subaccountId: string
-  readonly orderHash: string
-  readonly cid: string
-}
-
-type CancelDerivativeOrderMessage = CancelSpotOrderMessage & {
-  readonly orderMask: number
-}
-
-type BatchUpdateOrdersMessage = {
-  readonly sender: string
-  readonly subaccountId: string
-  readonly spotMarketIdsToCancelAll: readonly string[]
-  readonly derivativeMarketIdsToCancelAll: readonly string[]
-  readonly spotOrdersToCancel: readonly OrderDataMessage[]
-  readonly derivativeOrdersToCancel: readonly OrderDataMessage[]
-  readonly spotOrdersToCreate: readonly SpotOrderMessage[]
-  readonly derivativeOrdersToCreate: readonly DerivativeOrderMessage[]
-  readonly binaryOptionsOrdersToCancel: readonly OrderDataMessage[]
-  readonly binaryOptionsMarketIdsToCancelAll: readonly string[]
-  readonly binaryOptionsOrdersToCreate: readonly DerivativeOrderMessage[]
-  readonly spotMarketOrdersToCreate: readonly SpotOrderMessage[]
-  readonly derivativeMarketOrdersToCreate: readonly DerivativeOrderMessage[]
-  readonly binaryOptionsMarketOrdersToCreate: readonly DerivativeOrderMessage[]
-}
-
 type DecFormat = (human: string) => string
 
 type EncodeParams<Message extends object> = {
@@ -160,225 +113,6 @@ type EncodeParams<Message extends object> = {
   readonly toMessage: (toDec: DecFormat) => Message
   readonly eip712V1UnsupportedReason?: string
 }
-
-const ORDER_TYPE = {
-  enumInfo: [`${PROTO_PACKAGE}OrderType`, ORDER_TYPE_NAMES],
-} as const satisfies FieldKind
-
-const CoinType = /* @__PURE__ */ defineMessage<Coin>(
-  'cosmos.base.v1beta1.Coin',
-  [
-    [1, 'denom', 'string'],
-    [2, 'amount', 'string'],
-  ],
-)
-
-const OrderInfoType = /* @__PURE__ */ defineMessage<OrderInfoMessage>(
-  'injective.exchange.v2.OrderInfo',
-  [
-    [1, 'subaccount_id', 'string'],
-    [2, 'fee_recipient', 'string'],
-    [3, 'price', 'string'],
-    [4, 'quantity', 'string'],
-    [5, 'cid', 'string'],
-  ],
-)
-
-const SpotOrderType = /* @__PURE__ */ defineMessage<SpotOrderMessage>(
-  'injective.exchange.v2.SpotOrder',
-  [
-    [1, 'market_id', 'string'],
-    [2, 'order_info', () => OrderInfoType],
-    [3, 'order_type', ORDER_TYPE],
-    [4, 'trigger_price', 'string'],
-    [5, 'expiration_block', 'int64'],
-  ],
-)
-
-const DerivativeOrderType =
-  /* @__PURE__ */ defineMessage<DerivativeOrderMessage>(
-    'injective.exchange.v2.DerivativeOrder',
-    [
-      [1, 'market_id', 'string'],
-      [2, 'order_info', () => OrderInfoType],
-      [3, 'order_type', ORDER_TYPE],
-      [4, 'margin', 'string'],
-      [5, 'trigger_price', 'string'],
-      [6, 'expiration_block', 'int64'],
-    ],
-  )
-
-const OrderDataType = /* @__PURE__ */ defineMessage<OrderDataMessage>(
-  'injective.exchange.v2.OrderData',
-  [
-    [1, 'market_id', 'string'],
-    [2, 'subaccount_id', 'string'],
-    [3, 'order_hash', 'string'],
-    [4, 'order_mask', 'int32'],
-    [5, 'cid', 'string'],
-  ],
-)
-
-const MsgDeposit = /* @__PURE__ */ defineMessage<SubaccountFundsRequest>(
-  'injective.exchange.v2.MsgDeposit',
-  [
-    [1, 'sender', 'string'],
-    [2, 'subaccount_id', 'string'],
-    [3, 'amount', () => CoinType],
-  ],
-)
-
-const MsgWithdraw = /* @__PURE__ */ defineMessage<SubaccountFundsRequest>(
-  'injective.exchange.v2.MsgWithdraw',
-  [
-    [1, 'sender', 'string'],
-    [2, 'subaccount_id', 'string'],
-    [3, 'amount', () => CoinType],
-  ],
-)
-
-const MsgSubaccountTransfer =
-  /* @__PURE__ */ defineMessage<SubaccountTransferRequest>(
-    'injective.exchange.v2.MsgSubaccountTransfer',
-    [
-      [1, 'sender', 'string'],
-      [2, 'source_subaccount_id', 'string'],
-      [3, 'destination_subaccount_id', 'string'],
-      [4, 'amount', () => CoinType],
-    ],
-  )
-
-const MsgExternalTransfer =
-  /* @__PURE__ */ defineMessage<SubaccountTransferRequest>(
-    'injective.exchange.v2.MsgExternalTransfer',
-    [
-      [1, 'sender', 'string'],
-      [2, 'source_subaccount_id', 'string'],
-      [3, 'destination_subaccount_id', 'string'],
-      [4, 'amount', () => CoinType],
-    ],
-  )
-
-const MsgCreateSpotLimitOrder =
-  /* @__PURE__ */ defineMessage<CreateSpotOrderMessage>(
-    'injective.exchange.v2.MsgCreateSpotLimitOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'order', () => SpotOrderType],
-    ],
-  )
-
-const MsgCreateSpotMarketOrder =
-  /* @__PURE__ */ defineMessage<CreateSpotOrderMessage>(
-    'injective.exchange.v2.MsgCreateSpotMarketOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'order', () => SpotOrderType],
-    ],
-  )
-
-const MsgCreateDerivativeLimitOrder =
-  /* @__PURE__ */ defineMessage<CreateDerivativeOrderMessage>(
-    'injective.exchange.v2.MsgCreateDerivativeLimitOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'order', () => DerivativeOrderType],
-    ],
-  )
-
-const MsgCreateDerivativeMarketOrder =
-  /* @__PURE__ */ defineMessage<CreateDerivativeOrderMessage>(
-    'injective.exchange.v2.MsgCreateDerivativeMarketOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'order', () => DerivativeOrderType],
-    ],
-  )
-
-const MsgCancelSpotOrder =
-  /* @__PURE__ */ defineMessage<CancelSpotOrderMessage>(
-    'injective.exchange.v2.MsgCancelSpotOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'market_id', 'string'],
-      [3, 'subaccount_id', 'string'],
-      [4, 'order_hash', 'string'],
-      [5, 'cid', 'string'],
-    ],
-  )
-
-const MsgCancelDerivativeOrder =
-  /* @__PURE__ */ defineMessage<CancelDerivativeOrderMessage>(
-    'injective.exchange.v2.MsgCancelDerivativeOrder',
-    [
-      [1, 'sender', 'string'],
-      [2, 'market_id', 'string'],
-      [3, 'subaccount_id', 'string'],
-      [4, 'order_hash', 'string'],
-      [5, 'order_mask', 'int32'],
-      [6, 'cid', 'string'],
-    ],
-  )
-
-const MsgIncreasePositionMargin =
-  /* @__PURE__ */ defineMessage<PositionMarginRequest>(
-    'injective.exchange.v2.MsgIncreasePositionMargin',
-    [
-      [1, 'sender', 'string'],
-      [2, 'source_subaccount_id', 'string'],
-      [3, 'destination_subaccount_id', 'string'],
-      [4, 'market_id', 'string'],
-      [5, 'amount', 'string'],
-    ],
-  )
-
-const MsgDecreasePositionMargin =
-  /* @__PURE__ */ defineMessage<PositionMarginRequest>(
-    'injective.exchange.v2.MsgDecreasePositionMargin',
-    [
-      [1, 'sender', 'string'],
-      [2, 'source_subaccount_id', 'string'],
-      [3, 'destination_subaccount_id', 'string'],
-      [4, 'market_id', 'string'],
-      [5, 'amount', 'string'],
-    ],
-  )
-
-const MsgBatchUpdateOrders =
-  /* @__PURE__ */ defineMessage<BatchUpdateOrdersMessage>(
-    'injective.exchange.v2.MsgBatchUpdateOrders',
-    [
-      [1, 'sender', 'string'],
-      [2, 'subaccount_id', 'string'],
-      [3, 'spot_market_ids_to_cancel_all', 'string', 'repeated'],
-      [4, 'derivative_market_ids_to_cancel_all', 'string', 'repeated'],
-      [5, 'spot_orders_to_cancel', () => OrderDataType, 'repeated'],
-      [6, 'derivative_orders_to_cancel', () => OrderDataType, 'repeated'],
-      [7, 'spot_orders_to_create', () => SpotOrderType, 'repeated'],
-      [8, 'derivative_orders_to_create', () => DerivativeOrderType, 'repeated'],
-      [9, 'binary_options_orders_to_cancel', () => OrderDataType, 'repeated'],
-      [10, 'binary_options_market_ids_to_cancel_all', 'string', 'repeated'],
-      [
-        11,
-        'binary_options_orders_to_create',
-        () => DerivativeOrderType,
-        'repeated',
-      ],
-      [12, 'spot_market_orders_to_create', () => SpotOrderType, 'repeated'],
-      [
-        13,
-        'derivative_market_orders_to_create',
-        () => DerivativeOrderType,
-        'repeated',
-      ],
-      [
-        14,
-        'binary_options_market_orders_to_create',
-        () => DerivativeOrderType,
-        'repeated',
-      ],
-    ],
-  )
 
 const toJsonFields = (json: JsonValue): Record<string, unknown> =>
   json as Record<string, unknown>
@@ -429,7 +163,7 @@ const toOrderInfo = (
     feeRecipient = '',
   }: SpotOrderRequest,
   toDec: DecFormat,
-): OrderInfoMessage => ({
+): OrderInfo => ({
   cid,
   subaccountId,
   feeRecipient,
@@ -437,10 +171,7 @@ const toOrderInfo = (
   quantity: toDec(quantity),
 })
 
-const toSpotOrder = (
-  order: SpotOrderRequest,
-  toDec: DecFormat,
-): SpotOrderMessage => ({
+const toSpotOrder = (order: SpotOrderRequest, toDec: DecFormat): SpotOrder => ({
   marketId: order.marketId,
   orderInfo: toOrderInfo(order, toDec),
   orderType: order.orderType,
@@ -452,7 +183,7 @@ const toSpotOrder = (
 const toDerivativeOrder = (
   order: DerivativeOrderRequest,
   toDec: DecFormat,
-): DerivativeOrderMessage => ({
+): DerivativeOrder => ({
   ...toSpotOrder(order, toDec),
   margin: toDec(order.margin),
 })
@@ -462,12 +193,12 @@ const toOrderData = ({
   subaccountId,
   cid = '',
   orderHash = '',
-}: OrderToCancel): OrderDataMessage => ({
+}: OrderToCancel): OrderData => ({
   cid,
   marketId,
   orderHash,
   subaccountId,
-  orderMask: ANY_ORDER_MASK,
+  orderMask: OrderMask.ANY,
 })
 
 export const encodeDeposit = (request: SubaccountFundsRequest): EncodedMsg =>
@@ -614,8 +345,8 @@ export const encodeBatchUpdateOrders = ({
       return {
         sender,
         subaccountId: hasCancelAll ? subaccountId : '',
-        spotMarketIdsToCancelAll,
-        derivativeMarketIdsToCancelAll,
+        spotMarketIdsToCancelAll: [...spotMarketIdsToCancelAll],
+        derivativeMarketIdsToCancelAll: [...derivativeMarketIdsToCancelAll],
         spotOrdersToCancel: spotOrdersToCancel.map(toOrderData),
         derivativeOrdersToCancel: derivativeOrdersToCancel.map(toOrderData),
         spotOrdersToCreate: toSpotOrders(spotOrdersToCreate),

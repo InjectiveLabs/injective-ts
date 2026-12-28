@@ -1,10 +1,12 @@
+import { StreamOrderbookUpdateRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toOrderbookUpdate } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
 import { parseUserInput } from '../../errors/index.js'
 import { syncOrderbook } from '../trading/syncOrderbook.js'
-import { ORDERBOOK_UPDATES } from './derivatives-service.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import type { DerivativeOrderbook } from './types.js'
@@ -53,13 +55,18 @@ export const subscribeOrderbook = (
     createOrderbookRequestSchema(),
     request,
   )
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    context[CLIENT_INTERNAL].transports.indexer,
+  )
+  const message = StreamOrderbookUpdateRequest.create({ marketIds: [marketId] })
 
   return syncOrderbook(
     context,
     {
       depth,
       marketId,
-      method: ORDERBOOK_UPDATES,
+      openStream: (rpcOptions) =>
+        client.streamOrderbookUpdate(message, rpcOptions),
       markets: derivativeMarkets,
       toUpdate: toOrderbookUpdate,
       fetchSnapshot: fetchOrderbook,

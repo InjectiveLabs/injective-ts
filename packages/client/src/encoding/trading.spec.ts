@@ -26,7 +26,6 @@ import {
   toV2DecWire,
   roundUpToTick,
   roundDownToTick,
-  ORDER_TYPE_NAMES,
   toV2DecProtoJson,
   chainQuoteToHuman,
   assertTickMultiple,
@@ -139,16 +138,24 @@ describe('subaccounts', () => {
 })
 
 describe('order types', () => {
-  it('has the numbers and the names of the chain', () => {
-    const names = Object.values(OrderType).map((type) => [
-      type,
-      ORDER_TYPE_NAMES[type],
-    ])
+  it('matches the chain enum values', () => {
+    expect(OrderType).toEqual({
+      buy: GeneratedOrderType.BUY,
+      sell: GeneratedOrderType.SELL,
+      stopBuy: GeneratedOrderType.STOP_BUY,
+      stopSell: GeneratedOrderType.STOP_SELL,
+      takeBuy: GeneratedOrderType.TAKE_BUY,
+      takeSell: GeneratedOrderType.TAKE_SELL,
+      buyPostOnly: GeneratedOrderType.BUY_PO,
+      sellPostOnly: GeneratedOrderType.SELL_PO,
+      buyAtomic: GeneratedOrderType.BUY_ATOMIC,
+      sellAtomic: GeneratedOrderType.SELL_ATOMIC,
+    })
 
-    expect(names).toEqual(
-      Object.entries(GeneratedOrderType)
-        .filter(([, type]) => typeof type === 'number' && type !== 0)
-        .map(([name, type]) => [type, name]),
+    expect(Object.values(OrderType)).toEqual(
+      Object.values(GeneratedOrderType).filter(
+        (type): type is number => typeof type === 'number' && type !== 0,
+      ),
     )
   })
 })

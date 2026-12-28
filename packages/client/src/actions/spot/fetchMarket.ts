@@ -1,9 +1,11 @@
 import * as v from 'valibot'
-import { MARKET } from './spot-service.js'
+import { MarketRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
 import { toSpotMarket } from './normalize.js'
-import { callIndexer } from '../trading/callIndexer.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { createMarketIdSchema } from '../trading/schemas.js'
 import { isUnknownMarket } from '../trading/isUnknownMarket.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
   makeErrorGuard,
@@ -53,9 +55,17 @@ export const fetchMarket = async (
   options?: RequestOptions,
 ): Promise<SpotMarket | undefined> => {
   const input = parseUserInput(createRequestSchema(), request)
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveSpotExchangeRPCClient(
+    internals.transports.indexer,
+  )
+  const message = MarketRequest.create(input)
 
   try {
-    const { market } = await callIndexer(context, MARKET, input, options)
+    const { market } = await executeGrpcRead(
+      (rpcOptions) => client.market(message, rpcOptions).response,
+      resolveReadOptions(internals, options),
+    )
 
     return market && toSpotMarket(market)
   } catch (error) {

@@ -1,7 +1,5 @@
-import { createInput } from './callIndexer.js'
 import { StreamError } from '../../errors/index.js'
 import { retryTransient } from './retryTransient.js'
-import { CLIENT_INTERNAL } from '../../types/index.js'
 import { limitDepth, sortOrderbook, applyOrderbookUpdate } from './orderbook.js'
 import {
   sleep,
@@ -10,7 +8,7 @@ import {
   createGrpcStreamSubscription,
 } from '../../transport/index.js'
 import type { MarketCache } from './marketCache.js'
-import type { IndexerMethod } from './callIndexer.js'
+import type { OpenGrpcStream } from '../../transport/index.js'
 import type { Orderbook, OrderbookUpdate } from './orderbook.js'
 import type {
   Subscription,
@@ -23,10 +21,9 @@ export type SyncOrderbookParams<Message, Market, Book extends Orderbook> = {
   readonly marketId: string
   readonly depth?: number
   readonly markets: MarketCache<Market>
-  readonly method: IndexerMethod<
-    { readonly marketIds: readonly string[] },
-    { readonly orderbookLevelUpdates?: Message }
-  >
+  readonly openStream: OpenGrpcStream<{
+    readonly orderbookLevelUpdates?: Message
+  }>
   readonly toUpdate: (message: Message, market: Market) => OrderbookUpdate
   readonly fetchSnapshot: (
     context: TransportContext,
@@ -49,8 +46,7 @@ type OrderbookEvents = {
 const STARTUP_RESYNC_DELAY_MS = 2_000
 
 const createOrderbookEvents = <Message, Market, Book extends Orderbook>(
-  context: TransportContext,
-  { method, marketId, toUpdate }: SyncOrderbookParams<Message, Market, Book>,
+  { toUpdate, openStream }: SyncOrderbookParams<Message, Market, Book>,
   market: Market,
   options: SubscribeOptions,
 ): OrderbookEvents => {
@@ -67,9 +63,7 @@ const createOrderbookEvents = <Message, Market, Book extends Orderbook>(
         )
       }
       const updates = createGrpcStreamSubscription({
-        descriptor: method,
-        input: createInput(method, { marketIds: [marketId] }),
-        transport: context[CLIENT_INTERNAL].transports.indexer,
+        openStream,
         map: ({ orderbookLevelUpdates: message }): undefined => {
           if (message) {
             emit({
@@ -118,12 +112,11 @@ export const syncOrderbook = <Message, Market, Book extends Orderbook>(
         () => markets.get(context, marketId, { signal, headers }),
         retryOptions,
       )
-      const { events, isCurrent } = createOrderbookEvents(
-        context,
-        params,
-        market,
-        { ...options, signal, maxBufferSize: DEFAULT_MAX_BUFFER_SIZE },
-      )
+      const { events, isCurrent } = createOrderbookEvents(params, market, {
+        ...options,
+        signal,
+        maxBufferSize: DEFAULT_MAX_BUFFER_SIZE,
+      })
       let orderbook: Book | undefined
       let loadedConnectionId: number | undefined
       let isContinuous = false

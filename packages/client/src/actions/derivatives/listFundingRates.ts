@@ -1,10 +1,12 @@
 import * as v from 'valibot'
+import { FundingRatesRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
+import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toFundingRate } from './normalize.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
-import { callIndexer } from '../trading/callIndexer.js'
-import { FUNDING_RATES } from './derivatives-service.js'
 import { createMarketIdSchema } from '../trading/schemas.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   paginateByOffset,
   createOffsetPaginationEntries,
@@ -55,17 +57,20 @@ export const listFundingRates = (
 ): Paginated<FundingRate> => {
   const { cursor, ...query } = parseUserInput(createRequestSchema(), request)
   const { marketId } = query
+  const internals = context[CLIENT_INTERNAL]
+  const client = new InjectiveDerivativeExchangeRPCClient(
+    internals.transports.indexer,
+  )
 
   return paginateByOffset(context, {
     query,
     cursor,
     method: 'derivatives.listFundingRates',
     fetchItems: async (page) => {
-      const { fundingRates } = await callIndexer(
-        context,
-        FUNDING_RATES,
-        { ...page, marketId },
-        options,
+      const message = FundingRatesRequest.create({ ...page, marketId })
+      const { fundingRates } = await executeGrpcRead(
+        (rpcOptions) => client.fundingRates(message, rpcOptions).response,
+        resolveReadOptions(internals, options),
       )
 
       return fundingRates
