@@ -88,7 +88,10 @@ export type OrderTerms = {
 export type LimitOrderInput = OrderTerms &
   OrderMargin & {
     readonly orderType: DerivativeLimitOrderType
-    /** The block height at which the order is canceled. Never when omitted. */
+    /**
+     * The block height at which the order is canceled. Never when omitted.
+     * Required to sign with EIP-712 V1.
+     */
     readonly expirationBlock?: bigint
   }
 

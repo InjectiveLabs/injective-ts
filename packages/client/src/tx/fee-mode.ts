@@ -3,6 +3,7 @@ import { requireGateway } from './run.js'
 import { fetchAccountInfo } from './gas.js'
 import { throwIfAborted } from './async.js'
 import { sleep } from '../transport/index.js'
+import { toRecoveryId } from '../encoding/eip712.js'
 import { normalizeAddress } from '../encoding/address.js'
 import { getFeePayer, prepareTxPrerequisites } from './gateway.js'
 import {
@@ -199,7 +200,11 @@ const createCoSign =
       )
     }
 
-    return signature
+    return account.type === 'eip712'
+      ? signature.map((byte, index) =>
+          index === EIP712_SIGNATURE_LENGTH - 1 ? toRecoveryId(byte) : byte,
+        )
+      : signature
   }
 
 export const resolvePayer = async (

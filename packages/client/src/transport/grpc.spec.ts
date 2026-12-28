@@ -239,6 +239,17 @@ describe('executeGrpcRead', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
+  it('reports HTTP 501 as unimplemented, without a retry', async () => {
+    const listener = inTurn((_request, response) => {
+      response.writeHead(501).end()
+    })
+    const error = await readBalance(await startServer(listener)).catch((e) => e)
+
+    expect(error).toBeInstanceOf(GrpcTransportError)
+    expect(error).toMatchObject({ status: 501, code: 'UNIMPLEMENTED' })
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
   it('does not retry other failures', async () => {
     const listener = inTurn(respondStatus(5))
 

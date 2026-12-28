@@ -50,7 +50,10 @@ export type SpotOrderRequest = {
 
 export type SpotLimitOrderRequest = SpotOrderRequest & {
   readonly orderType: SpotLimitOrderType
-  /** The block height at which the order is canceled. Never when omitted. */
+  /**
+   * The block height at which the order is canceled. Never when omitted.
+   * Required to sign with EIP-712 V1.
+   */
   readonly expirationBlock?: bigint
 }
 

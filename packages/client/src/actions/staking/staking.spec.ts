@@ -16,17 +16,17 @@ import {
   createTestChain,
 } from '../testing.js'
 import {
+  hashTypedData,
+  ethToInjective,
+  injectiveToEth,
+  buildEip712V1TypedData,
+} from '../../encoding/index.js'
+import {
   ValidationError,
   GrpcTransportError,
   HttpTransportError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
-import {
-  ethToInjective,
-  injectiveToEth,
-  buildEip712V1TypedData,
-  buildEip712V2TypedData,
-} from '../../encoding/index.js'
 import {
   staking,
   delegate,
@@ -693,18 +693,20 @@ describe('prepare', () => {
     })
   })
 
-  it('only supports cancelling an unbonding with EIP-712 V2', async () => {
-    const cancel = await prepareCancelUnbonding(reader, {
+  it('hashes the EIP-712 V1 of cancelling an unbonding like the chain', async () => {
+    const msg = await prepareCancelUnbonding(reader, {
       ...request,
       creationHeight: 9n,
     })
-    const stake = await prepareDelegate(reader, request)
+    const typedData = buildEip712V1TypedData(v1Params(msg))
 
-    expect(() => buildEip712V1TypedData(v1Params(cancel))).toThrow(
-      /MsgCancelUnbondingDelegation.*Use V2/,
+    expect(typedData.types.MsgValue).toContainEqual({
+      name: 'creation_height',
+      type: 'int64',
+    })
+    expect(Buffer.from(hashTypedData(typedData)).toString('hex')).toBe(
+      '5a4ce2d58323fa36b4da9a1198485aa9116be4a5198c813b8039caea97a176e4',
     )
-    expect(() => buildEip712V2TypedData(v1Params(cancel))).not.toThrow()
-    expect(() => buildEip712V1TypedData(v1Params(stake))).not.toThrow()
   })
 
   it.each([

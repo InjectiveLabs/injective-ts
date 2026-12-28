@@ -29,9 +29,14 @@ export type EncodedMsg = {
   readonly toProtoJson?: () => Record<string, unknown>
   /**
    * Why the chain could not verify an EIP-712 V1 signature of the message, e.g.
-   * `it has integer fields`. Signing it with V1 throws a `ValidationError`.
+   * `it has a decimal field`. Signing it with V1 throws a `ValidationError`.
    */
   readonly eip712V1UnsupportedReason?: string
+  /**
+   * EIP-712 V1 types of fields whose JSON shape does not tell their chain type
+   * (for example 64-bit integers encoded as strings).
+   */
+  readonly eip712V1FieldTypes?: Readonly<Record<string, string>>
 }
 
 export type RequestOptions = {

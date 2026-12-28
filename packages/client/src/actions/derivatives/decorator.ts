@@ -296,7 +296,7 @@ export type DerivativesReadActions = {
    * The price and the quantity are rounded to the tick sizes of the market, unless
    * `strictTick` or `skipRounding` is set. The price of a buy order is rounded
    * down and the one of a sell order up, so it is never worse than asked for. The
-   * quantity is rounded down.
+   * quantity is rounded down. Pass `expirationBlock` to sign with EIP-712 V1.
    *
    * @example
    * ```ts
@@ -451,7 +451,7 @@ export type DerivativesWriteActions = {
    * The price and the quantity are rounded to the tick sizes of the market, unless
    * `strictTick` or `skipRounding` is set. The price of a buy order is rounded
    * down and the one of a sell order up, so it is never worse than asked for. The
-   * quantity is rounded down.
+   * quantity is rounded down. Pass `expirationBlock` to sign with EIP-712 V1.
    *
    * A transaction that was sent but is not seen in a block in time is an
    * `AmbiguousBroadcastError`, never a `TimeoutError` or a

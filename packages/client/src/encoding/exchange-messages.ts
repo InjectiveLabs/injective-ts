@@ -28,8 +28,18 @@ import type { Coin, EncodedMsg } from '../types/index.js'
 const PROTO_PACKAGE = 'injective.exchange.v2.'
 const AMINO_PREFIX = 'exchange/v2/'
 
-const HAS_INTEGERS = 'it has integer fields'
+const NO_EXPIRATION_BLOCK = 'it has no expiration block'
 const HAS_DECIMALS = 'it has a decimal field'
+const BATCH_FIELDS = 'its batch fields can not be typed in V1'
+
+const LIMIT_ORDER_V1_FIELD_TYPES = {
+  order_type: 'int32',
+  expiration_block: 'int64',
+} as const
+
+const CANCEL_ORDER_V1_FIELD_TYPES = {
+  order_mask: 'int32',
+} as const
 
 export type SubaccountFundsRequest = {
   readonly sender: string
@@ -112,6 +122,7 @@ type EncodeParams<Message extends object> = {
   readonly type: MessageType<Message>
   readonly toMessage: (toDec: DecFormat) => Message
   readonly eip712V1UnsupportedReason?: string
+  readonly eip712V1FieldTypes?: Readonly<Record<string, string>>
 }
 
 const toJsonFields = (json: JsonValue): Record<string, unknown> =>
@@ -123,6 +134,7 @@ const toDecProtoJson = (human: string): string =>
 const encodeExchangeMsg = <Message extends object>({
   type,
   toMessage,
+  eip712V1FieldTypes,
   eip712V1UnsupportedReason,
 }: EncodeParams<Message>): EncodedMsg => {
   const typeUrl = `/${type.typeName}`
@@ -148,6 +160,7 @@ const encodeExchangeMsg = <Message extends object>({
         }),
       ),
     }),
+    ...(eip712V1FieldTypes !== undefined && { eip712V1FieldTypes }),
     ...(eip712V1UnsupportedReason !== undefined && {
       eip712V1UnsupportedReason,
     }),
@@ -179,6 +192,15 @@ const toSpotOrder = (order: SpotOrderRequest, toDec: DecFormat): SpotOrder => ({
   triggerPrice: toDec(order.triggerPrice ?? '0'),
   expirationBlock: order.expirationBlock ?? 0n,
 })
+
+/**
+ * The chain always declares the type of the expiration block, but leaves a zero
+ * out of the value, so that nothing can be verified without one.
+ */
+const findLimitOrderV1UnsupportedReason = ({
+  expirationBlock,
+}: SpotOrderRequest): string | undefined =>
+  expirationBlock ? undefined : NO_EXPIRATION_BLOCK
 
 const toDerivativeOrder = (
   order: DerivativeOrderRequest,
@@ -238,7 +260,8 @@ export const encodeCreateSpotLimitOrder = (
       sender: request.sender,
       order: toSpotOrder(request.order, toDec),
     }),
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1FieldTypes: LIMIT_ORDER_V1_FIELD_TYPES,
+    eip712V1UnsupportedReason: findLimitOrderV1UnsupportedReason(request.order),
   })
 
 export const encodeCreateSpotMarketOrder = (
@@ -250,7 +273,7 @@ export const encodeCreateSpotMarketOrder = (
       sender: request.sender,
       order: toSpotOrder(request.order, toDec),
     }),
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1UnsupportedReason: NO_EXPIRATION_BLOCK,
   })
 
 export const encodeCancelSpotOrder = (
@@ -262,6 +285,7 @@ export const encodeCancelSpotOrder = (
       sender: request.sender,
       ...toOrderData(request),
     }),
+    eip712V1FieldTypes: CANCEL_ORDER_V1_FIELD_TYPES,
   })
 
 export const encodeCreateDerivativeLimitOrder = (
@@ -273,7 +297,8 @@ export const encodeCreateDerivativeLimitOrder = (
       sender: request.sender,
       order: toDerivativeOrder(request.order, toDec),
     }),
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1FieldTypes: LIMIT_ORDER_V1_FIELD_TYPES,
+    eip712V1UnsupportedReason: findLimitOrderV1UnsupportedReason(request.order),
   })
 
 export const encodeCreateDerivativeMarketOrder = (
@@ -285,7 +310,7 @@ export const encodeCreateDerivativeMarketOrder = (
       sender: request.sender,
       order: toDerivativeOrder(request.order, toDec),
     }),
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1UnsupportedReason: NO_EXPIRATION_BLOCK,
   })
 
 export const encodeCancelDerivativeOrder = (
@@ -297,7 +322,7 @@ export const encodeCancelDerivativeOrder = (
       sender: request.sender,
       ...toOrderData(request),
     }),
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1FieldTypes: CANCEL_ORDER_V1_FIELD_TYPES,
   })
 
 export const encodeIncreasePositionMargin = (
@@ -361,6 +386,6 @@ export const encodeBatchUpdateOrders = ({
         binaryOptionsMarketOrdersToCreate: [],
       }
     },
-    eip712V1UnsupportedReason: HAS_INTEGERS,
+    eip712V1UnsupportedReason: BATCH_FIELDS,
   })
 }

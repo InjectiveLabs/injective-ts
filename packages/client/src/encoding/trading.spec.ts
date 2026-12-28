@@ -8,6 +8,7 @@ import {
 import { stringifyGoJson } from './json.js'
 import { ethToInjective } from './address.js'
 import { serializeStdSignDoc } from './amino.js'
+import { hashTypedData, buildEip712V1TypedData } from './eip712.js'
 import {
   ChainError,
   ValidationError,
@@ -594,7 +595,24 @@ const V1_MESSAGES = [
   'MsgSubaccountTransfer',
   'MsgExternalTransfer',
   'MsgCancelSpotOrder',
+  'MsgCreateSpotLimitOrder',
+  'MsgCancelDerivativeOrder',
+  'MsgCreateDerivativeLimitOrder',
 ]
+
+const toV1TypedData = (...msgs: EncodedMsg[]) =>
+  buildEip712V1TypedData({
+    msgs,
+    sequence: 2n,
+    accountNumber: 1n,
+    timeoutHeight: 9n,
+    typedDataChainId: 1,
+    chainId: 'injective-1',
+    fee: { gas: 200_000n, amount: [{ denom: 'inj', amount: '64' }] },
+  })
+
+const hashV1 = (...msgs: EncodedMsg[]): string =>
+  Buffer.from(hashTypedData(toV1TypedData(...msgs))).toString('hex')
 
 const toSignedV2 = (msg: EncodedMsg): string =>
   stringifyGoJson(msg.toProtoJson?.())
@@ -639,6 +657,90 @@ describe('exchange messages', () => {
 
     expect(Object.keys(msg.toProtoJson?.() ?? {})).toEqual(['@type', ...names])
     expect(aminoNames).toEqual(names.filter((key) => aminoNames.includes(key)))
+  })
+})
+
+// The hashes are the ones that injective-core derives from the same bytes.
+describe('EIP-712 V1 of messages with integers', () => {
+  const cancel = { sender: SENDER, ...CANCEL_BY_HASH }
+
+  it.each([
+    [
+      'a spot order',
+      '11371e330983252b7f4c88070c079fa163c26f909c9ab1c1f4769c62d6994dd1',
+      encodeCreateSpotLimitOrder({
+        sender: SENDER,
+        order: { ...SPOT_ORDER, expirationBlock: 1n },
+      }),
+    ],
+    [
+      'a spot order with every field',
+      'a268611acc7e1591766c37ac097425036d8a2a3cd68e8bcd61e01fd338d7e23d',
+      encodeCreateSpotLimitOrder({ sender: SENDER, order: FULL_SPOT_ORDER }),
+    ],
+    [
+      'a derivative order',
+      '5b720424ceca1acce94c21b20face384d79d337da250d6277178f409883b8717',
+      encodeCreateDerivativeLimitOrder({ sender: SENDER, order: STOP_ORDER }),
+    ],
+    [
+      'the cancellation of a derivative order',
+      'a02b2112d0bb2bbe19673cb94999f7ad502ea20437099534029f4378e5458c9e',
+      encodeCancelDerivativeOrder(cancel),
+    ],
+    [
+      'the cancellation of a derivative order with a cid',
+      'aae1ef251a03a61d15581ef3f8beef796d366ae6b8e75fafb11799addfb59402',
+      encodeCancelDerivativeOrder({ ...cancel, cid: 'my-order' }),
+    ],
+  ])('hashes %s like the chain', (_name, expected, msg) => {
+    expect(hashV1(msg)).toBe(expected)
+  })
+
+  it('hashes several cancellations like the chain', () => {
+    expect(
+      hashV1(
+        encodeCancelDerivativeOrder(cancel),
+        encodeCancelDerivativeOrder({ ...cancel, marketId: MARKET_2 }),
+      ),
+    ).toBe('134d6e727af92c0546b9d4ee5c5e8ea5c0fb76a16cece795a39a97d161545533')
+  })
+
+  it.each([undefined, 0n])(
+    'refuses limit orders with the expiration block %s',
+    (expirationBlock) => {
+      for (const msg of [
+        encodeCreateSpotLimitOrder({
+          sender: SENDER,
+          order: { ...SPOT_ORDER, expirationBlock },
+        }),
+        encodeCreateDerivativeLimitOrder({
+          sender: SENDER,
+          order: { ...DERIVATIVE_ORDER, expirationBlock },
+        }),
+      ]) {
+        expect(() => toV1TypedData(msg)).toThrow(ValidationError)
+        expect(() => toV1TypedData(msg)).toThrow(
+          'it has no expiration block. Use V2',
+        )
+      }
+    },
+  )
+
+  it('infers string fields on custom messages without exchange or staking hints', () => {
+    const customMsg: EncodedMsg = {
+      typeUrl: '/custom.v1.MsgExample',
+      value: new Uint8Array(),
+      toAmino: () => ({
+        type: 'custom/MsgExample',
+        value: { order_type: 'limit', creation_height: 'v1' },
+      }),
+    }
+
+    expect(toV1TypedData(customMsg).types.MsgValue).toEqual([
+      { name: 'order_type', type: 'string' },
+      { name: 'creation_height', type: 'string' },
+    ])
   })
 })
 

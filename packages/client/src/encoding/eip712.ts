@@ -32,7 +32,8 @@ export type Eip712TxParams = {
 export type Eip712V1TxParams = Eip712TxParams & {
   /**
    * Types of the message value, starting at `MsgValue`. Inferred when omitted,
-   * which is not possible for messages with numbers or empty arrays.
+   * which is not possible for messages with empty arrays, or with untyped
+   * numeric fields.
    */
   readonly msgTypes?: Eip712Types
 }
@@ -156,6 +157,7 @@ const isSameShape = (a: Eip712Types, b: Eip712Types): boolean =>
 const inferV1Types = (
   value: Record<string, unknown>,
   typeName: string,
+  fieldTypes?: Readonly<Record<string, string>>,
 ): Record<string, readonly Eip712TypedDataField[]> => {
   const nestedTypes: Record<string, readonly Eip712TypedDataField[]> = {}
   const fields: Eip712TypedDataField[] = []
@@ -169,8 +171,11 @@ const inferV1Types = (
     const samples: unknown[] = Array.isArray(entry) ? entry : [entry]
     const suffix = Array.isArray(entry) ? '[]' : ''
     const [sample] = samples
+    const declaredType = fieldTypes?.[name]
 
-    if (typeof sample === 'string') {
+    if (declaredType) {
+      fields.push({ name, type: `${declaredType}${suffix}` })
+    } else if (typeof sample === 'string') {
       fields.push({ name, type: `string${suffix}` })
     } else if (typeof sample === 'boolean') {
       fields.push({ name, type: `bool${suffix}` })
@@ -178,12 +183,13 @@ const inferV1Types = (
       const parent = typeName === 'MsgValue' ? 'Type' : typeName
       const type = `${parent}${toPascalCase(name)}`
 
-      const types = inferV1Types(sample, type)
+      const types = inferV1Types(sample, type, fieldTypes)
 
       if (
         !samples.every(
           (other) =>
-            isRecord(other) && isSameShape(inferV1Types(other, type), types),
+            isRecord(other) &&
+            isSameShape(inferV1Types(other, type, fieldTypes), types),
         )
       ) {
         throw cannotInfer(name)
@@ -199,9 +205,13 @@ const inferV1Types = (
   return { [typeName]: fields, ...nestedTypes }
 }
 
-const inferV1MsgTypes = (msgs: readonly AminoMsg[]): Eip712Types => {
-  const [types = { MsgValue: [] }, ...otherTypes] = msgs.map(({ value }) =>
-    inferV1Types(value, 'MsgValue'),
+const inferV1MsgTypes = (
+  msgs: readonly EncodedMsg[],
+  aminoMsgs: readonly AminoMsg[],
+): Eip712Types => {
+  const [types = { MsgValue: [] }, ...otherTypes] = aminoMsgs.map(
+    ({ value }, index) =>
+      inferV1Types(value, 'MsgValue', msgs[index]?.eip712V1FieldTypes),
   )
 
   otherTypes.forEach((other, index) => {
@@ -282,7 +292,7 @@ export const buildEip712V1TypedData = ({
         { name: 'type', type: 'string' },
         { name: 'value', type: 'MsgValue' },
       ],
-      ...(msgTypes ?? inferV1MsgTypes(aminoMsgs)),
+      ...(msgTypes ?? inferV1MsgTypes(msgs, aminoMsgs)),
     },
     primaryType: 'Tx',
     domain: {
@@ -518,6 +528,17 @@ export const hashTypedData = ({
     ),
   )
 
+/** Wallets return 27 or 28, but the chain only recovers from 0 or 1. */
+export const toRecoveryId = (v: number): 0 | 1 => {
+  const recovery = v >= 27 ? v - 27 : v
+
+  if (recovery !== 0 && recovery !== 1) {
+    throw new SignerError(`Invalid signature recovery id: ${v}`)
+  }
+
+  return recovery
+}
+
 /**
  * Recovers the compressed public key of whoever signed the typed data. Always
  * check it against the expected address: a signature over other data recovers
@@ -535,11 +556,7 @@ export const recoverTypedDataPubKey = (
     throw new SignerError('Expected a 65-byte signature')
   }
 
-  const recovery = v >= 27 ? v - 27 : v
-
-  if (recovery !== 0 && recovery !== 1) {
-    throw new SignerError(`Invalid signature recovery id: ${v}`)
-  }
+  const recovery = toRecoveryId(v)
 
   try {
     return secp256k1.Signature.fromCompact(bytes.slice(0, 64))

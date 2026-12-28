@@ -262,8 +262,6 @@ export type StakingReadActions = {
    * batch it with others or to simulate it. Needs no signer when `delegator` is
    * given.
    *
-   * It can't be signed with EIP-712 V1, only with V2.
-   *
    * @example
    * ```ts
    * const msg = await client.staking.prepareCancelUnbonding({
@@ -410,7 +408,6 @@ export type StakingWriteActions = {
    * 'broadcast'`, once the node accepted it.
    *
    * The `creationHeight` is the one of an entry of `listUnbondingDelegations`.
-   * A signer that uses EIP-712 V1 can't sign it, only one that uses V2.
    *
    * A transaction that was sent but is not seen in a block in time is an
    * `AmbiguousBroadcastError`, never a `TimeoutError` or a

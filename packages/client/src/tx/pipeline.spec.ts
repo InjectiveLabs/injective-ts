@@ -112,6 +112,12 @@ const createKey = (seed: number) => {
   }
 }
 
+const withRecoveryId = (
+  signature: Uint8Array,
+  change: (v: number) => number,
+): Uint8Array =>
+  new Uint8Array([...signature.slice(0, 64), change(signature[64]!)])
+
 const USER = createKey(1)
 const PAYER = createKey(2)
 const GRANTER = createKey(3)
@@ -1840,8 +1846,66 @@ describe('fee payers', () => {
     expect(tx!.extension).toEqual({
       feePayer: PAYER.address,
       typedDataChainID: BigInt(NETWORK.ethereumChainId),
-      feePayerSig: PAYER.signRecoverable(hashTypedData(signed[0]!)),
+      feePayerSig: withRecoveryId(
+        PAYER.signRecoverable(hashTypedData(signed[0]!)),
+        (v) => v - 27,
+      ),
     })
+  })
+
+  // go-ethereum, which the chain recovers the payer with, rejects 27 and 28.
+  it.each([
+    ['v1', 27],
+    ['v1', 28],
+    ['v1', 0],
+    ['v1', 1],
+    ['v2', 27],
+    ['v2', 28],
+    ['v2', 0],
+    ['v2', 1],
+  ] as const)(
+    'sends the recovery id of an EIP-712 %s payer as 0 or 1, given %i',
+    async (eip712Version, v) => {
+      const signature = withRecoveryId(new Uint8Array(65).fill(28), () => v)
+      const original = signature.slice()
+      const payer = { type: 'feePayer', feePayer: PAYER.address } as const
+
+      for (const feeMode of [
+        { ...payer, coSign: async () => signature },
+        { ...payer, feePayerSignature: signature },
+      ]) {
+        const chain = createChain()
+        const { signer } = eip712Signer({ eip712Version })
+
+        await executeTransaction(createContext(chain, signer), MSGS, {
+          ...FIXED,
+          feeMode,
+        })
+
+        expect(chain.accepted[0]!.extension?.feePayerSig).toEqual(
+          withRecoveryId(original, () => v % 27),
+        )
+        expect(signature).toEqual(original)
+      }
+    },
+  )
+
+  it('rejects an EIP-712 payer signature with an invalid recovery id', async () => {
+    const chain = createChain()
+    const { signer } = eip712Signer()
+    const badSignature = withRecoveryId(new Uint8Array(65).fill(1), () => 29)
+
+    await expect(
+      executeTransaction(createContext(chain, signer), MSGS, {
+        ...FIXED,
+        feeMode: {
+          type: 'feePayer',
+          feePayer: PAYER.address,
+          feePayerSignature: badSignature,
+        },
+      }),
+    ).rejects.toThrow(SignerError)
+    expect(chain.accepted).toHaveLength(0)
   })
 
   it('accepts a signature made in advance, for exact terms only', async () => {

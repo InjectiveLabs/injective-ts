@@ -67,8 +67,6 @@ export const PrepareCancelUnbondingError = /* @__PURE__ */ makeErrorGuard(
  * batch it with others or to simulate it. Needs no signer when `delegator` is
  * given.
  *
- * It can't be signed with EIP-712 V1, only with V2.
- *
  * @example
  * ```ts
  * const msg = await prepareCancelUnbonding(client, {
@@ -116,6 +114,6 @@ export const prepareCancelUnbonding = async (
       type: 'cosmos-sdk/MsgCancelUnbondingDelegation',
       value: toJson(),
     }),
-    eip712V1UnsupportedReason: 'it has an integer field',
+    eip712V1FieldTypes: { creation_height: 'int64' },
   }
 }
