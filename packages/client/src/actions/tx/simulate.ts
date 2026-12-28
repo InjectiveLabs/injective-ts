@@ -4,11 +4,15 @@ import { simulateTransaction } from '../../tx/index.js'
 import {
   SignerError,
   TimeoutError,
+  AutosignError,
   makeErrorGuard,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AutosignVaultError,
   SequenceMismatchError,
+  AutosignNotReadyError,
+  AutosignIneligibleError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
 import type { TxMsgs } from './schemas.js'
@@ -18,19 +22,27 @@ import type { SimulateTxResult, SimulateTxOptions } from '../../types/index.js'
 export type SimulateError =
   | SignerError
   | TimeoutError
+  | AutosignError
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AutosignVaultError
   | SequenceMismatchError
+  | AutosignNotReadyError
+  | AutosignIneligibleError
   | UnexpectedResponseError
 
 export const SimulateError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   TimeoutError,
+  AutosignError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AutosignVaultError,
   SequenceMismatchError,
+  AutosignNotReadyError,
+  AutosignIneligibleError,
   UnexpectedResponseError,
 )
 

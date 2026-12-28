@@ -58,7 +58,8 @@ const toCoins = ({ amount: coins }: TxFee) =>
 
 /**
  * The key order is the chain's, not alphabetical. Integers are written by hand
- * because `JSON.stringify` only supports them up to 2^53.
+ * because `JSON.stringify` only supports them up to 2^53. The chain rebuilds the
+ * fee without its granter, so a signature over one would not verify.
  */
 const stringifyContext = ({
   fee,
@@ -72,7 +73,6 @@ const stringifyContext = ({
     `"amount":${stringifyGoJson(toCoins(fee))}`,
     `"gas":${fee.gas}`,
     ...(fee.payer ? [`"payer":${stringifyGoJson(fee.payer)}`] : []),
-    ...(fee.granter ? [`"granter":${stringifyGoJson(fee.granter)}`] : []),
   ]
   const fields = [
     `"account_number":${accountNumber}`,
@@ -216,11 +216,24 @@ const inferV1MsgTypes = (msgs: readonly AminoMsg[]): Eip712Types => {
   return types
 }
 
+export const assertEip712V1Support = (msgs: readonly EncodedMsg[]): void => {
+  msgs.forEach(({ typeUrl, eip712V1UnsupportedReason: reason }, index) => {
+    if (reason !== undefined) {
+      throw invalid(
+        `msgs.${index}`,
+        `EIP-712 V1 does not support ${typeUrl}: ${reason}. Use V2`,
+      )
+    }
+  })
+}
+
 /**
  * Builds the payload of EIP-712 V1, which is sent as
  * `SIGN_MODE_LEGACY_AMINO_JSON`. Prefer V2, which supports every message.
  *
  * `fee.payer` is the fee payer of the Web3 extension.
+ *
+ * @throws `ValidationError` for messages that need V2, whatever `msgTypes` says
  */
 export const buildEip712V1TypedData = ({
   fee,
@@ -239,6 +252,8 @@ export const buildEip712V1TypedData = ({
       'EIP-712 V1 does not support a fee granter. Use V2',
     )
   }
+
+  assertEip712V1Support(msgs)
 
   const aminoMsgs = msgs.map(toAminoMsg)
 

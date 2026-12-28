@@ -32,6 +32,7 @@ import type {
   SignDocBytes,
   CosmosAminoSigner,
   CosmosDirectSigner,
+  InjectiveTypedData,
 } from '../types/index.js'
 
 const ADDRESS = 'inj1rfjz7r3u8t65teavh5utquj3kwvsj983f4596g'
@@ -231,6 +232,30 @@ describe('fromViem', () => {
     expect(await signer.getAddress()).toBe(ETH_ADDRESS)
     expect(await signer.signTypedData(TYPED_DATA)).toBe(EIP712_V2_SIGNATURE)
     expect(signTypedData).toHaveBeenCalledExactlyOnceWith(TYPED_DATA)
+  })
+
+  it('passes a partial domain on as it is', async () => {
+    const typedData: InjectiveTypedData = {
+      ...TYPED_DATA,
+      types: {
+        ...TYPED_DATA.types,
+        EIP712Domain: [{ name: 'name', type: 'string' }],
+      },
+      domain: { name: 'TrueCurrent' },
+    }
+    const account = localAccount(vi.fn(async () => EIP712_V2_SIGNATURE))
+    const client = walletClient({
+      signTypedData: vi.fn(async () => EIP712_V2_SIGNATURE),
+    })
+
+    await fromViem(account).signTypedData(typedData)
+    await fromViem(client).signTypedData(typedData)
+
+    expect(account.signTypedData).toHaveBeenCalledExactlyOnceWith(typedData)
+    expect(client.signTypedData).toHaveBeenCalledExactlyOnceWith({
+      ...typedData,
+      account: client.account,
+    })
   })
 
   it('signs with a wallet client, passing its account on', async () => {
@@ -442,6 +467,38 @@ describe('fromOfflineSigner', () => {
     expect(bytesToHex(pubKey)).toBe(PUB_KEY)
   })
 
+  it.each(['direct', 'amino'] as const)(
+    'forwards signArbitrary in %s mode',
+    async (mode) => {
+      const wallet = {
+        ...directSigner(),
+        ...aminoSigner(),
+        signature: 'c2lnbmF0dXJl',
+        signArbitrary: vi.fn(async function (this: {
+          readonly signature: string
+        }) {
+          return { signature: this.signature }
+        }),
+      }
+      const signer = fromOfflineSigner(wallet, { mode })
+
+      expect(await signer.signArbitrary?.('injective-1', ADDRESS, 'text')).toBe(
+        'c2lnbmF0dXJl',
+      )
+      expect(wallet.signArbitrary).toHaveBeenCalledExactlyOnceWith(
+        'injective-1',
+        ADDRESS,
+        'text',
+      )
+    },
+  )
+
+  it('has no signArbitrary when the wallet has none', () => {
+    for (const signer of [directSigner(), aminoSigner()]) {
+      expect(fromOfflineSigner(signer)).not.toHaveProperty('signArbitrary')
+    }
+  })
+
   it('prefers direct unless told otherwise', () => {
     const dual = { ...directSigner(), ...aminoSigner() }
     const amino = fromOfflineSigner(dual, { mode: 'amino' })
@@ -502,12 +559,22 @@ describe('fromOfflineSigner', () => {
     ['code', { code: 4001, message: 'Nope' }],
   ])('recognizes a rejection by its %s', async (_, cause) => {
     const reject = throwing(cause)
-    const direct = fromOfflineSigner({ getAccounts, signDirect: reject })
-    const amino = fromOfflineSigner({ getAccounts, signAmino: reject })
+    const direct = fromOfflineSigner({
+      getAccounts,
+      signDirect: reject,
+      signArbitrary: reject,
+    })
+    const amino = fromOfflineSigner({
+      getAccounts,
+      signAmino: reject,
+      signArbitrary: reject,
+    })
 
     for (const run of [
       () => direct.signDirect(ADDRESS, SIGN_DOC),
       () => amino.signAmino(ADDRESS, STD_SIGN_DOC),
+      () => direct.signArbitrary?.('injective-1', ADDRESS, 'text'),
+      () => amino.signArbitrary?.('injective-1', ADDRESS, 'text'),
     ]) {
       const error = await catchError(run)
 

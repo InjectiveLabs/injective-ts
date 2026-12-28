@@ -6,13 +6,7 @@ import { toPayerInfo, resolvePayer } from './fee-mode.js'
 import { submitOnce, submitTxBytes } from './broadcast.js'
 import { signCosmosTx, signEip712Tx, signTypedData } from './signing.js'
 import { createFee, fetchAccountInfo, DEFAULT_GAS_PRICE } from './gas.js'
-import {
-  emit,
-  isNotFound,
-  createContent,
-  requireGateway,
-  reserveSequence,
-} from './run.js'
+import { emit, createContent, requireGateway, reserveSequence } from './run.js'
 import {
   findStale,
   resolveGasLimit,
@@ -20,6 +14,7 @@ import {
   resolveTimeoutHeight,
 } from './estimate.js'
 import {
+  isNotFound,
   SequenceMismatchError,
   AmbiguousBroadcastError,
   UnexpectedResponseError,

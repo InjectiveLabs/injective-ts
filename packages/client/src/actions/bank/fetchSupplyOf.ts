@@ -10,6 +10,7 @@ import {
   parseUserInput,
   ValidationError,
   GrpcTransportError,
+  UnexpectedResponseError,
 } from '../../errors/index.js'
 import type { BankBalance } from './types.js'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
@@ -27,11 +28,13 @@ export type FetchSupplyOfError =
   | TimeoutError
   | ValidationError
   | GrpcTransportError
+  | UnexpectedResponseError
 
 export const FetchSupplyOfError = /* @__PURE__ */ makeErrorGuard(
   TimeoutError,
   ValidationError,
   GrpcTransportError,
+  UnexpectedResponseError,
 )
 
 /**

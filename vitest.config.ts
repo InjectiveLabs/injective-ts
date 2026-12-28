@@ -47,17 +47,37 @@ export default defineConfig({
   resolve: {
     alias: {
       // Map workspace packages (adjust paths as needed)
+      '@injectivelabs/client/actions/authz': join(
+        __dirname,
+        'packages/client/src/actions/authz/index.ts',
+      ),
       '@injectivelabs/client/actions/bank': join(
         __dirname,
         'packages/client/src/actions/bank/index.ts',
+      ),
+      '@injectivelabs/client/actions/feegrant': join(
+        __dirname,
+        'packages/client/src/actions/feegrant/index.ts',
+      ),
+      '@injectivelabs/client/actions/staking': join(
+        __dirname,
+        'packages/client/src/actions/staking/index.ts',
       ),
       '@injectivelabs/client/actions/tx': join(
         __dirname,
         'packages/client/src/actions/tx/index.ts',
       ),
+      '@injectivelabs/client/actions/wasm': join(
+        __dirname,
+        'packages/client/src/actions/wasm/index.ts',
+      ),
       '@injectivelabs/client/actions': join(
         __dirname,
         'packages/client/src/actions/index.ts',
+      ),
+      '@injectivelabs/client/autosign': join(
+        __dirname,
+        'packages/client/src/autosign/index.ts',
       ),
       '@injectivelabs/client/encoding': join(
         __dirname,

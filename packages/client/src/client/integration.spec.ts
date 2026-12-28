@@ -33,12 +33,13 @@ import {
   computeDirectSignDigest,
   pubKeyToInjectiveAddress,
 } from '@injectivelabs/client/encoding'
-import type { MethodInfo } from '@protobuf-ts/runtime-rpc'
+import { fail, createGrpcWebFetch } from './testing.js'
 import type { ViemWalletTypedDataParameters } from '@injectivelabs/client/viem'
 import type {
   TxStatusEvent,
   CreateBaseClientOptions,
 } from '@injectivelabs/client'
+import type { RpcHandlers } from './testing.js'
 
 const HEIGHT = 1_000n
 const GAS_USED = 100_000n
@@ -50,45 +51,13 @@ const NETWORK = forkNetwork(testnet, {
   endpoints: { indexer: 'https://indexer.test' },
 })
 
+const SERVICES = [BankQuery, AuthQuery, TxService, TxFeesQuery, BlockService]
+
 let nodes = 0
 
 const signer = fromPrivateKey(PRIVATE_KEY)
 const evmSigner = fromPrivateKey(PRIVATE_KEY, { mode: 'eip712' })
 const { pubKey: PUB_KEY, address: SENDER } = await signer.getAccount()
-
-type Handler = (request: any) => object
-
-class StatusError extends Error {
-  readonly status: number
-
-  constructor(status: number, message = 'failed') {
-    super(message)
-
-    this.status = status
-  }
-}
-
-const fail =
-  (status: number): Handler =>
-  () => {
-    throw new StatusError(status)
-  }
-
-const METHODS = new Map<string, MethodInfo>(
-  [BankQuery, AuthQuery, TxService, TxFeesQuery, BlockService].flatMap(
-    ({ methods, typeName }) =>
-      methods.map((method) => [`/${typeName}/${method.name}`, method] as const),
-  ),
-)
-
-const frame = (type: number, data: Uint8Array): Buffer => {
-  const header = Buffer.alloc(5)
-
-  header.writeUInt8(type, 0)
-  header.writeUInt32BE(data.length, 1)
-
-  return Buffer.concat([header, data])
-}
 
 const decodeTx = (txBytes: Uint8Array) => {
   const { bodyBytes, authInfoBytes, signatures } = TxRaw.fromBinary(txBytes)
@@ -112,12 +81,12 @@ const decodeTx = (txBytes: Uint8Array) => {
 
 type DecodedTx = ReturnType<typeof decodeTx>
 
-const createNode = (overrides: Record<string, Handler> = {}) => {
+const createNode = (overrides: RpcHandlers = {}) => {
   const calls: { readonly method: string; readonly headers: Headers }[] = []
   const accepted: DecodedTx[] = []
   const endpoint = `https://chain-${++nodes}.test`
 
-  const handlers: Record<string, Handler> = {
+  const handlers: RpcHandlers = {
     Balance: ({ denom }) => ({ balance: { denom, amount: '25' } }),
     GetEipBaseFee: () => ({
       baseFee: { baseFee: `160000000${'0'.repeat(18)}` },
@@ -148,44 +117,12 @@ const createNode = (overrides: Record<string, Handler> = {}) => {
     ...overrides,
   }
 
-  const answer = (path: string, body: string): Buffer => {
-    const { I, O, name } = METHODS.get(path)!
-    const request = I.fromBinary(Buffer.from(body, 'base64').subarray(5))
-    const handler = handlers[name] ?? expect.unreachable(path)
-
-    return frame(0, O.toBinary(O.create(handler(request))))
-  }
-
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const { origin, pathname } = new URL(String(input))
-
-    expect(origin).toBe(endpoint)
-    calls.push({
-      method: pathname.split('/').at(-1)!,
-      headers: new Headers(init?.headers),
-    })
-
-    const headers = { 'content-type': 'application/grpc-web+proto' }
-
-    try {
-      const message = answer(pathname, String(init?.body))
-      const trailer = frame(128, Buffer.from('grpc-status: 0\r\n'))
-
-      return new Response(Buffer.concat([message, trailer]), { headers })
-    } catch (error) {
-      if (!(error instanceof StatusError)) {
-        throw error
-      }
-
-      return new Response(null, {
-        headers: {
-          ...headers,
-          'grpc-message': error.message,
-          'grpc-status': String(error.status),
-        },
-      })
-    }
-  }
+  const fetch = createGrpcWebFetch({
+    endpoint,
+    handlers,
+    services: SERVICES,
+    onCall: (method, headers) => calls.push({ method, headers }),
+  })
 
   return {
     calls,

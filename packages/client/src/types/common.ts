@@ -27,6 +27,11 @@ export type EncodedMsg = {
   readonly toAmino?: () => AminoMsg
   /** Required to sign with EIP-712 V2. */
   readonly toProtoJson?: () => Record<string, unknown>
+  /**
+   * Why the chain could not verify an EIP-712 V1 signature of the message, e.g.
+   * `it has integer fields`. Signing it with V1 throws a `ValidationError`.
+   */
+  readonly eip712V1UnsupportedReason?: string
 }
 
 export type RequestOptions = {

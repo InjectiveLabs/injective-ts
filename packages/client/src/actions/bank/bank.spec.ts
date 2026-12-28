@@ -20,6 +20,7 @@ import {
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  HttpTransportError,
   SequenceMismatchError,
   AmbiguousBroadcastError,
 } from '../../errors/index.js'
@@ -308,6 +309,29 @@ describe('prepareSend', () => {
     expect(msgs.map(amountOf)).toEqual(['1500000', '2000000'])
     expect(amountOf(await prepare('0.000001'))).toBe('1')
     expect(chain.methods()).toEqual(['DenomMetadata'])
+  })
+
+  it('does not take a 404 of the HTTP server for an unknown denom', async () => {
+    const lookUp = (failure: Error) =>
+      catchError(() =>
+        prepareSend(
+          createTestChain({
+            DenomMetadata: () => Promise.reject(failure),
+          }).connect(),
+          { to: RECIPIENT, denom: USDT, amount: '1' },
+        ),
+      )
+
+    expect(await lookUp(new RpcError('no', 'NOT_FOUND'))).toBeInstanceOf(
+      ValidationError,
+    )
+    expect(
+      await lookUp(
+        Object.assign(new RpcError('no', 'NOT_FOUND'), {
+          cause: new HttpTransportError('Not Found', { status: 404 }),
+        }),
+      ),
+    ).toBeInstanceOf(GrpcTransportError)
   })
 
   it('looks up the decimals again after a failure', async () => {

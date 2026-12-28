@@ -2,6 +2,7 @@ import { it, expect, describe } from 'vitest'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { bytesToHex, hexToBytes as fromHex } from '@noble/hashes/utils'
 import { Any } from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
+import { AuthInfo } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
 import { EthAccount } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/account_pb'
@@ -12,6 +13,15 @@ import {
   ETH_ACCOUNT_TYPE_URL,
   BASE_ACCOUNT_TYPE_URL,
 } from './tx.js'
+import {
+  toDurationProto,
+  toTimestampProto,
+  fromTimestampProto,
+  formatAminoDuration,
+  formatProtoDuration,
+  formatAminoTimestamp,
+  formatProtoTimestamp,
+} from './time.js'
 import {
   buildTxRaw,
   parseUnits,
@@ -365,6 +375,33 @@ describe('EIP-712', () => {
     )
   })
 
+  it('hashes a domain that only has a name', () => {
+    const typedData: InjectiveTypedData = {
+      types: {
+        EIP712Domain: [{ name: 'name', type: 'string' }],
+        AutoSign: [{ name: 'message', type: 'string' }],
+      },
+      primaryType: 'AutoSign',
+      domain: { name: 'TrueCurrent' },
+      message: {
+        message:
+          'truecurrent session key v1 | internal | ' +
+          'inj1r8n7xah8cgfm0el8u3kvwzja6zrd4le2krtp7d',
+      },
+    }
+    const types = {
+      ...typedData.types,
+      EIP712Domain: buildEip712V2TypedData(TX).types.EIP712Domain,
+    }
+
+    expect(bytesToHex(hashTypedData(typedData))).toBe(
+      '2c02bf81ec30e03ad6fb08e9a675236d4b4fe4e1c8a687cac4a9b3e5126c0039',
+    )
+    expect(() => hashTypedData({ ...typedData, types })).toThrow(
+      ValidationError,
+    )
+  })
+
   it('rejects values that do not match their type', () => {
     const { types, ...rest } = buildEip712V2TypedData(TX)
     const hash = (type: string, value: unknown) =>
@@ -387,18 +424,23 @@ describe('EIP-712', () => {
   })
 
   it('writes the V2 context like the chain, with exact integers', () => {
+    const fee = { ...TX.fee, payer: 'inj1payer', granter: 'inj1granter' }
     const { message } = buildEip712V2TypedData({
       ...TX,
+      fee,
       accountNumber: 2n ** 60n,
-      fee: { ...TX.fee, payer: 'inj1payer', granter: 'inj1granter' },
     })
+    const authInfo = AuthInfo.fromBinary(
+      buildAuthInfo({ fee, signerInfos: [] }),
+    )
 
     expect(message.context).toBe(
       '{"account_number":1152921504606846976,"chain_id":"injective-1",' +
         '"fee":{"amount":[{"denom":"inj","amount":"32000000000000"}],' +
-        '"gas":200000,"payer":"inj1payer","granter":"inj1granter"},' +
+        '"gas":200000,"payer":"inj1payer"},' +
         '"memo":"","sequence":7,"timeout_height":1000}',
     )
+    expect(authInfo.fee?.granter).toBe('inj1granter')
   })
 
   it('rejects messages without the encoding it needs', () => {
@@ -407,6 +449,22 @@ describe('EIP-712', () => {
 
     expect(() => buildEip712V2TypedData(params)).toThrow(ValidationError)
     expect(() => buildEip712V1TypedData(params)).toThrow(ValidationError)
+  })
+
+  it('refuses V1 for messages that need V2, even with their types', () => {
+    const msg = { ...sendMsg(), eip712V1UnsupportedReason: 'it has integers' }
+    const params = { ...TX, msgs: [sendMsg(), msg] }
+    const { Coin: _coin, ...msgTypes } = buildEip712V1TypedData(TX).types
+    const build = () => buildEip712V1TypedData({ ...params, msgTypes })
+
+    expect(build).toThrow(ValidationError)
+    expect(build).toThrow(
+      'EIP-712 V1 does not support /cosmos.bank.v1beta1.MsgSend: ' +
+        'it has integers. Use V2',
+    )
+    expect(buildEip712V2TypedData(params)).toEqual(
+      buildEip712V2TypedData({ ...TX, msgs: [sendMsg(), sendMsg()] }),
+    )
   })
 
   it('refuses V1 payloads that the chain could not verify', () => {
@@ -441,6 +499,82 @@ describe('EIP-712', () => {
         buildEip712V1TypedData({ ...withValue({ count: 1 }), msgTypes }),
       ),
     ).toHaveLength(32)
+  })
+})
+
+describe('timestamps', () => {
+  it.each([
+    ['a date', new Date('2030-01-01T00:00:00Z')],
+    ['a number', 1893456000],
+    ['a bigint', 1893456000n],
+  ])('has no fraction for whole seconds given as %s', (_, input) => {
+    const timestamp = toTimestampProto(input)
+
+    expect(timestamp).toEqual({ seconds: 1893456000n, nanos: 0 })
+    expect(formatProtoTimestamp(timestamp)).toBe('2030-01-01T00:00:00Z')
+    expect(formatAminoTimestamp(timestamp)).toBe('2030-01-01T00:00:00Z')
+  })
+
+  it.each([
+    [500_000_000, '.500', '.5'],
+    [120_000_000, '.120', '.12'],
+    [123_456_000, '.123456', '.123456'],
+    [500_000, '.000500', '.0005'],
+    [1_200, '.000001200', '.0000012'],
+    [1, '.000000001', '.000000001'],
+  ])('formats %i nanoseconds like the chain', (nanos, proto, amino) => {
+    const timestamp = { seconds: 0n, nanos }
+
+    expect(formatProtoTimestamp(timestamp)).toBe(`1970-01-01T00:00:00${proto}Z`)
+    expect(formatAminoTimestamp(timestamp)).toBe(`1970-01-01T00:00:00${amino}Z`)
+  })
+
+  it.each([
+    ['2030-01-01T00:00:00.123Z', 1893456000n, 123_000_000],
+    ['1969-12-31T23:59:59.900Z', -1n, 900_000_000],
+    ['0001-01-01T00:00:00.000Z', -62135596800n, 0],
+    ['9999-12-31T23:59:59.999Z', 253402300799n, 999_000_000],
+  ])('converts %s both ways', (iso, seconds, nanos) => {
+    const timestamp = toTimestampProto(new Date(iso))
+
+    expect(timestamp).toEqual({ seconds, nanos })
+    expect(fromTimestampProto(timestamp)?.toISOString()).toBe(iso)
+  })
+
+  it('has no date without a timestamp', () => {
+    expect(fromTimestampProto()).toBeUndefined()
+  })
+
+  it.each([
+    ['an invalid date', new Date(Number.NaN)],
+    ['a fraction of a second', 1.5],
+    ['milliseconds', 1893456000000],
+    ['a year before 1', -62135596801n],
+  ])('rejects %s', (_, input) => {
+    expect(() => toTimestampProto(input)).toThrow(ValidationError)
+  })
+})
+
+describe('durations', () => {
+  it.each([
+    [86400n, 0, '86400s', '86400000000000'],
+    [1n, 500_000_000, '1.500s', '1500000000'],
+    [0n, 1, '0.000000001s', '1'],
+    [0n, 0, '0s', '0'],
+    [-1n, -500_000_000, '-1.500s', '-1500000000'],
+    [0n, -500_000_000, '-0.500s', '-500000000'],
+  ])(
+    'formats %i seconds and %i nanoseconds',
+    (seconds, nanos, proto, amino) => {
+      expect(formatProtoDuration({ seconds, nanos })).toBe(proto)
+      expect(formatAminoDuration({ seconds, nanos })).toBe(amino)
+    },
+  )
+
+  it('takes whole seconds', () => {
+    expect(toDurationProto(86400)).toEqual({ seconds: 86400n, nanos: 0 })
+    expect(toDurationProto(86400n)).toEqual({ seconds: 86400n, nanos: 0 })
+    expect(() => toDurationProto(0.5)).toThrow(ValidationError)
   })
 })
 

@@ -23,13 +23,33 @@
       "types": "./dist/actions/index.d.ts",
       "import": "./dist/actions/index.js"
     },
+    "./actions/authz": {
+      "types": "./dist/actions/authz/index.d.ts",
+      "import": "./dist/actions/authz/index.js"
+    },
     "./actions/bank": {
       "types": "./dist/actions/bank/index.d.ts",
       "import": "./dist/actions/bank/index.js"
     },
+    "./actions/feegrant": {
+      "types": "./dist/actions/feegrant/index.d.ts",
+      "import": "./dist/actions/feegrant/index.js"
+    },
+    "./actions/staking": {
+      "types": "./dist/actions/staking/index.d.ts",
+      "import": "./dist/actions/staking/index.js"
+    },
     "./actions/tx": {
       "types": "./dist/actions/tx/index.d.ts",
       "import": "./dist/actions/tx/index.js"
+    },
+    "./actions/wasm": {
+      "types": "./dist/actions/wasm/index.d.ts",
+      "import": "./dist/actions/wasm/index.js"
+    },
+    "./autosign": {
+      "types": "./dist/autosign/index.d.ts",
+      "import": "./dist/autosign/index.js"
     },
     "./viem": {
       "types": "./dist/viem.d.ts",

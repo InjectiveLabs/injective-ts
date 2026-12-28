@@ -66,7 +66,7 @@ All exports provide `import` and `types` conditions only:
 | `./cosmos` | `fromOfflineSigner(signer)` (Keplr, Leap, CosmJS `OfflineDirectSigner` / `OfflineAminoSigner`) |
 | `./local` | `fromPrivateKey(hexOrBytes)` (supports both `cosmos-direct` and `eip712` / `digest`) |
 | `./legacy-wallet` | `fromWalletStrategy(strategy)` (migration bridge for existing `@injectivelabs/wallet-*` apps) |
-| `./autosign` | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, grant planners |
+| `./autosign` | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, `diffGrants`, `prepareRevokes` |
 | `./encoding` | `inj1` / `0x` address conversion, Direct / EIP-712 / Amino encoders, decimal & tick-scaling utilities |
 
 ### Runtime Dependencies
@@ -323,22 +323,28 @@ Extracted and hardened from `true-current`'s production 1CT architecture as an o
 
 ### Capabilities
 1. **Key Derivation:**
-   - **v1 (default, byte-compatible with `true-current`):** Primary wallet signs `"${product} session key v1 | ${network} | ${injectiveAddress}"` (Cosmos `signArbitrary` or EVM EIP-712 with configurable domain), then HKDF-SHA256 with `salt = SHA256(payload)` iterating counter index `0..9` until a valid secp256k1 scalar is produced.
-   - **v2 (opt-in):** Domain/chainId/origin-bound derivation payload to prevent cross-origin phishing on new products.
+   - **v1 (default, byte-compatible with `true-current`):** Primary wallet signs `"${product} session key v1 | ${network} | ${injectiveAddress}"` (Cosmos `signArbitrary` or EVM EIP-712 with configurable domain), then HKDF-SHA256 with the signature bytes as input key material, `salt = SHA256(payload)` and `info = "${payload}:deterministic autosign key v1:${index}"`, iterating `index` over `0..9` until a valid secp256k1 scalar is produced.
+     - `network` is part of both the signed payload and the vault key. It defaults to the `name` of the client's `NetworkConfig` and can be set with `autosign({ network })`, because `true-current` signs its own network names (e.g. `internal`, `testnetSentry`): an app that has to keep existing session keys passes the same string.
+   - **v2 (opt-in):** Primary wallet signs `"${product} session key v2 | ${chainId} | ${origin} | ${injectiveAddress}"`, so that the key also depends on the Cosmos chain id and on the origin. The origin is what the app says it is: it separates keys and is shown to the user, but it does not stop another site from asking for the same text. The EIP-712 domain is only `{ name, version: '2' }`, without a `chainId`, so that wallets sign it whatever chain they are connected to.
    - **Ephemeral (opt-in):** Random in-memory or vaulted keypair for apps that do not want deterministic re-derivation.
+   - A key is only derived from a signature of the expected account: the signer of the EIP-712 data is recovered, and the account of a Cosmos wallet is checked again after it signed. Anything else is a `SignerError`.
 2. **Pluggable `KeyVault`:**
    - Small async storage contract (`get`, `set`, `delete`, `clear`) keyed by `(product, network, primaryAddress)`.
    - Built-in adapters: `memoryVault()` (Node/tests/ephemeral) and `indexedDbVault()` (browser AES-GCM encryption with non-extractable `CryptoKey`).
+   - A vault that can't be read throws an `AutosignVaultError`, and never answers that there is no key. `isCorrupt` tells that the entry itself is broken: only then does `setup()` derive the key again, and never an ephemeral one.
 3. **Grant Lifecycle:**
    - `autosign.status()` — checks local key availability and live on-chain grants (never returns empty grants silently on RPC failure).
-   - `autosign.planGrants()` — diffs required grants against active on-chain grants, flagging grants below `renewThreshold` (default 30 days on a 90-day duration).
-   - `autosign.deriveKey()`, `autosign.grant()`, `autosign.setup()` (runs derive + missing grants), `autosign.renew()`.
-   - `autosign.revoke()` — submits on-chain `MsgRevoke` explicitly, kept separate from `autosign.clearLocalKey()`.
+   - `autosign.planGrants({ granter?, sessionAddress? })` — diffs required grants against active on-chain grants, flagging grants below `renewThreshold` (default 30 days on a 90-day duration). Never asks the wallet or stores anything: without a local key and a `sessionAddress` it throws an `AutosignNotReadyError`. The standalone `diffGrants` does the same without a client.
+   - Contract grants match one to one: a live grant for a contract that is not required is a mismatch, because it allows more.
+   - `autosign.deriveKey()`, `autosign.grant()`, `autosign.setup()` (runs derive + missing grants), `autosign.renew()`. Calls of `setup()` at the same time for the same account share one run.
+   - `autosign.revoke({ sessionAddress? })` — submits on-chain `MsgRevoke` explicitly, kept separate from `autosign.clearLocalKey()`. Takes back every live grant of the session, also those that are no longer configured, and the configured ones of other grantees. With a `sessionAddress` it works without the local key. Authorizations of an unknown type are left alone, because they don't tell their message type: use `authz.revoke` for those. The standalone `prepareRevokes` builds the messages for a list of grants.
    - Supports both `GenericAuthorization` and scoped `ContractExecutionCompatAuthz`.
 4. **Execution Safety:**
    - Creates an **immutable local `cosmos-direct` signer** per session (works natively with `x/feegrant`, no mutable shared strategy or key-blanking lease).
    - Derives `MsgExec` wrapping eligibility **strictly from active on-chain grants** (eliminating client-side allowlist drift).
-   - Ineligible messages follow an explicit `onIneligible: 'fallback' | 'throw'` policy (default `'fallback'` to the primary signer).
+   - Ineligible messages follow an explicit `onIneligible: 'fallback' | 'throw'` policy (default `'fallback'` to the primary signer). So does a vault that can't be read; failed requests are thrown either way.
+   - The `feePayer` fee mode is rejected in the options, because it signs for the primary wallet.
+   - Cached grants are only used again when no other transaction started or ended since they were fetched.
    - All autosign transactions share the client's `SequenceManager`.
 
 ---

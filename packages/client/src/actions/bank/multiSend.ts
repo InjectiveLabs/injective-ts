@@ -1,4 +1,4 @@
-import { rejectSender } from '../context.js'
+import { rejectRole } from '../context.js'
 import { assertTxOptions } from '../schemas.js'
 import { prepareMultiSend } from './prepareMultiSend.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
@@ -58,7 +58,7 @@ export async function multiSend(
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
   assertTxOptions(options)
-  rejectSender(request)
+  rejectRole(request, 'from', 'sender')
 
   const msg = await prepareMultiSend(context, request, options)
 

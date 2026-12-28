@@ -1,10 +1,15 @@
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
-import type { FeeMode } from './tx.js'
 import type { Signer } from './signer.js'
+import type { EncodedMsg } from './common.js'
 import type { NetworkConfig } from './network.js'
+import type { FeeMode, ExecuteTxOptions } from './tx.js'
 
 export const CLIENT_INTERNAL: unique symbol = /* @__PURE__ */ Symbol(
   'injective.client.internal',
+)
+
+export const CLIENT_PATCH: unique symbol = /* @__PURE__ */ Symbol(
+  'injective.client.patch',
 )
 
 export type ClientTransports = {
@@ -24,6 +29,7 @@ export type ClientInternals = TransportInternals & {
   readonly signer?: Signer
   readonly feeMode: FeeMode
   readonly decorators: readonly ClientDecorator[]
+  readonly txRouter?: TxRouter
 }
 
 export type SigningClientInternals = ClientInternals & {
@@ -45,6 +51,30 @@ export type SigningClientContext = {
   readonly [CLIENT_INTERNAL]: SigningClientInternals
 }
 
+export type UnroutedContext = {
+  readonly [CLIENT_INTERNAL]: SigningClientInternals & {
+    readonly txRouter?: never
+  }
+}
+
+export type TxRoute = {
+  readonly context: UnroutedContext
+  readonly msgs: readonly EncodedMsg[]
+  readonly options: ExecuteTxOptions
+}
+
+export type TxOutcome = 'accepted' | 'failed'
+
+export type RoutedTx = TxRoute & {
+  readonly onOutcome?: (outcome: TxOutcome, error?: unknown) => void
+}
+
+export type TxRouter = (route: TxRoute) => Promise<RoutedTx>
+
+export type ClientPatch = {
+  readonly [CLIENT_PATCH]?: Partial<Pick<ClientInternals, 'txRouter'>>
+}
+
 /**
  * Attaches scopes to a client. `Read` is what a client without a signer gets,
  * `Write` what one with a signer gets.
@@ -53,8 +83,8 @@ export type ClientDecorator<
   Read extends object = object,
   Write extends Read = Read,
 > = {
-  (context: SigningClientContext): Write
-  (context: ClientContext): Read
+  (context: SigningClientContext): Write & ClientPatch
+  (context: ClientContext): Read & ClientPatch
 }
 
 type NoScopes = Record<never, never>

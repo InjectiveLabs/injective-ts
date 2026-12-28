@@ -39,7 +39,26 @@ export type CosmosAminoSignResponse = {
   readonly signature: CosmosSignatureLike
 }
 
-export type OfflineDirectSignerLike = {
+/**
+ * Keplr and Leap have it on the wallet itself, not on its offline signers, so
+ * add it to them.
+ *
+ * @example
+ * ```ts
+ * const offlineSigner = Object.assign(keplr.getOfflineSigner(chainId), {
+ *   signArbitrary: keplr.signArbitrary.bind(keplr),
+ * })
+ * ```
+ */
+export type ArbitrarySignerLike = {
+  signArbitrary?(
+    chainId: string,
+    signer: string,
+    data: string | Uint8Array,
+  ): Promise<{ readonly signature: string }>
+}
+
+export type OfflineDirectSignerLike = ArbitrarySignerLike & {
   getAccounts(): Promise<readonly CosmosAccountData[]>
   signDirect(
     signerAddress: string,
@@ -47,7 +66,7 @@ export type OfflineDirectSignerLike = {
   ): Promise<CosmosDirectSignResponse>
 }
 
-export type OfflineAminoSignerLike = {
+export type OfflineAminoSignerLike = ArbitrarySignerLike & {
   getAccounts(): Promise<readonly CosmosAccountData[]>
   signAmino(
     signerAddress: string,
@@ -90,11 +109,34 @@ const getAccount = (signer: OfflineSignerLike): Promise<SignerAccount> =>
     return { address: account.address, pubKey: account.pubkey }
   })
 
+const forwardSignArbitrary = (
+  signer: ArbitrarySignerLike,
+): Pick<CosmosDirectSigner, 'signArbitrary'> => {
+  const { signArbitrary } = signer
+
+  return signArbitrary
+    ? {
+        signArbitrary: (chainId, address, data) =>
+          requestWallet(async () => {
+            const { signature } = await signArbitrary.call(
+              signer,
+              chainId,
+              address,
+              data,
+            )
+
+            return signature
+          }),
+      }
+    : {}
+}
+
 const toDirectSigner = (
   signer: OfflineDirectSignerLike,
 ): CosmosDirectSigner => ({
   type: 'cosmos-direct',
   getAccount: () => getAccount(signer),
+  ...forwardSignArbitrary(signer),
   signDirect: (address, signDoc) =>
     requestWallet(async () => {
       const { signed, signature } = await signer.signDirect(address, signDoc)
@@ -114,6 +156,7 @@ const toDirectSigner = (
 const toAminoSigner = (signer: OfflineAminoSignerLike): CosmosAminoSigner => ({
   type: 'cosmos-amino',
   getAccount: () => getAccount(signer),
+  ...forwardSignArbitrary(signer),
   signAmino: (address, signDoc) =>
     requestWallet(async () => {
       const { signed, signature } = await signer.signAmino(address, signDoc)

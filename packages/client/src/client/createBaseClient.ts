@@ -1,6 +1,6 @@
 import { invalid } from '../errors/index.js'
 import { createGrpcTransport } from '../transport/index.js'
-import { mainnet, CLIENT_INTERNAL } from '../types/index.js'
+import { mainnet, CLIENT_PATCH, CLIENT_INTERNAL } from '../types/index.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { SequenceManager } from '../tx/sequence.js'
 import type { RequestHeaders } from '../transport/index.js'
@@ -8,6 +8,7 @@ import type {
   Signer,
   FeeMode,
   BaseClient,
+  ClientPatch,
   ClientContext,
   NetworkConfig,
   ClientDecorator,
@@ -122,13 +123,15 @@ const buildClient = (
   const client: AnyClient = {
     ...scopes,
     extend: (decorator: ClientDecorator) => {
-      const added = decorator(client)
+      const { [CLIENT_PATCH]: patch, ...added } = decorator(client)
 
       assertNoCollision(client, added)
 
+      const base = applyPatch(internals, scopes, patch)
+
       return buildClient(
-        { ...internals, decorators: [...internals.decorators, decorator] },
-        { ...scopes, ...added },
+        { ...base.internals, decorators: [...internals.decorators, decorator] },
+        { ...base.scopes, ...added },
       )
     },
     withSigner: (signer: Signer) => {
@@ -136,14 +139,40 @@ const buildClient = (
         throw invalid('signer', 'A signer is required')
       }
 
-      return internals.decorators.reduce<AnyClient>(
-        (next, decorator) => next.extend(decorator),
-        buildClient({ ...internals, signer, decorators: [] }),
+      return replayDecorators(
+        { ...internals, signer, txRouter: undefined },
+        internals.decorators,
       )
     },
   } as AnyClient
 
   return attachHiddenInternals(client, internals)
+}
+
+const replayDecorators = (
+  internals: BaseClientInternals,
+  decorators: readonly ClientDecorator[],
+): AnyClient =>
+  decorators.reduce<AnyClient>(
+    (next, decorator) => next.extend(decorator),
+    buildClient({ ...internals, decorators: [] }),
+  )
+
+const applyPatch = (
+  internals: BaseClientInternals,
+  scopes: object,
+  patch: ClientPatch[typeof CLIENT_PATCH],
+): { readonly internals: BaseClientInternals; readonly scopes: object } => {
+  if (!patch) {
+    return { internals, scopes }
+  }
+
+  const patched = { ...internals, ...patch }
+
+  return {
+    internals: patched,
+    scopes: replayDecorators(patched, internals.decorators),
+  }
 }
 
 /**

@@ -1,8 +1,7 @@
-import { isNotFound } from '../../tx/run.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { ValidationError } from '../../errors/index.js'
 import { fetchDenomMetadata } from './fetchDenomMetadata.js'
 import { abortable, throwIfAborted } from '../../tx/async.js'
+import { isNotFound, ValidationError } from '../../errors/index.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { RequestOptions, TransportContext } from '../../types/index.js'
 

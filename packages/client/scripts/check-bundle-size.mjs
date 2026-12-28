@@ -29,6 +29,14 @@ const CASES = [
     `,
     optional: FEE_DELEGATION_CHUNK_PATTERN,
   },
+  {
+    name: 'createBaseClient + autosign + indexedDbVault',
+    code: `
+      export { createBaseClient } from '@injectivelabs/client'
+      export { autosign, indexedDbVault } from '@injectivelabs/client/autosign'
+    `,
+    optional: FEE_DELEGATION_CHUNK_PATTERN,
+  },
 ]
 
 const formatSize = (bytes) => `${(bytes / KIB).toFixed(2)} KB (${bytes} bytes)`
@@ -136,14 +144,18 @@ const printChunks = (label, chunks) => {
   }
 }
 
-const checkBudget = async ({ name, budget, ...input }) => {
+const checkBudget = async ({ name, budget = Infinity, ...input }) => {
   const { lazy, initial, optional, required } = await bundle(input)
   const total = sumGzip(required)
   const isWithin = total <= budget
 
-  console.log(`${isWithin ? '✓' : '✗'} ${name}`)
+  const hasBudget = budget !== Infinity
+
+  console.log(`${hasBudget ? (isWithin ? '✓' : '✗') : 'ℹ'} ${name}`)
   console.log(`    total:    ${formatSize(total)} gzip`)
-  console.log(`    budget:   ${formatSize(budget)} gzip`)
+  console.log(
+    `    budget:   ${hasBudget ? `${formatSize(budget)} gzip` : 'none, only for information'}`,
+  )
   console.log(`    initial:  ${formatSize(sumGzip(initial))} gzip`)
 
   if (VERBOSE) {
@@ -166,14 +178,31 @@ const PROBES = {
     ({ bank }, client) =>
       client.extend(bank()).bank.listBalances({ address: 'invalid' }),
   ],
+  './actions/authz': [
+    'ValidationError',
+    ({ prepareGrant }, client) => prepareGrant(client, {}),
+  ],
   './actions/bank': [
     'ValidationError',
     ({ fetchBalance }, client) => fetchBalance(client, {}),
+  ],
+  './actions/feegrant': [
+    'ValidationError',
+    ({ fetchAllowance }, client) => fetchAllowance(client, {}),
+  ],
+  './actions/staking': [
+    'ValidationError',
+    ({ fetchValidator }, client) => fetchValidator(client, {}),
   ],
   './actions/tx': [
     'ValidationError',
     ({ fetchTx }, client) => fetchTx(client, { hash: 'invalid' }),
   ],
+  './actions/wasm': [
+    'ValidationError',
+    ({ fetchContractInfo }, client) => fetchContractInfo(client, {}),
+  ],
+  './autosign': ['ValidationError', ({ autosign }) => autosign({ grants: [] })],
   './viem': ['SignerError', ({ fromViem }) => fromViem({})],
   './cosmos': ['SignerError', ({ fromOfflineSigner }) => fromOfflineSigner({})],
   './local': ['SignerError', ({ fromPrivateKey }) => fromPrivateKey('invalid')],
@@ -206,7 +235,9 @@ const checkExports = async () => {
   const json = await readFile(new URL('../package.json', import.meta.url))
   const subpaths = Object.keys(JSON.parse(json).exports)
   const root = await import('@injectivelabs/client')
-  const failures = []
+  const failures = Object.keys(PROBES)
+    .filter((subpath) => !subpaths.includes(subpath))
+    .map((subpath) => `${subpath} is not in the exports of package.json`)
 
   for (const subpath of subpaths) {
     failures.push(await checkExport(subpath, root))

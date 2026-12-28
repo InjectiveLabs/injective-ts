@@ -1,11 +1,13 @@
+import { decodeResponse } from '../../errors/index.js'
 import type { Coin } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/v1beta1/coin_pb'
 import type { Metadata } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/bank_pb'
 import type { BankBalance, DenomMetadata } from './types.js'
 
-export const toBankBalance = ({ denom, amount }: Coin): BankBalance => ({
-  denom,
-  amount: BigInt(amount),
-})
+export const toBankBalance = ({ denom, amount }: Coin): BankBalance =>
+  decodeResponse(() => ({
+    denom,
+    amount: BigInt(amount),
+  }))
 
 const resolveDecimals = ({
   display,

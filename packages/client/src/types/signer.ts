@@ -52,12 +52,13 @@ export type Eip712Types = Readonly<
   Record<string, readonly Eip712TypedDataField[]>
 >
 
+/** Has the fields that `types.EIP712Domain` declares. */
 export type Eip712Domain = {
   readonly name: string
-  readonly version: string
-  readonly chainId: number
-  readonly verifyingContract: string
-  readonly salt: string
+  readonly version?: string
+  readonly chainId?: number
+  readonly verifyingContract?: string
+  readonly salt?: string
 }
 
 /**
@@ -84,12 +85,24 @@ export type CosmosDirectSigner = {
   readonly type: 'cosmos-direct'
   getAccount(): Promise<SignerAccount>
   signDirect(address: string, signDoc: SignDocBytes): Promise<DirectSignResult>
+  /** Signs a text that is not a transaction (ADR-36), returning base64. */
+  signArbitrary?(
+    chainId: string,
+    address: string,
+    data: string,
+  ): Promise<string>
 }
 
 export type CosmosAminoSigner = {
   readonly type: 'cosmos-amino'
   getAccount(): Promise<SignerAccount>
   signAmino(address: string, signDoc: StdSignDoc): Promise<AminoSignResult>
+  /** Signs a text that is not a transaction (ADR-36), returning base64. */
+  signArbitrary?(
+    chainId: string,
+    address: string,
+    data: string,
+  ): Promise<string>
 }
 
 export type Eip712Signer = {

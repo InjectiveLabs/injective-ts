@@ -21,13 +21,17 @@ export const isSigningContext = (
 ): context is SigningClientContext =>
   context[CLIENT_INTERNAL].signer !== undefined
 
-export const rejectSender = (request: object): void => {
-  const { from } = (request ?? {}) as { readonly from?: unknown }
+export const rejectRole = (
+  request: object,
+  key: string,
+  role: string,
+): void => {
+  const { [key]: account } = (request ?? {}) as Record<string, unknown>
 
-  if (from !== undefined) {
+  if (account !== undefined) {
     throw invalid(
-      'from',
-      'The attached signer is always the sender. Attach another one instead',
+      key,
+      `The attached signer is always the ${role}. Attach another one instead`,
     )
   }
 }

@@ -18,6 +18,7 @@ import {
   ValidationError,
   GrpcTransportError,
   InjectiveClientError,
+  AutosignIneligibleError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
 import {
@@ -29,6 +30,7 @@ import {
   waitForTx,
   fetchAccount,
   broadcastRaw,
+  SimulateError,
   WaitForTxError,
   BroadcastRawError,
   FetchAccountError,
@@ -274,6 +276,10 @@ describe('simulate', () => {
       fee: { gas: 120_000n, amount: [{ denom: 'inj', amount: '240000' }] },
     })
     expect(chain.accepted).toEqual([])
+  })
+
+  it('recognizes the errors of autosign', () => {
+    expect(SimulateError.isError(new AutosignIneligibleError('x'))).toBe(true)
   })
 
   it.each(INVALID_MSGS)('rejects %s', async (_case, msgs, path) => {

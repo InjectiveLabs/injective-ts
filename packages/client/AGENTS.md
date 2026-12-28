@@ -5,10 +5,11 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 ## Boundaries & Layers
 
 - Build directly on `@protobuf-ts/*` and exact-pinned `@injectivelabs/*-proto-ts-v2` packages. Keep zero runtime dependency on `@injectivelabs/sdk-ts`, `@injectivelabs/wallet-*`, `@injectivelabs/exceptions`, `axios`, `rxjs`, `cosmjs`, `viem`, `ethers`, or `bignumber.js`.
-- Preserve one-way internal layers: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `actions` → `client`.
+- Preserve one-way internal layers: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `actions` / `autosign` → `client`. `autosign` builds on `actions`, never the other way around.
   - `encoding/` owns addresses, decimals, and transaction encoding (Direct, Amino, EIP-712). It never does I/O, and its `index.ts` lists the public exports explicitly.
   - `bindings/` does not exist yet: it is reserved for the trading/indexer normalizers and branded IDs of Slice 3.
   - `tx/` owns the pipeline, sequences, fee modes, and the hand-written service descriptors, which `services.spec.ts` compares to the generated proto types.
+  - `errors/` also owns what every reader needs: `decodeResponse` around whatever parses an answer (`UnexpectedResponseError`), and `isNotFound`, which a 404 of the HTTP server is not.
   - `actions/` owns user-input Valibot schemas, workflow orchestration, recovery, and public error unions.
   - `client/` composes transports, signers, extensions, and scope decorators.
 - Keep `packages/client/package.json` marked `"private": true` until v1 is ready for npm release. Leave all existing workspace packages untouched.
@@ -58,6 +59,9 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 - Keep compliance/OFAC filtering out of core broadcast paths.
 - In `./autosign`:
   - Keep v1 HKDF-SHA256 derivation (`"${product} session key v1 | ${network} | ${injectiveAddress}"`) byte-identical to `true-current` so existing users retain their session keys.
+  - Put no chain in the EIP-712 domain of a derivation: wallets refuse to sign for another chain than theirs. The payload of v2 names it instead.
+  - Never replace a stored key because it could not be read. Only an `AutosignVaultError` with `isCorrupt` allows it, and only for a key that is derived the same again.
+  - Only `deriveKey()` and `setup()` may ask the wallet for a key. `planGrants()` and `status()` have no side effects.
   - Use an immutable local `cosmos-direct` signer per session (required for `x/feegrant` compatibility).
   - Derive `MsgExec` wrapping eligibility strictly from active on-chain grants, never from a separate hardcoded allowlist.
   - Handle ineligible messages via explicit policy (`onIneligible: 'fallback' | 'throw'`), and keep on-chain `revoke()` distinct from local `clearLocalKey()`.

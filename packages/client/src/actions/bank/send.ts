@@ -1,4 +1,4 @@
-import { rejectSender } from '../context.js'
+import { rejectRole } from '../context.js'
 import { prepareSend } from './prepareSend.js'
 import { assertTxOptions } from '../schemas.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
@@ -56,7 +56,7 @@ export async function send(
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
   assertTxOptions(options)
-  rejectSender(request)
+  rejectRole(request, 'from', 'sender')
 
   const msg = await prepareSend(context, request, options)
 

@@ -27,6 +27,10 @@ export type SequenceMismatchErrorOptions = ChainErrorOptions & {
   readonly gotSequence?: bigint
 }
 
+export type AutosignVaultErrorOptions = InjectiveClientErrorOptions & {
+  readonly isCorrupt?: boolean
+}
+
 type SignerErrorName = 'SignerError' | 'UserRejectedError'
 
 type TransportErrorName =
@@ -178,4 +182,15 @@ export class AutosignIneligibleError extends AutosignError {
 /** The session key could not be read from or written to the vault. */
 export class AutosignVaultError extends AutosignError {
   override readonly name = 'AutosignVaultError' as const
+  /**
+   * Whether there is a stored key that can never be used, unlike a failure that
+   * may go away.
+   */
+  readonly isCorrupt: boolean
+
+  constructor(message: string, options: AutosignVaultErrorOptions = {}) {
+    super(message, options)
+
+    this.isCorrupt = options.isCorrupt ?? false
+  }
 }

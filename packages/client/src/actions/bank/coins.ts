@@ -3,7 +3,11 @@ import { createDenomSchema } from '../schemas.js'
 import { parseUnits } from '../../encoding/decimal.js'
 import { fetchDenomDecimals } from './metadataCache.js'
 import { invalid, ValidationError } from '../../errors/index.js'
-import type { RequestOptions, TransportContext } from '../../types/index.js'
+import type {
+  Coin,
+  RequestOptions,
+  TransportContext,
+} from '../../types/index.js'
 
 export type CoinRequest = {
   /**
@@ -45,6 +49,15 @@ export const isValidAmount = ({
 export const INVALID_AMOUNT =
   'Expected an amount above zero, without decimals when in base units'
 
+export const createCoinSchema = () =>
+  v.pipe(
+    v.object(createCoinEntries()),
+    v.forward(
+      v.check((coin) => isValidAmount(coin), INVALID_AMOUNT),
+      ['amount'],
+    ),
+  )
+
 export const resolveAmount = async (
   context: TransportContext,
   { raw, denom, amount, decimals }: CoinInput,
@@ -68,3 +81,38 @@ export const resolveAmount = async (
     throw invalid(path, error.message, error)
   }
 }
+
+/** The chain wants the coins sorted, and each denom once. */
+export const mergeCoins = (coins: readonly Coin[]): Coin[] => {
+  const totals = new Map<string, bigint>()
+
+  for (const { denom, amount } of coins) {
+    totals.set(denom, (totals.get(denom) ?? 0n) + BigInt(amount))
+  }
+
+  return [...totals.keys()]
+    .sort()
+    .map((denom) => ({ denom, amount: String(totals.get(denom)) }))
+}
+
+export const resolveCoins = async (
+  context: TransportContext,
+  coins: readonly CoinInput[],
+  path: string,
+  options?: RequestOptions,
+): Promise<Coin[]> =>
+  mergeCoins(
+    await Promise.all(
+      coins.map(async (coin, index) => ({
+        denom: coin.denom,
+        amount: String(
+          await resolveAmount(
+            context,
+            coin,
+            `${path}.${index}.amount`,
+            options,
+          ),
+        ),
+      })),
+    ),
+  )

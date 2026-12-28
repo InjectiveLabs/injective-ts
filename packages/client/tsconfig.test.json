@@ -3,14 +3,19 @@
   "compilerOptions": {
     "lib": ["ES2024", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "paths": {
-      "@injectivelabs/client": ["./src/index.ts"],
       "@injectivelabs/client/actions": ["./src/actions/index.ts"],
+      "@injectivelabs/client/actions/authz": ["./src/actions/authz/index.ts"],
       "@injectivelabs/client/actions/bank": ["./src/actions/bank/index.ts"],
+      "@injectivelabs/client/actions/feegrant": ["./src/actions/feegrant/index.ts"],
+      "@injectivelabs/client/actions/staking": ["./src/actions/staking/index.ts"],
       "@injectivelabs/client/actions/tx": ["./src/actions/tx/index.ts"],
+      "@injectivelabs/client/actions/wasm": ["./src/actions/wasm/index.ts"],
+      "@injectivelabs/client/autosign": ["./src/autosign/index.ts"],
       "@injectivelabs/client/viem": ["./src/signers/viem.ts"],
       "@injectivelabs/client/cosmos": ["./src/signers/cosmos.ts"],
       "@injectivelabs/client/local": ["./src/signers/local.ts"],
-      "@injectivelabs/client/encoding": ["./src/encoding/index.ts"]
+      "@injectivelabs/client/encoding": ["./src/encoding/index.ts"],
+      "@injectivelabs/client": ["./src/index.ts"]
     }
   },
   "include": ["./src/**/*.ts"],

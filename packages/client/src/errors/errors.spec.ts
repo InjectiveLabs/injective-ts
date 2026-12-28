@@ -3,10 +3,12 @@ import { it, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import {
   ChainError,
+  isNotFound,
   SignerError,
   TimeoutError,
   mapGrpcError,
   parseUserInput,
+  decodeResponse,
   TransportError,
   makeErrorGuard,
   ValidationError,
@@ -16,6 +18,7 @@ import {
   InjectiveClientError,
   SequenceMismatchError,
   parseSequenceMismatch,
+  UnexpectedResponseError,
 } from './index.js'
 
 const catchError = (run: () => unknown): unknown => {
@@ -86,6 +89,49 @@ describe('parseUserInput', () => {
     expect(error).toMatchObject({
       issues: [{ path: 'to', message: 'Required' }, { path: 'coins.0.amount' }],
     })
+  })
+})
+
+describe('decodeResponse', () => {
+  it('returns what was decoded', () => {
+    expect(decodeResponse(() => 5n)).toBe(5n)
+  })
+
+  it('has one error for whatever can not be decoded', () => {
+    const cause = new SyntaxError('Cannot convert 1.5 to a BigInt')
+    const error = catchError(() =>
+      decodeResponse(() => {
+        throw cause
+      }),
+    )
+
+    expect(error).toBeInstanceOf(UnexpectedResponseError)
+    expect(error).toMatchObject({ cause })
+  })
+
+  it('keeps errors of the client', () => {
+    const error = new UnexpectedResponseError('The grant is incomplete')
+
+    expect(
+      catchError(() =>
+        decodeResponse(() => {
+          throw error
+        }),
+      ),
+    ).toBe(error)
+  })
+})
+
+describe('isNotFound', () => {
+  it.each([
+    [true, new GrpcTransportError('no', { code: 'NOT_FOUND' })],
+    [false, new GrpcTransportError('no', { code: 'NOT_FOUND', status: 404 })],
+    [false, new GrpcTransportError('no', { code: 'INTERNAL' })],
+    [false, new ChainError('no', { code: 5 })],
+    [false, Object.assign(new Error('no'), { code: 'NOT_FOUND' })],
+    [false, undefined],
+  ])('is %s for %o', (expected, error) => {
+    expect(isNotFound(error)).toBe(expected)
   })
 })
 

@@ -17,8 +17,8 @@ export type ViemAccountLike = {
  * declares Injective's as strings.
  */
 export type ViemTypedDataDomain = Eip712Domain & {
-  readonly verifyingContract: Hex
-  readonly salt: Hex
+  readonly verifyingContract?: Hex
+  readonly salt?: Hex
 }
 
 export type ViemTypedDataParameters = {

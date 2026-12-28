@@ -1,9 +1,10 @@
 import { fetchAccountInfo } from './gas.js'
+import { invalid } from '../errors/index.js'
 import { resolveAccount } from './signing.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { abortable, throwIfAborted } from './async.js'
 import { resolveTxOptions } from '../transport/index.js'
-import { invalid, TransportError } from '../errors/index.js'
+import { assertEip712V1Support } from '../encoding/eip712.js'
 import { createSequenceStore, createSequenceManager } from './sequence.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { TxAccount, TxContent } from './signing.js'
@@ -97,15 +98,25 @@ export const createRun = async (
 
   throwIfAborted(signal)
 
+  const account = await resolveAccount(
+    internals.signer,
+    internals.network,
+    signal,
+  )
+
+  if (account.type === 'eip712' && account.signMode === 'aminoJson') {
+    assertEip712V1Support(msgs)
+  }
+
   return {
     msgs,
+    account,
     options,
     network: internals.network,
     grpc: internals.transports.grpc,
     gateway: internals.transports.web3Gateway,
     manager: getSequenceManager(internals),
     request: resolveTxOptions(internals, { signal, headers, timeout }),
-    account: await resolveAccount(internals.signer, internals.network, signal),
   }
 }
 
@@ -122,17 +133,22 @@ export const requireGateway = ({ gateway, network }: TxRun): RpcTransport => {
 
 const ignoreListenerError = (): void => undefined
 
-const notifyStatusListener = async (
-  { options: { onStatus } }: TxRun,
-  event: TxStatusEvent,
-): Promise<void> => onStatus?.(event)
+const callListener = async <Args extends unknown[]>(
+  listener: ((...args: Args) => void) | undefined,
+  ...args: Args
+): Promise<void> => listener?.(...args)
 
-export const emit = (run: TxRun, event: TxStatusEvent): void => {
-  notifyStatusListener(run, event).catch(ignoreListenerError)
+export const notify = <Args extends unknown[]>(
+  listener: ((...args: Args) => void) | undefined,
+  ...args: Args
+): void => {
+  callListener(listener, ...args).catch(ignoreListenerError)
 }
 
-export const isNotFound = (error: unknown): boolean =>
-  error instanceof TransportError && error.code === 'NOT_FOUND'
+export const emit = (
+  { options: { onStatus } }: TxRun,
+  event: TxStatusEvent,
+): void => notify(onStatus, event)
 
 export const reserveSequence = (
   { manager, network, request: { signal, ...options } }: TxRun,

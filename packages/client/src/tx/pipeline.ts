@@ -1,5 +1,5 @@
-import { emit, createRun } from './run.js'
 import { submitTransaction } from './submit.js'
+import { emit, notify, createRun } from './run.js'
 import { normalizeAddress } from '../encoding/address.js'
 import { simulate, resolveGasPrice } from './estimate.js'
 import { confirmInclusion, createBroadcastHandle } from './broadcast.js'
@@ -18,6 +18,8 @@ import {
 } from './fee-mode.js'
 import type { TxContext } from './run.js'
 import type {
+  TxRoute,
+  RoutedTx,
   TxReceipt,
   EncodedMsg,
   BroadcastHandle,
@@ -34,11 +36,29 @@ export {
   broadcastRawTransaction,
 } from './broadcast.js'
 
-export const simulateTransaction = async (
+type TxRequest<Options> = [
   context: TxContext,
   msgs: readonly EncodedMsg[],
-  options: SimulateTxOptions = {},
+  options?: Options,
+]
+
+const resolveRoute = async (
+  ...[context, msgs, options = {}]: TxRequest<ExecuteTxOptions>
+): Promise<RoutedTx> => {
+  const { txRouter, ...internals } = context[CLIENT_INTERNAL]
+  const route: TxRoute = {
+    msgs,
+    options,
+    context: { [CLIENT_INTERNAL]: internals },
+  }
+
+  return txRouter?.(route) ?? route
+}
+
+export const simulateTransaction = async (
+  ...request: TxRequest<SimulateTxOptions>
 ): Promise<SimulateTxResult> => {
+  const { context, msgs, options } = await resolveRoute(...request)
   const run = await createRun(context, msgs, options)
   const feeMode = options.feeMode ?? context[CLIENT_INTERNAL].feeMode
 
@@ -91,39 +111,56 @@ export function executeTransaction(
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle>
 export async function executeTransaction(
-  context: TxContext,
-  msgs: readonly EncodedMsg[],
-  options: ExecuteTxOptions = {},
+  ...request: TxRequest<ExecuteTxOptions>
 ): Promise<TxReceipt | BroadcastHandle> {
-  const { confirm, headers, signal, timeout, pollIntervalMs } = options
-  const run = await createRun(context, msgs, options)
-  const feeMode = options.feeMode ?? context[CLIENT_INTERNAL].feeMode
+  const { context, msgs, options, onOutcome } = await resolveRoute(...request)
 
-  validateFeeMode(run, feeMode)
-  validatePresignedTerms(run, feeMode)
+  try {
+    const { confirm, headers, signal, timeout, pollIntervalMs } = options
+    const run = await createRun(context, msgs, options)
+    const feeMode = options.feeMode ?? context[CLIENT_INTERNAL].feeMode
 
-  const txHash = await submitTransaction(
-    run,
-    await resolveFeeMode(run, feeMode),
-  )
+    validateFeeMode(run, feeMode)
+    validatePresignedTerms(run, feeMode)
 
-  emit(run, { stage: TxStage.broadcast, txHash })
+    const txHash = await submitTransaction(
+      run,
+      await resolveFeeMode(run, feeMode),
+    )
 
-  const handle = createBroadcastHandle(context, txHash, {
-    headers,
-    pollIntervalMs,
-  })
-  const waitForInclusion = async (
-    waitOptions?: WaitForTxOptions,
-  ): Promise<TxReceipt> => {
-    const receipt = await handle.waitForInclusion(waitOptions)
+    emit(run, { stage: TxStage.broadcast, txHash })
 
-    emit(run, { stage: TxStage.included, txHash })
+    const handle = createBroadcastHandle(context, txHash, {
+      headers,
+      pollIntervalMs,
+    })
+    const waitForInclusion = async (
+      waitOptions?: WaitForTxOptions,
+    ): Promise<TxReceipt> => {
+      const receipt = await handle.waitForInclusion(waitOptions)
+
+      emit(run, { stage: TxStage.included, txHash })
+
+      return receipt
+    }
+
+    if (confirm === ConfirmMode.broadcast) {
+      notify(onOutcome, 'accepted')
+
+      return { txHash, waitForInclusion }
+    }
+
+    const receipt = await confirmInclusion(
+      { txHash, waitForInclusion },
+      { signal, timeout },
+    )
+
+    notify(onOutcome, 'accepted')
 
     return receipt
-  }
+  } catch (error) {
+    notify(onOutcome, 'failed', error)
 
-  return confirm === ConfirmMode.broadcast
-    ? { txHash, waitForInclusion }
-    : confirmInclusion({ txHash, waitForInclusion }, { signal, timeout })
+    throw error
+  }
 }

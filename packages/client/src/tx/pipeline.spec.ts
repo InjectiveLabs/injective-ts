@@ -16,6 +16,7 @@ import { Service as BlockService } from '@injectivelabs/core-proto-ts-v2/generat
 import { ETH_ACCOUNT_TYPE_URL } from '../encoding/tx.js'
 import { forkNetwork, CLIENT_INTERNAL } from '../types/index.js'
 import {
+  TxWriteError,
   waitForTransaction,
   executeTransaction,
   simulateTransaction,
@@ -25,12 +26,17 @@ import {
   ChainError,
   SignerError,
   TimeoutError,
+  AutosignError,
   TransportError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  HttpTransportError,
+  AutosignVaultError,
   SequenceMismatchError,
+  AutosignNotReadyError,
   AmbiguousBroadcastError,
+  AutosignIneligibleError,
   UnexpectedResponseError,
 } from '../errors/index.js'
 import {
@@ -56,6 +62,8 @@ import type { TxContext } from './index.js'
 import type {
   Signer,
   FeeMode,
+  TxRouter,
+  RoutedTx,
   EncodedMsg,
   StdSignDoc,
   DigestSigner,
@@ -1031,6 +1039,223 @@ describe('signers', () => {
   })
 })
 
+describe('messages that EIP-712 V1 does not support', () => {
+  const msgs = [{ ...sendMsg(), eip712V1UnsupportedReason: 'it has integers' }]
+
+  it.each<FeeMode>([{ type: 'direct' }, { type: 'feeDelegation' }])(
+    'rejects them before asking for anything, with $type fees',
+    async (feeMode) => {
+      const chain = createChain()
+      const gateway = createTransport({})
+      const { signer, signed } = eip712Signer({ eip712Version: 'v1' })
+      const context = createContext(chain, signer, gateway.transport)
+
+      await expect(
+        executeTransaction(context, msgs, { feeMode }),
+      ).rejects.toThrow(ValidationError)
+      await expect(
+        simulateTransaction(context, msgs, { feeMode }),
+      ).rejects.toThrow('Use V2')
+      expect(signed).toEqual([])
+      expect(chain.calls).toEqual([])
+      expect(gateway.calls).toEqual([])
+    },
+  )
+
+  it.each([
+    ['EIP-712 V2', eip712Signer().signer],
+    ['direct', directSigner()],
+  ])('sends them with %s', async (_, signer) => {
+    const chain = createChain()
+
+    await executeTransaction(createContext(chain, signer), msgs, FIXED)
+
+    expect(chain.accepted).toHaveLength(1)
+  })
+})
+
+describe('the transaction router', () => {
+  const createRouted = (txRouter: TxRouter, chain = createChain()) => {
+    const { [CLIENT_INTERNAL]: internals } = createContext(
+      chain,
+      directSigner(),
+    )
+    const context: TxContext = { [CLIENT_INTERNAL]: { ...internals, txRouter } }
+
+    return { chain, context, unrouted: { [CLIENT_INTERNAL]: internals } }
+  }
+
+  const sessionSigner = (): CosmosDirectSigner => ({
+    type: 'cosmos-direct',
+    getAccount: async () => PAYER,
+    signDirect: async (_address, signed) => ({
+      signed,
+      signature: PAYER.sign(signDocDigest(signed)),
+    }),
+  })
+
+  const routeToSession: TxRouter = async ({ context, msgs, options }) => ({
+    msgs: [...msgs, sendMsg()],
+    options: { ...options, memo: 'routed' },
+    context: {
+      [CLIENT_INTERNAL]: {
+        ...context[CLIENT_INTERNAL],
+        signer: sessionSigner(),
+      },
+    },
+  })
+
+  it('sends the routed messages with the routed signer and options', async () => {
+    const txRouter = vi.fn(routeToSession)
+    const { chain, context, unrouted } = createRouted(txRouter)
+
+    await executeTransaction(context, MSGS, FIXED)
+
+    const [tx] = chain.accepted
+
+    expect(txRouter).toHaveBeenCalledExactlyOnceWith({
+      msgs: MSGS,
+      options: FIXED,
+      context: unrouted,
+    })
+    expect(chain.accepted).toHaveLength(1)
+    expect(sequencesOf(tx!)).toEqual([20n])
+    expect(tx!.body).toMatchObject({ memo: 'routed', timeoutHeight: 50n })
+    expect(tx!.body.messages).toHaveLength(2)
+  })
+
+  it('simulates what it would send', async () => {
+    const txRouter = vi.fn(routeToSession)
+    const { chain, context, unrouted } = createRouted(txRouter)
+    const options = { gas: { adjustment: 1 } }
+    const { gasLimit } = await simulateTransaction(context, MSGS, options)
+    const { body, authInfo } = decodeTx(chain.find('Simulate').txBytes)
+
+    expect(txRouter).toHaveBeenCalledExactlyOnceWith({
+      options,
+      msgs: MSGS,
+      context: unrouted,
+    })
+    expect(gasLimit).toBe(GAS_USED)
+    expect(body.memo).toBe('routed')
+    expect(body.messages).toHaveLength(2)
+    expect(authInfo.signerInfos[0]?.sequence).toBe(20n)
+  })
+
+  it('may leave the transaction as it is', async () => {
+    const { chain, context } = createRouted(async (route) => route)
+
+    await simulateTransaction(context, MSGS)
+    await executeTransaction(context, MSGS)
+
+    expect(sequencesOf(chain.accepted[0]!)).toEqual([5n])
+  })
+
+  it('stops the transaction when it throws', async () => {
+    const error = new AutosignIneligibleError('No grant covers the message')
+    const { chain, context } = createRouted(async () => {
+      throw error
+    })
+
+    await expect(executeTransaction(context, MSGS)).rejects.toBe(error)
+    await expect(simulateTransaction(context, MSGS)).rejects.toBe(error)
+    expect(chain.calls).toEqual([])
+  })
+
+  describe('that asks for the outcome', () => {
+    const createObserved = () => {
+      const onOutcome = vi.fn<NonNullable<RoutedTx['onOutcome']>>()
+
+      return {
+        onOutcome,
+        ...createRouted(async (route) => ({ ...route, onOutcome })),
+      }
+    }
+
+    it('hears that it succeeded after inclusion', async () => {
+      const stages: string[] = []
+      const { context, onOutcome } = createObserved()
+
+      onOutcome.mockImplementation((outcome) => stages.push(outcome))
+      await executeTransaction(context, MSGS, {
+        ...FIXED,
+        onStatus: ({ stage }) => stages.push(stage),
+      })
+
+      expect(stages).toEqual(['signing', 'broadcast', 'included', 'accepted'])
+    })
+
+    it('hears that it succeeded right after broadcast in broadcast mode', async () => {
+      const stages: string[] = []
+      const { context, onOutcome } = createObserved()
+
+      onOutcome.mockImplementation((outcome) => stages.push(outcome))
+      await executeTransaction(context, MSGS, {
+        ...FIXED,
+        confirm: 'broadcast',
+        onStatus: ({ stage }) => stages.push(stage),
+      })
+
+      expect(stages).toEqual(['signing', 'broadcast', 'accepted'])
+    })
+
+    it('hears why it was not sent', async () => {
+      const { chain, context, onOutcome } = createObserved()
+      const error = await executeTransaction(context, []).catch(
+        (reason: unknown) => reason,
+      )
+
+      expect(error).toBeInstanceOf(ValidationError)
+      expect(onOutcome.mock.calls).toEqual([['failed', error]])
+      expect(chain.accepted).toHaveLength(0)
+    })
+
+    it('reports only failed when inclusion fails', async () => {
+      const { chain, context, onOutcome } = createObserved()
+
+      chain.state.deliverCode = 5
+
+      const error = await executeTransaction(context, MSGS, FIXED).catch(
+        (reason: unknown) => reason,
+      )
+
+      expect(error).toBeInstanceOf(ChainError)
+      expect(onOutcome.mock.calls).toEqual([['failed', error]])
+    })
+
+    it('cannot fail a transaction that was sent', async () => {
+      const { context, onOutcome } = createObserved()
+
+      onOutcome.mockImplementation(() => {
+        throw new Error('Broken')
+      })
+
+      await expect(
+        executeTransaction(context, MSGS, FIXED),
+      ).resolves.toMatchObject({ code: 0 })
+      expect(onOutcome).toHaveBeenCalledExactlyOnceWith('accepted')
+    })
+
+    it('hears nothing about a simulation', async () => {
+      const { context, onOutcome } = createObserved()
+
+      await simulateTransaction(context, MSGS)
+      expect(onOutcome).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('TxWriteError', () => {
+  it.each([
+    AutosignError,
+    AutosignVaultError,
+    AutosignNotReadyError,
+    AutosignIneligibleError,
+  ])('includes %o', (ErrorClass) => {
+    expect(TxWriteError.isError(new ErrorClass('x'))).toBe(true)
+  })
+})
+
 describe('fee grants', () => {
   const prerequisites = (response: object) =>
     createTransport({
@@ -1052,9 +1277,7 @@ describe('fee grants', () => {
     })
 
     expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
-    expect(signed[0]?.message.context).toContain(
-      `"granter":"${GRANTER.address}"`,
-    )
+    expect(signed[0]?.message.context).not.toContain('granter')
   })
 
   it('has an allowance created when there is no granter', async () => {
@@ -1513,6 +1736,33 @@ describe('fee delegation', () => {
       fee: { gas: 200_000n },
     })
   })
+
+  it.each([
+    ['a Cosmos', directSigner],
+    ['an EVM', () => eip712Signer().signer],
+  ])(
+    'does not take a 404 of the HTTP server for %s account that does not exist',
+    async (_name, createSigner) => {
+      const chain = createChain({
+        Account: () => {
+          throw Object.assign(new RpcError('Not Found', 'NOT_FOUND'), {
+            cause: new HttpTransportError('Not Found', { status: 404 }),
+          })
+        },
+      })
+      const gateway = createEvmGateway()
+
+      await expect(
+        executeTransaction(
+          createContext(chain, createSigner(), gateway.transport),
+          MSGS,
+          { ...FIXED, feeMode },
+        ),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 })
+      expect(gateway.count('PrepareTx')).toBe(0)
+      expect(gateway.count('PrepareCosmosTx')).toBe(0)
+    },
+  )
 
   it('needs a network with a gateway', async () => {
     await expect(

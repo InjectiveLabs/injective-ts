@@ -1,0 +1,99 @@
+import * as v from 'valibot'
+import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/query_pb.client'
+import { createAddressSchema } from '../schemas.js'
+import { toAuthzGrant } from './decodeAuthorization.js'
+import { CLIENT_INTERNAL, createPaginated } from '../../types/index.js'
+import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
+import {
+  toRawPage,
+  toPageRequest,
+  createPaginationSchema,
+} from '../pagination.js'
+import {
+  TimeoutError,
+  makeErrorGuard,
+  parseUserInput,
+  ValidationError,
+  GrpcTransportError,
+  UnexpectedResponseError,
+} from '../../errors/index.js'
+import type { AuthzGrant } from './types.js'
+import type {
+  Paginated,
+  RequestOptions,
+  TransportContext,
+  PaginationRequest,
+} from '../../types/index.js'
+
+export type ListGranterGrantsRequest = PaginationRequest & {
+  /** An `inj1` or `0x` address. */
+  readonly granter: string
+}
+
+const createRequestSchema = () =>
+  v.object({
+    ...createPaginationSchema().entries,
+    granter: createAddressSchema(),
+  })
+
+export type ListGranterGrantsError =
+  | TimeoutError
+  | ValidationError
+  | GrpcTransportError
+  | UnexpectedResponseError
+
+export const ListGranterGrantsError = /* @__PURE__ */ makeErrorGuard(
+  TimeoutError,
+  ValidationError,
+  GrpcTransportError,
+  UnexpectedResponseError,
+)
+
+/**
+ * Lists every authorization that an account gave to others.
+ *
+ * @example
+ * ```ts
+ * const grants = listGranterGrants(client, { granter: 'inj1...' })
+ *
+ * for await (const { items } of grants) {
+ *   console.log(items)
+ * }
+ * ```
+ *
+ * @throws {@link ListGranterGrantsError}
+ */
+export const listGranterGrants = (
+  context: TransportContext,
+  request: ListGranterGrantsRequest,
+  options?: RequestOptions,
+): Paginated<AuthzGrant> => {
+  const { cursor, ...query } = parseUserInput(createRequestSchema(), request)
+  const internals = context[CLIENT_INTERNAL]
+  const client = new QueryClient(internals.transports.grpc)
+
+  return createPaginated(
+    async (rawCursor) => {
+      const { grants, pagination } = await executeGrpcRead(
+        (rpcOptions) =>
+          client.granterGrants(
+            {
+              granter: query.granter,
+              pagination: toPageRequest(query, rawCursor),
+            },
+            rpcOptions,
+          ).response,
+        resolveReadOptions(internals, options),
+      )
+
+      return toRawPage(grants.map(toAuthzGrant), pagination)
+    },
+    {
+      query: {
+        ...query,
+        method: 'listGranterGrants',
+        chainId: internals.network.chainId,
+      },
+    },
+  ).from(cursor)
+}

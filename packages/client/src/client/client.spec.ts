@@ -9,14 +9,19 @@ import {
   mainnet,
   testnet,
   forkNetwork,
+  CLIENT_PATCH,
   CLIENT_INTERNAL,
 } from '../types/index.js'
 import type { TxContext } from '../tx/index.js'
 import type { CreateBaseClientOptions } from './index.js'
 import type {
+  TxRoute,
+  TxRouter,
   BaseClient,
+  ClientPatch,
   NetworkConfig,
   ClientContext,
+  UnroutedContext,
   ClientDecorator,
   TransportContext,
   SigningBaseClient,
@@ -335,6 +340,136 @@ describe('withSigner', () => {
     expect(() => createBaseClient().withSigner(undefined)).toThrow(
       ValidationError,
     )
+  })
+})
+
+type RouterMethods = { readonly isRouter: true }
+
+type RouterScope = { readonly router: RouterMethods }
+
+type ProbeScope = { readonly probe: { getRouter(): TxRouter | undefined } }
+
+const probe =
+  () =>
+  (context: ClientContext): ProbeScope => ({
+    probe: { getRouter: () => context[CLIENT_INTERNAL].txRouter },
+  })
+
+const createRouterScope = () => {
+  const contexts: ClientContext[] = []
+  const routers: TxRouter[] = []
+  const router =
+    (): ClientDecorator<RouterScope> =>
+    (context: ClientContext): RouterScope & ClientPatch => {
+      const scope: RouterScope = { router: { isRouter: true } }
+
+      contexts.push(context)
+
+      if (!hasSigner(context)) {
+        return scope
+      }
+
+      const txRouter = async (route: TxRoute): Promise<TxRoute> => route
+
+      routers.push(txRouter)
+
+      return { ...scope, [CLIENT_PATCH]: { txRouter } }
+    }
+
+  return { router, routers, contexts }
+}
+
+describe('patches', () => {
+  it.each(['before', 'after'])(
+    'reaches a scope that is attached %s the router',
+    (position) => {
+      const { router, routers } = createRouterScope()
+      const base = createBaseClient({ signer })
+      const client =
+        position === 'before'
+          ? base.extend(probe()).extend(router())
+          : base.extend(router()).extend(probe())
+
+      expect(routers).toHaveLength(1)
+      expect(client.probe.getRouter()).toBe(routers[0])
+      expect(client[CLIENT_INTERNAL].txRouter).toBe(routers[0])
+      expect(client[CLIENT_INTERNAL].decorators).toHaveLength(2)
+    },
+  )
+
+  it('cannot be routed twice', () => {
+    expectTypeOf<SigningClientContext>().not.toExtend<UnroutedContext>()
+  })
+
+  it('gives the router the client without itself', () => {
+    const { router, contexts } = createRouterScope()
+
+    createBaseClient({ signer }).extend(probe()).extend(router())
+
+    expect(contexts[0]?.[CLIENT_INTERNAL].txRouter).toBeUndefined()
+  })
+
+  it.each(['before', 'after'])(
+    'routes again for another signer, with a scope %s the router',
+    (position) => {
+      const { router, routers, contexts } = createRouterScope()
+      const base = createBaseClient()
+      const readOnly =
+        position === 'before'
+          ? base.extend(probe()).extend(router())
+          : base.extend(router()).extend(probe())
+      const first = readOnly.withSigner(signer)
+      const second = first.withSigner(otherSigner)
+
+      expect(readOnly.probe.getRouter()).toBeUndefined()
+      expect(routers).toHaveLength(2)
+      expect(first.probe.getRouter()).toBe(routers[0])
+      expect(second.probe.getRouter()).toBe(routers[1])
+      expect(second[CLIENT_INTERNAL].txRouter).toBe(routers[1])
+      expect(second[CLIENT_INTERNAL].decorators).toHaveLength(2)
+      expect(contexts.at(-1)?.[CLIENT_INTERNAL]).toMatchObject({
+        signer: otherSigner,
+        txRouter: undefined,
+      })
+    },
+  )
+
+  it('leaves the original and its other extensions alone', () => {
+    const { router, routers } = createRouterScope()
+    const base = createBaseClient({ signer }).extend(probe())
+    const routed = base.extend(router())
+    const sibling = base.extend(chain())
+
+    expect(routed.probe.getRouter()).toBe(routers[0])
+    expect(base.probe.getRouter()).toBeUndefined()
+    expect(sibling.probe.getRouter()).toBeUndefined()
+    expect(sibling[CLIENT_INTERNAL].txRouter).toBeUndefined()
+  })
+
+  it('stays out of the client', () => {
+    const { router } = createRouterScope()
+    const client = createBaseClient({ signer })
+      .extend(probe())
+      .extend(router())
+      .extend(chain())
+
+    expectTypeOf(client.router).toEqualTypeOf<RouterMethods>()
+    expect(Object.keys(client).sort()).toEqual([
+      'chain',
+      'extend',
+      'probe',
+      'router',
+      'withSigner',
+    ])
+    expect(Reflect.ownKeys(client)).not.toContain(CLIENT_PATCH)
+    expect(Object.getOwnPropertySymbols({ ...client })).toEqual([])
+  })
+
+  it('still rejects scopes that collide', () => {
+    const { router } = createRouterScope()
+    const client = createBaseClient({ signer }).extend(router())
+
+    expect(() => client.extend(router())).toThrow(ValidationError)
   })
 })
 
