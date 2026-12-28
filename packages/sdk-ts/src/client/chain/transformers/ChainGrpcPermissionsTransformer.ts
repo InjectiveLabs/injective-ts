@@ -141,9 +141,9 @@ export class ChainGrpcPermissionsTransformer {
   static namespacesResponseToNamespaces(
     response: InjectivePermissionsV1Beta1QueryPb.QueryNamespacesResponse,
   ) {
-    return response.namespaces.map((namespace) => {
-      ChainGrpcPermissionsTransformer.grpcNamespaceToNamespace(namespace)
-    })
+    return response.namespaces.map(
+      ChainGrpcPermissionsTransformer.grpcNamespaceToNamespace,
+    )
   }
 
   static actorsByRoleResponseToActorsByRole(
