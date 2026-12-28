@@ -54,3 +54,9 @@ jobs:
 
       - name: Signing and wallet tests
         run: pnpm exec vitest run packages/sdk-ts/src/core/accounts packages/sdk-ts/src/utils packages/wallets --exclude '**/MsgBroadcaster.unit.spec.ts'
+
+      - name: Client tests
+        run: pnpm exec vitest run packages/client
+
+      - name: Client bundle size
+        run: pnpm --filter @injectivelabs/client size

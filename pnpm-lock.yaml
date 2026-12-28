@@ -303,6 +303,36 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.19.7)(@vitest/coverage-v8@5.1.2)(vite@7.3.8(@types/node@22.19.7)(jiti@2.6.1))
 
+  packages/client:
+    dependencies:
+      '@injectivelabs/core-proto-ts-v2':
+        specifier: 1.21.0
+        version: 1.21.0
+      '@injectivelabs/indexer-proto-ts-v2':
+        specifier: 1.21.5
+        version: 1.21.5
+      '@noble/curves':
+        specifier: 'catalog:'
+        version: 1.9.1
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 1.8.0
+      '@protobuf-ts/grpcweb-transport':
+        specifier: ^2.11.1
+        version: 2.11.1
+      '@protobuf-ts/runtime':
+        specifier: ^2.11.1
+        version: 2.11.1
+      '@protobuf-ts/runtime-rpc':
+        specifier: ^2.11.1
+        version: 2.11.1
+      '@scure/base':
+        specifier: 'catalog:'
+        version: 1.2.6
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@6.0.3)
+
   packages/exceptions:
     dependencies:
       http-status-codes:
@@ -5807,6 +5837,14 @@ packages:
   utility-types@3.11.0:
     resolution: {integrity: sha512-6Z7Ma2aVEWisaL6TvBCy7P8rm2LQoPv6dJ7ecIaIixHcwfbJ0x7mWdbcwlIM5IGQxPZSFYeqRCqlOOeKoJYMkw==}
     engines: {node: '>= 4'}
+
+  valibot@1.6.0:
+    resolution: {integrity: sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ==}
+    peerDependencies:
+      typescript: '>=5'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   valtio@2.1.7:
     resolution: {integrity: sha512-DwJhCDpujuQuKdJ2H84VbTjEJJteaSmqsuUltsfbfdbotVfNeTE4K/qc/Wi57I9x8/2ed4JNdjEna7O6PfavRg==}
@@ -12423,6 +12461,10 @@ snapshots:
   util-deprecate@1.0.2: {}
 
   utility-types@3.11.0: {}
+
+  valibot@1.6.0(typescript@6.0.3):
+    optionalDependencies:
+      typescript: 6.0.3
 
   valtio@2.1.7(@types/react@19.2.10)(react@19.0.0):
     dependencies:

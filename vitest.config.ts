@@ -47,6 +47,35 @@ export default defineConfig({
   resolve: {
     alias: {
       // Map workspace packages (adjust paths as needed)
+      '@injectivelabs/client/actions/bank': join(
+        __dirname,
+        'packages/client/src/actions/bank/index.ts',
+      ),
+      '@injectivelabs/client/actions/tx': join(
+        __dirname,
+        'packages/client/src/actions/tx/index.ts',
+      ),
+      '@injectivelabs/client/actions': join(
+        __dirname,
+        'packages/client/src/actions/index.ts',
+      ),
+      '@injectivelabs/client/encoding': join(
+        __dirname,
+        'packages/client/src/encoding/index.ts',
+      ),
+      '@injectivelabs/client/cosmos': join(
+        __dirname,
+        'packages/client/src/signers/cosmos.ts',
+      ),
+      '@injectivelabs/client/local': join(
+        __dirname,
+        'packages/client/src/signers/local.ts',
+      ),
+      '@injectivelabs/client/viem': join(
+        __dirname,
+        'packages/client/src/signers/viem.ts',
+      ),
+      '@injectivelabs/client': join(__dirname, 'packages/client/src/index.ts'),
       '@injectivelabs/exceptions': join(
         __dirname,
         'packages/exceptions/src/index.ts',

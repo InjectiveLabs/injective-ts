@@ -1,0 +1,76 @@
+{
+  "name": "@injectivelabs/client",
+  "version": "0.0.1",
+  "description": "Modern, tree-shakeable, ESM-only TypeScript client for Injective.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "InjectiveLabs",
+    "email": "admin@injectivelabs.org"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/InjectiveLabs/injective-ts"
+  },
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./actions": {
+      "types": "./dist/actions/index.d.ts",
+      "import": "./dist/actions/index.js"
+    },
+    "./actions/bank": {
+      "types": "./dist/actions/bank/index.d.ts",
+      "import": "./dist/actions/bank/index.js"
+    },
+    "./actions/tx": {
+      "types": "./dist/actions/tx/index.d.ts",
+      "import": "./dist/actions/tx/index.js"
+    },
+    "./viem": {
+      "types": "./dist/viem.d.ts",
+      "import": "./dist/viem.js"
+    },
+    "./cosmos": {
+      "types": "./dist/cosmos.d.ts",
+      "import": "./dist/cosmos.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "import": "./dist/local.js"
+    },
+    "./encoding": {
+      "types": "./dist/encoding/index.d.ts",
+      "import": "./dist/encoding/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "build:watch": "tsdown --watch --no-clean",
+    "clean": "shx rm -rf dist coverage *.log junit.xml && shx mkdir -p dist",
+    "type-check": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "size": "node scripts/check-bundle-size.mjs",
+    "test": "vitest",
+    "test:watch": "vitest --watch",
+    "coverage": "vitest run --coverage",
+    "lint": "oxlint ."
+  },
+  "dependencies": {
+    "@injectivelabs/core-proto-ts-v2": "1.21.0",
+    "@injectivelabs/indexer-proto-ts-v2": "1.21.5",
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
+    "@protobuf-ts/grpcweb-transport": "^2.11.1",
+    "@protobuf-ts/runtime": "^2.11.1",
+    "@protobuf-ts/runtime-rpc": "^2.11.1",
+    "@scure/base": "catalog:",
+    "valibot": "^1.6.0"
+  }
+}

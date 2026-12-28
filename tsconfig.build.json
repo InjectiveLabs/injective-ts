@@ -4,7 +4,7 @@
     "module": "preserve",
     "moduleResolution": "bundler",
     "rootDir": ".",
-    "lib": ["DOM", "es2018", "es2019", "es2021"],
+    "lib": ["DOM", "es2022"],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

@@ -37,10 +37,12 @@ packages/client/
 ├── package.json            # "type": "module", "sideEffects": false, "private": true (until v1)
 ├── tsdown.config.ts        # Dedicated ESM-only build (platform: 'neutral', onlyBundle: [])
 ├── tsconfig.json
+├── tsconfig.test.json      # Also type-checks the specs
 └── src/
     ├── types/              # Shared domain primitives, branded IDs, NetworkConfig, Paginated, Subscription
     ├── errors/             # InjectiveClientError hierarchy + makeErrorGuard
-    ├── bindings/           # Proto/wire encoders, decoders, response normalizers (gRPC-web, EIP-712, Direct, Amino)
+    ├── encoding/           # Addresses, decimals, transaction encoders (Direct, EIP-712, Amino)
+    ├── bindings/           # Reserved for Slice 3: trading/indexer response normalizers, branded ID transforms
     ├── transport/          # Shared Fetch-based RpcTransport, read retries, streaming reconnect/heartbeat
     ├── signers/            # Tagged Signer union + subpath adapters (viem, cosmos, local, legacy-wallet)
     ├── tx/                 # Unified tx pipeline, fee modes, SequenceManager, gas estimation
@@ -50,7 +52,7 @@ packages/client/
     └── index.ts
 ```
 
-Dependency flow is strictly one-way: `types` + `errors` → `bindings` + `transport` → `signers` + `tx` → `actions` + `autosign` → `client`.
+Dependency flow is strictly one-way: `types` + `errors` → `encoding` (+ `bindings`) + `transport` → `signers` + `tx` → `actions` + `autosign` → `client`.
 
 ### Subpath Exports Map
 All exports provide `import` and `types` conditions only:
@@ -78,7 +80,7 @@ Zero runtime dependency on `sdk-ts`, `wallet-*`, `exceptions`, `utils`, `network
 
 ### Build & Bundle Budgets
 - Dedicated `packages/client/tsdown.config.ts`: `format: ['esm']`, `platform: 'neutral'`, `dts: true`, `sourcemap: true`, `onlyBundle: []` (fails if any undeclared dependency would be bundled).
-- CI esbuild bundle-size checks (minified + gzipped, browser ESM):
+- CI esbuild bundle-size checks (minified + gzipped, browser ESM), including the chunks that the default path loads lazily. The fee delegation client is optional and reported separately:
   - `createBaseClient` + single query (`fetchBalance`): **≤ 35 KB gzip**
   - `createBaseClient` + single write (`bank.send`) + `fromViem`: **≤ 65 KB gzip**
   - Full `createClient`: **≤ 150 KB gzip**
@@ -128,6 +130,17 @@ const balance = await client.bank.fetchBalance({ address: 'inj1...', denom: 'inj
 ```
 
 ### `prepare*` & Atomic Multi-Message Batching
+Requests describe the intent. `denom` is always explicit, the sender is the signer (only `prepare*` accepts `from`), and `multiSend` derives what the sender pays from its outputs:
+
+```ts
+await client.bank.multiSend({
+  outputs: [
+    { to: 'inj1...', coins: [{ denom: 'inj', amount: '1' }] },
+    { to: 'inj1...', coins: [{ denom: 'inj', amount: '2.5' }] },
+  ],
+})
+```
+
 Injective/Cosmos natively batches multiple messages into one atomic transaction. Every write action has a `prepare*` twin returning plain `EncodedMsg` (or `EncodedMsg[]`) rather than an async-generator workflow:
 
 ```ts
@@ -198,7 +211,7 @@ export type NetworkConfig = {
 }
 ```
 
-Presets `mainnet`, `testnet`, and `devnet` ship out of the box, paired with `forkNetwork(base, overrides)` for custom RPCs, private nodes, or localnets.
+Presets `mainnet`, `testnet`, and `devnet` ship out of the box, paired with `forkNetwork(base, overrides)` for custom RPCs, private nodes, or localnets. An optional endpoint that is `null` in the overrides is removed instead of inherited.
 
 ### Shared gRPC-Web Transport
 - One shared `@protobuf-ts/grpcweb-transport` `RpcTransport` instance per endpoint per client, backed by standard `fetch` (injectable via client options).
@@ -285,19 +298,21 @@ Configured as a client default and overridable per call:
 | Mode | Behavior |
 |---|---|
 | `direct` | Standard single-signer broadcast to chain gRPC; signer pays gas in INJ. |
-| `feeGrant` | Single-signer broadcast with `fee.granter` set (`x/feegrant`). Supports either an explicit `granter` address or automatic web3-gateway provisioning via `prepareTxPrerequisites` (with optional fallback to `feeDelegation`). |
-| `feeDelegation` | Web3-gateway co-signing (2-signer Cosmos co-sign or EVM gateway prepare → sign → broadcast). |
-| `feePayer` | Caller supplies an external fee-payer address + signature or an async `coSignFeePayer(tx)` hook. |
+| `feeGrant` | Single-signer broadcast with `fee.granter` set (`x/feegrant`). Supports either an explicit `granter` address or automatic web3-gateway provisioning via `prepareTxPrerequisites` (with optional `fallbackToDelegation`). |
+| `feeDelegation` | Web3-gateway co-signing (2-signer Cosmos co-sign or EVM gateway prepare → sign → broadcast). What the gateway prepared is compared to the request before the user signs it. |
+| `feePayer` | Caller supplies an external fee-payer address with either a `coSign(context)` hook or a `feePayerSignature` made in advance (which also needs fixed gas and timeout height). |
 
 ### Confirmation Semantics
 - Default (`confirm: 'included'`): resolves with full `TxReceipt` after block inclusion.
 - Fast path (`confirm: 'broadcast'`): resolves immediately on mempool acceptance (CheckTx) with `{ txHash, waitForInclusion() }`, enabling rapid-fire pipelined trading.
-- Broadcasts never auto-retry after transmission; post-transmission transport failures raise a typed ambiguous-broadcast error carrying `txHash` when known.
+- Broadcasts never auto-retry after transmission. From then on `send`, `multiSend` and `broadcastRaw` raise an `AmbiguousBroadcastError` carrying `txHash` when known, for a lost response as well as for a failure or timeout while waiting for the block. `waitForTx` and `waitForInclusion()` keep `TimeoutError` / `GrpcTransportError`, because repeating a wait is safe.
+- Waiting polls through transient failures and stops only when aborted or when the node denies the request. A transaction that the node already has in its mempool (`sdk` code 19) counts as accepted.
 
 ### Built-In `SequenceManager`
 - Enabled by default per `(network, address)`, injectable or opt-out for multi-process bots with external sequencers.
+- Clients with the default transport share it by `(chainId, endpoints.grpc)`; a custom transport has its own.
 - Tracks `accountNumber` and `sequence` as `bigint` with a 10s freshness window, deduplicates initial account fetches, and never regresses sequence backwards.
-- Per-account mutex locks **only `reserve → sign → submit (CheckTx)`**, releasing as soon as the node accepts the tx into the mempool.
+- Per-account mutex locks **only `reserve → sign → submit (CheckTx)`**, releasing as soon as the node accepts the tx into the mempool. The timeout height is resolved inside of it, aborting leaves the line, and requests time out after 30 seconds by default.
 - On a confirmed pre-CheckTx sequence mismatch error, invalidates the reservation, fetches fresh chain state, and retries **at most once**.
 
 ---
@@ -337,14 +352,17 @@ Extracted and hardened from `true-current`'s production 1CT architecture as an o
   - `TransportError` (`HttpTransportError`, `GrpcTransportError`, `StreamError`, `TimeoutError`)
   - `ChainError` (on-chain CheckTx/DeliverTx failure with raw `codespace`, `code`, `rawLog`, `txHash`)
   - `SequenceMismatchError`
-  - `AmbiguousBroadcastError` (lost response after tx transmission; carries `txHash`)
+  - `UnexpectedResponseError` (the server answered with something the client does not support, e.g. a module account)
+  - `AmbiguousBroadcastError` (the tx was sent, but its outcome is unknown; carries `txHash`; not a `TransportError`)
   - `AutosignError` (`AutosignNotReadyError`, `AutosignIneligibleError`, `AutosignVaultError`)
 - **Paired error unions & runtime guards:** Every public action exports a deduplicated error type union and a same-named guard via `makeErrorGuard(...)`:
 
 ```ts
-export type SendError = ValidationError | SignerError | UserRejectedError | ChainError | TransportError | TimeoutError | AmbiguousBroadcastError
-export const SendError = makeErrorGuard(ValidationError, SignerError, UserRejectedError, ChainError, TransportError, TimeoutError, AmbiguousBroadcastError)
+export type FetchBalanceError = TimeoutError | ValidationError | GrpcTransportError
+export const FetchBalanceError = makeErrorGuard(TimeoutError, ValidationError, GrpcTransportError)
 ```
+
+- Every class has a literal `name`, so unions narrow with a `switch` and guards don't collapse to `never`. The writes share `TxWriteError` (`src/tx/errors.ts`).
 
 - `packages/exceptions` (65 KB legacy error catalog) is excluded from core.
 

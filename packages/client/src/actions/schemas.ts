@@ -1,0 +1,86 @@
+import * as v from 'valibot'
+import { parseUserInput } from '../errors/index.js'
+import { normalizeAddress } from '../encoding/address.js'
+import { ConfirmMode, FeeModeType } from '../types/index.js'
+import {
+  createWaitOptionsEntries,
+  createPositiveNumberSchema,
+} from '../tx/options.js'
+import {
+  hasOneFeePayerSignature,
+  FEE_PAYER_NEEDS_ONE_SIGNATURE,
+} from '../tx/fee-mode.js'
+import type { InjectiveAddress, ExecuteTxOptions } from '../types/index.js'
+
+/*
+ * Schemas are created by functions because bundlers can't always tell that an
+ * unused one is safe to remove.
+ */
+
+export const createAddressSchema = () =>
+  v.pipe(
+    v.string(),
+    v.rawTransform<string, InjectiveAddress>(({ dataset, addIssue, NEVER }) => {
+      try {
+        return normalizeAddress(dataset.value)
+      } catch {
+        addIssue({ message: `Invalid address: ${dataset.value}` })
+
+        return NEVER
+      }
+    }),
+  )
+
+export const createDenomSchema = () =>
+  v.pipe(v.string(), v.nonEmpty('Expected a denom'))
+
+const PUB_KEY_LENGTH = 33
+
+const createFeeModeSchema = () =>
+  v.variant('type', [
+    v.object({ type: v.literal(FeeModeType.direct) }),
+    v.object({
+      type: v.literal(FeeModeType.feeGrant),
+      granter: v.optional(createAddressSchema()),
+      fallbackToDelegation: v.optional(v.boolean()),
+    }),
+    v.object({ type: v.literal(FeeModeType.feeDelegation) }),
+    v.pipe(
+      v.object({
+        type: v.literal(FeeModeType.feePayer),
+        feePayer: createAddressSchema(),
+        feePayerPubKey: v.optional(
+          v.pipe(v.instance(Uint8Array), v.length(PUB_KEY_LENGTH)),
+        ),
+        coSign: v.optional(v.function()),
+        feePayerSignature: v.optional(v.instance(Uint8Array)),
+      }),
+      v.check(
+        (feeMode) => hasOneFeePayerSignature(feeMode),
+        FEE_PAYER_NEEDS_ONE_SIGNATURE,
+      ),
+    ),
+  ])
+
+export const createTxOptionsSchema = () =>
+  v.object({
+    ...createWaitOptionsEntries(),
+    memo: v.optional(v.string()),
+    onStatus: v.optional(v.function()),
+    feeMode: v.optional(createFeeModeSchema()),
+    timeoutHeight: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
+    confirm: v.optional(
+      v.picklist([ConfirmMode.included, ConfirmMode.broadcast]),
+    ),
+    gas: v.optional(
+      v.object({
+        limit: v.optional(v.pipe(v.bigint(), v.gtValue(0n))),
+        price: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
+        adjustment: v.optional(createPositiveNumberSchema()),
+      }),
+    ),
+  })
+
+export const assertTxOptions = (options?: ExecuteTxOptions): void => {
+  parseUserInput(createTxOptionsSchema(), options ?? {})
+}
