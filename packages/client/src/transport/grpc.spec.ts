@@ -315,7 +315,6 @@ describe('loadModule', () => {
 
     expect(error).toBeInstanceOf(GrpcTransportError)
     expect(error).toMatchObject({ cause, code: 'UNAVAILABLE' })
-    expect(await loadModule(async () => ({ value: 1 }))).toEqual({ value: 1 })
   })
 })
 

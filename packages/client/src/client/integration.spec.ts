@@ -21,7 +21,6 @@ import { Service as BlockService } from '@injectivelabs/core-proto-ts-v2/generat
 import {
   testnet,
   forkNetwork,
-  isSigningClient,
   createBaseClient,
   GrpcTransportError,
   AmbiguousBroadcastError,
@@ -34,6 +33,7 @@ import {
   pubKeyToInjectiveAddress,
 } from '@injectivelabs/client/encoding'
 import { fail, createGrpcWebFetch } from './testing.js'
+import { createSequenceManager } from '../tx/sequence.js'
 import type { ViemWalletTypedDataParameters } from '@injectivelabs/client/viem'
 import type {
   TxStatusEvent,
@@ -160,7 +160,6 @@ describe('a client with a private key', () => {
     const readOnly = connect()
     const client = readOnly.withSigner(signer)
 
-    expect(isSigningClient(readOnly)).toBe(false)
     expect(
       await readOnly.bank.fetchBalance({ address: SENDER, denom: 'inj' }),
     ).toEqual({ denom: 'inj', amount: 25n })
@@ -227,6 +226,27 @@ describe('several clients of one account', () => {
 
     expect(accepted.map(({ sequence }) => sequence)).toEqual([0n, 1n, 2n, 3n])
     expect(count('Account')).toBe(1)
+  })
+})
+
+describe('a client made from another one', () => {
+  it('knows the decimals that the other one looked up', async () => {
+    const { count, connect } = createNode({
+      DenomMetadata: () => ({
+        metadata: {
+          base: 'peggy',
+          display: 'usdt',
+          denomUnits: [{ denom: 'usdt', exponent: 6 }],
+        },
+      }),
+    })
+    const readOnly = connect()
+    const request = { to: RECIPIENT, amount: '1', denom: 'peggy' }
+
+    await readOnly.bank.prepareSend({ ...request, from: SENDER })
+    await readOnly.withSigner(signer).bank.prepareSend(request)
+
+    expect(count('DenomMetadata')).toBe(1)
   })
 })
 
@@ -310,6 +330,20 @@ describe('client options', () => {
       'token-2',
       'mine',
     ])
+  })
+
+  it('takes the sequences of the given manager', async () => {
+    const { count, connect, accepted } = createNode()
+    const sequenceManager = createSequenceManager(async () => ({
+      sequence: 0n,
+      accountNumber: ACCOUNT_NUMBER,
+    }))
+    const client = connect({ sequenceManager }).withSigner(signer)
+
+    await client.bank.send({ to: RECIPIENT, amount: 1n, denom: 'inj' })
+
+    expect(isSignedDirectly(accepted[0]!)).toBe(true)
+    expect(count('Account')).toBe(0)
   })
 
   type ReadOnlyClient = ReturnType<ReturnType<typeof createNode>['connect']>

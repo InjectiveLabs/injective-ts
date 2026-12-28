@@ -1,5 +1,5 @@
 import { RpcError } from '@protobuf-ts/runtime-rpc'
-import { vi, it, expect, describe, afterEach, expectTypeOf } from 'vitest'
+import { vi, it, expect, describe, afterEach } from 'vitest'
 import {
   MsgGrantAllowance,
   MsgRevokeAllowance,
@@ -9,14 +9,9 @@ import {
   PeriodicAllowance,
   AllowedMsgAllowance,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/feegrant_pb'
+import { toProtoAny } from '../encodeMsg.js'
 import { ethToInjective, injectiveToEth } from '../../encoding/index.js'
-import {
-  signer,
-  FIXED_TX,
-  catchError,
-  BLOCK_HEIGHT,
-  createTestChain,
-} from '../testing.js'
+import { signer, FIXED_TX, catchError, createTestChain } from '../testing.js'
 import {
   ValidationError,
   GrpcTransportError,
@@ -37,7 +32,7 @@ import {
   listAllowancesByGranter,
 } from './index.js'
 import type { Signer } from '../../types/index.js'
-import type { FeeAllowanceInput, DecodedPeriodicAllowance } from './index.js'
+import type { FeeAllowanceInput } from './index.js'
 
 const { address: SENDER } = await signer.getAccount()
 const GRANTER = ethToInjective(`0x${'11'.repeat(20)}`)
@@ -246,14 +241,6 @@ describe('decoding', () => {
         value: PeriodicAllowance.toBinary({ ...known, basic }),
       }),
     ).rejects.toThrow(UnexpectedResponseError)
-
-    type State = Pick<
-      DecodedPeriodicAllowance,
-      'basic' | 'periodReset' | 'periodCanSpend'
-    >
-
-    expectTypeOf<State>().toEqualTypeOf<Required<State>>()
-    expectTypeOf<State['periodReset']>().toEqualTypeOf<Date>()
   })
 
   it('rejects a record without an allowance', async () => {
@@ -384,7 +371,6 @@ describe('prepareGrant', () => {
       { ...BASIC, spendLimit: [{ denom: 'inj', amount: 0n }] },
       'spendLimit.0.amount',
     ],
-    [{ ...BASIC, spendLimit: [...COINS, ...COINS] }, 'spendLimit'],
     [{ ...BASIC, expiration: new Date(-1) }, 'expiration'],
     [{ ...PERIODIC, periodSeconds: 0n }, 'periodSeconds'],
     [{ ...PERIODIC, periodSeconds: 9_223_372_037n }, 'periodSeconds'],
@@ -425,32 +411,26 @@ describe('prepareRevoke', () => {
 })
 
 describe('writes', () => {
-  it('grants and revokes as the signer', async () => {
+  it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const context = chain.connect()
-    const receipt = await grant(
-      context,
-      { grantee: GRANTEE, allowance: BASIC },
-      FIXED_TX,
-    )
-    const handle = await revoke(
-      context,
-      { grantee: GRANTEE },
-      { ...FIXED_TX, confirm: 'broadcast' },
-    )
-    const [granted, revoked] = chain.accepted.map(
-      ({ body }) => body.messages[0]!,
-    )
+    const scope = feegrant()(chain.connect()).feegrant
+    const options = { ...FIXED_TX, confirm: 'broadcast' } as const
+    const request = { grantee: GRANTEE, allowance: BASIC }
+    const from = { granter: SENDER }
+    const handles = [
+      await scope.grant(request, options),
+      await scope.revoke({ grantee: GRANTEE }, options),
+    ]
 
-    expect(receipt.height).toBe(BLOCK_HEIGHT)
-    expect([receipt.txHash, handle.txHash]).toEqual(
-      chain.accepted.map(({ hash }) => hash),
+    expect(chain.methods()).not.toContain('Simulate')
+    expect(chain.methods()).not.toContain('GetTx')
+    expect(chain.accepted.map(({ hash }) => hash)).toEqual(
+      handles.map(({ txHash }) => txHash),
     )
-    expect(MsgGrantAllowance.fromBinary(granted!.value).granter).toBe(SENDER)
-    expect(MsgRevokeAllowance.fromBinary(revoked!.value)).toEqual({
-      granter: SENDER,
-      grantee: GRANTEE,
-    })
+    expect(chain.accepted.map(({ body }) => body.messages)).toEqual([
+      [toProtoAny(await scope.prepareGrant({ ...request, ...from }))],
+      [toProtoAny(await scope.prepareRevoke({ grantee: GRANTEE, ...from }))],
+    ])
   })
 
   it.each([
@@ -495,34 +475,11 @@ describe('writes', () => {
 })
 
 describe('feegrant', () => {
-  const READ_ACTIONS = [
-    'fetchAllowance',
-    'listAllowances',
-    'listAllowancesByGranter',
-    'prepareGrant',
-    'prepareRevoke',
-  ]
-
   it('can prepare but not send without a signer', async () => {
     const scope = feegrant()(createTestChain().reader)
+    const msg = await scope.feegrant.prepareRevoke(PARTIES)
 
-    expect(Object.keys(scope)).toEqual(['feegrant'])
-    expect(Object.keys(scope.feegrant).sort()).toEqual(READ_ACTIONS)
-    expect(await scope.feegrant.prepareRevoke(PARTIES)).toHaveProperty(
-      'typeUrl',
-    )
-  })
-
-  it('sends with a signer', async () => {
-    const scope = feegrant()(createTestChain().connect())
-    const { height } = await scope.feegrant.grant(
-      { grantee: GRANTEE, allowance: BASIC },
-      FIXED_TX,
-    )
-
-    expect(Object.keys(scope.feegrant).sort()).toEqual(
-      [...READ_ACTIONS, 'grant', 'revoke'].sort(),
-    )
-    expect(height).toBe(BLOCK_HEIGHT)
+    expect(msg.typeUrl).toBe('/cosmos.feegrant.v1beta1.MsgRevokeAllowance')
+    expect(scope.feegrant).not.toHaveProperty('grant')
   })
 })

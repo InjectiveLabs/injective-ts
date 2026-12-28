@@ -2,9 +2,9 @@ import { bech32 } from '@scure/base'
 import { autosign } from '@injectivelabs/client/autosign'
 import { it, expect, describe, expectTypeOf } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
+import { testnet, createClient } from '@injectivelabs/client'
 import { GrpcWebFetchTransport } from '@protobuf-ts/grpcweb-transport'
 import { fromWalletStrategy } from '@injectivelabs/client/legacy-wallet'
-import { testnet, createClient, isSigningClient } from '@injectivelabs/client'
 import { ethToInjective, getSubaccountId } from '@injectivelabs/client/encoding'
 import { InjectivePortfolioRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb'
 import { InjectiveSpotExchangeRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
@@ -183,7 +183,6 @@ describe('createClient', () => {
     const client = createClient(createBackend().options)
 
     expectTypeOf(client).toEqualTypeOf<Client>()
-    expect(isSigningClient(client)).toBe(false)
     expect(Object.keys(client).toSorted()).toEqual([
       'authz',
       'bank',
@@ -237,7 +236,6 @@ describe('createClient', () => {
     )
 
     expectTypeOf(client).toEqualTypeOf<SigningClient>()
-    expect(isSigningClient(client)).toBe(true)
 
     const transfer = await client.bank.prepareSend(TRANSFER)
     const writes = [

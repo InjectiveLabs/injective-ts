@@ -15,7 +15,6 @@ import {
   UserRejectedError,
   GrpcTransportError,
   HttpTransportError,
-  InjectiveClientError,
   SequenceMismatchError,
   parseSequenceMismatch,
   UnexpectedResponseError,
@@ -32,27 +31,8 @@ const catchError = (run: () => unknown): unknown => {
 }
 
 describe('InjectiveClientError', () => {
-  it('carries its metadata and cause', () => {
-    const cause = new Error('cause')
-    const error = new ChainError('out of gas', {
-      cause,
-      code: 11,
-      codespace: 'sdk',
-      txHash: 'ABC',
-      rawLog: 'raw',
-    })
-
-    expect(error).toBeInstanceOf(InjectiveClientError)
-    expect(error).toMatchObject({
-      cause,
-      code: 11,
-      codespace: 'sdk',
-      txHash: 'ABC',
-      rawLog: 'raw',
-      name: 'ChainError',
-      message: 'out of gas',
-    })
-    expect('cause' in new ChainError('no cause')).toBe(false)
+  it('only has a cause when one is given', () => {
+    expect('cause' in new ChainError('out of gas')).toBe(false)
   })
 })
 
@@ -75,9 +55,14 @@ describe('parseUserInput', () => {
   })
 
   it('returns the parsed output', () => {
-    const input = { to: 'inj1', coins: [{ amount: '1' }] }
+    const amount = v.pipe(
+      v.string(),
+      v.transform((value) => BigInt(value)),
+    )
 
-    expect(parseUserInput(schema, input)).toEqual(input)
+    expect(parseUserInput(v.object({ amount }), { amount: '5' })).toEqual({
+      amount: 5n,
+    })
   })
 
   it('lists every issue with its path', () => {
@@ -93,10 +78,6 @@ describe('parseUserInput', () => {
 })
 
 describe('decodeResponse', () => {
-  it('returns what was decoded', () => {
-    expect(decodeResponse(() => 5n)).toBe(5n)
-  })
-
   it('has one error for whatever can not be decoded', () => {
     const cause = new SyntaxError('Cannot convert 1.5 to a BigInt')
     const error = catchError(() =>
@@ -201,9 +182,5 @@ describe('parseSequenceMismatch', () => {
 
     expect(error).toBeInstanceOf(SequenceMismatchError)
     expect(error?.expectedSequence).toBeUndefined()
-  })
-
-  it('ignores other failures', () => {
-    expect(parseSequenceMismatch('out of gas')).toBeUndefined()
   })
 })

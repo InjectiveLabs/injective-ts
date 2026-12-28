@@ -1,5 +1,6 @@
 import { it, vi, expect, describe } from 'vitest'
-import { createTestChain } from '../testing.js'
+import { withDeadline } from '../../tx/async.js'
+import { catchError, createTestChain } from '../testing.js'
 import { createMarketCache, normalizeKnownMarketItems } from './marketCache.js'
 import {
   invalid,
@@ -7,6 +8,7 @@ import {
   GrpcTransportError,
 } from '../../errors/index.js'
 import type { MarketItem } from './marketCache.js'
+import type { RequestOptions } from '../../types/index.js'
 
 const createCache = (...known: string[]) => {
   const { reader } = createTestChain()
@@ -14,6 +16,7 @@ const createCache = (...known: string[]) => {
     async (
       _context: unknown,
       { marketId }: MarketItem,
+      _options?: RequestOptions,
     ): Promise<MarketItem | undefined> =>
       known.includes(marketId) ? { marketId } : undefined,
   )
@@ -64,8 +67,38 @@ describe('the market cache', () => {
     expect(await markets.get(reader, 'unknown')).toEqual({
       marketId: 'unknown',
     })
+    expect(await markets.get(reader, 'unknown')).toBeDefined()
     expect(fetchMarket).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    ['times out', () => ({ timeout: 5 }), { name: 'TimeoutError' }],
+    [
+      'aborts',
+      () => ({ signal: AbortSignal.timeout(5) }),
+      { code: 'CANCELLED' },
+    ],
+  ])(
+    'shares a lookup that goes on when one caller %s',
+    async (_name, createOptions, expected) => {
+      const { reader, markets, fetchMarket } = createCache()
+      const { promise, resolve } = Promise.withResolvers<MarketItem>()
+
+      fetchMarket.mockImplementationOnce((_context, _request, options = {}) =>
+        withDeadline(promise, options),
+      )
+
+      const impatient = catchError(() =>
+        markets.get(reader, 'known', createOptions()),
+      )
+      const patient = markets.get(reader, 'known')
+
+      expect(await impatient).toMatchObject(expected)
+      resolve({ marketId: 'known' })
+      expect(await patient).toEqual({ marketId: 'known' })
+      expect(fetchMarket).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('does not remember a failed request', async () => {
     const { reader, markets, fetchMarket } = createCache('known')

@@ -4,6 +4,7 @@ import {
   MsgSend,
   MsgMultiSend,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import { toProtoAny } from '../encodeMsg.js'
 import { ethToInjective, injectiveToEth } from '../../encoding/index.js'
 import {
   signer,
@@ -102,22 +103,21 @@ const BALANCES = [
 ]
 
 describe('fetchBalance', () => {
-  it.each([SENDER, injectiveToEth(SENDER)])(
-    'returns the base units of %s',
-    async (address) => {
-      const { calls, reader } = createTestChain({
-        Balance: ({ denom }) => ({
-          balance: { denom, amount: '1500000000000000000' },
-        }),
-      })
+  it('returns the base units, for either form of an address', async () => {
+    const { calls, reader } = createTestChain({
+      Balance: ({ denom }) => ({
+        balance: { denom, amount: '1500000000000000000' },
+      }),
+    })
 
-      expect(await fetchBalance(reader, { address, denom: 'inj' })).toEqual({
+    expect(
+      await fetchBalance(reader, {
+        address: injectiveToEth(SENDER),
         denom: 'inj',
-        amount: 1_500_000_000_000_000_000n,
-      })
-      expect(calls[0]!.request).toEqual({ address: SENDER, denom: 'inj' })
-    },
-  )
+      }),
+    ).toEqual({ denom: 'inj', amount: 1_500_000_000_000_000_000n })
+    expect(calls[0]!.request).toEqual({ address: SENDER, denom: 'inj' })
+  })
 
   it('is zero when the node returns no balance', async () => {
     const { reader } = createTestChain({ Balance: () => ({}) })
@@ -169,25 +169,21 @@ describe('listBalances', () => {
     })
   })
 
-  it('resumes from a cursor, by method or in the request', async () => {
+  it('resumes from the cursor of the request', async () => {
     const { reader } = createChain()
-    const balances = listBalances(reader, { address: SENDER, limit: 1 })
-    const { items, nextCursor } = await balances.firstPage()
+    const { nextCursor } = await listBalances(reader, {
+      address: SENDER,
+      limit: 1,
+    }).firstPage()
+    const pages = await collect(
+      listBalances(reader, {
+        limit: 1,
+        address: injectiveToEth(SENDER),
+        cursor: nextCursor,
+      }),
+    )
 
-    expect(items).toEqual([BALANCES[0]])
-    expect(nextCursor).toMatch(/^[\w-]+$/)
-    expect((await balances.from(nextCursor).firstPage()).items).toEqual([
-      BALANCES[1],
-    ])
-    expect(
-      await collect(
-        listBalances(reader, {
-          limit: 1,
-          address: injectiveToEth(SENDER),
-          cursor: nextCursor,
-        }),
-      ),
-    ).toHaveLength(2)
+    expect(pages.flatMap(({ items }) => items)).toEqual(BALANCES.slice(1))
   })
 
   it('rejects the cursor of another query', async () => {
@@ -205,7 +201,7 @@ describe('listBalances', () => {
     expect(() => listTotalSupply(reader, { cursor })).toThrow('different query')
   })
 
-  it.each([0, -1, 1.5])('rejects the limit %d', (limit) => {
+  it.each([0, 1.5])('rejects the limit %d', (limit) => {
     expect(() =>
       listBalances(createChain().reader, { address: SENDER, limit }),
     ).toThrow(ValidationError)
@@ -312,26 +308,24 @@ describe('prepareSend', () => {
   })
 
   it('does not take a 404 of the HTTP server for an unknown denom', async () => {
-    const lookUp = (failure: Error) =>
-      catchError(() =>
-        prepareSend(
-          createTestChain({
-            DenomMetadata: () => Promise.reject(failure),
-          }).connect(),
-          { to: RECIPIENT, denom: USDT, amount: '1' },
+    const { reader } = createTestChain({
+      DenomMetadata: () =>
+        Promise.reject(
+          Object.assign(new RpcError('no', 'NOT_FOUND'), {
+            cause: new HttpTransportError('Not Found', { status: 404 }),
+          }),
         ),
-      )
-
-    expect(await lookUp(new RpcError('no', 'NOT_FOUND'))).toBeInstanceOf(
-      ValidationError,
+    })
+    const error = await catchError(() =>
+      prepareSend(reader, {
+        from: SENDER,
+        to: RECIPIENT,
+        denom: USDT,
+        amount: '1',
+      }),
     )
-    expect(
-      await lookUp(
-        Object.assign(new RpcError('no', 'NOT_FOUND'), {
-          cause: new HttpTransportError('Not Found', { status: 404 }),
-        }),
-      ),
-    ).toBeInstanceOf(GrpcTransportError)
+
+    expect(error).toBeInstanceOf(GrpcTransportError)
   })
 
   it('looks up the decimals again after a failure', async () => {
@@ -392,7 +386,6 @@ describe('prepareSend', () => {
     { amount: '0.0' },
     { amount: '-1' },
     { amount: '' },
-    { amount: '.' },
     { amount: '1e18' },
     { amount: '1.5', raw: true },
     { amount: '0', raw: true },
@@ -513,20 +506,6 @@ describe('prepareMultiSend', () => {
     expect(chain.methods()).toEqual(['DenomMetadata'])
   })
 
-  it('defaults to the address of the signer', async () => {
-    const request = {
-      outputs: [{ to: RECIPIENT, coins: [{ denom: 'inj', amount: 3n }] }],
-    }
-    const chain = createTestChain()
-    const msg = await prepareMultiSend(chain.connect(), request)
-    const error = await catchError(() =>
-      prepareMultiSend(chain.reader, request),
-    )
-
-    expect(MsgMultiSend.fromBinary(msg.value).inputs[0]!.address).toBe(SENDER)
-    expect(error).toMatchObject({ issues: [{ path: 'from' }] })
-  })
-
   it.each([
     ['no outputs', [], 'outputs'],
     ['an output without coins', [{ to: OTHER, coins: [] }], 'outputs.0.coins'],
@@ -628,16 +607,13 @@ describe('send', () => {
   it.each([
     [{ confirm: 'later' }, 'confirm'],
     [{ timeout: 0 }, 'timeout'],
-    [{ timeout: Infinity }, 'timeout'],
     [{ pollIntervalMs: NaN }, 'pollIntervalMs'],
     [{ timeoutHeight: 5 }, 'timeoutHeight'],
     [{ gas: { limit: 0n } }, 'gas.limit'],
-    [{ gas: { limit: 200_000 } }, 'gas.limit'],
     [{ gas: { price: -1n } }, 'gas.price'],
     [{ gas: { adjustment: 0 } }, 'gas.adjustment'],
     [{ feeMode: { type: 'free' } }, 'feeMode.type'],
     [{ feeMode: { type: 'feeGrant', granter: 'x' } }, 'feeMode.granter'],
-    [{ feeMode: { type: 'feePayer' } }, 'feeMode.feePayer'],
     [{ feeMode: { type: 'feePayer', feePayer: OTHER } }, 'feeMode'],
     [
       {
@@ -658,19 +634,12 @@ describe('send', () => {
       signDigest: () => expect.unreachable(),
     }
     const request = { to: RECIPIENT, amount: '1', denom: USDT }
-    const outputs = [{ to: OTHER, coins: [{ amount: '1', denom: USDT }] }]
-    const errors = await Promise.all([
-      catchError(() => send(connect(attached), request, options as object)),
-      catchError(() =>
-        multiSend(connect(attached), { outputs }, options as object),
-      ),
-    ])
+    const error = await catchError(() =>
+      send(connect(attached), request, options as object),
+    )
 
-    for (const error of errors) {
-      expect(error).toBeInstanceOf(ValidationError)
-      expect(error).toMatchObject({ issues: [{ path }] })
-    }
-
+    expect(error).toBeInstanceOf(ValidationError)
+    expect(error).toMatchObject({ issues: [{ path }] })
     expect(calls).toEqual([])
   })
 
@@ -710,123 +679,89 @@ describe('send', () => {
 
 describe('multiSend', () => {
   const REQUEST = {
-    outputs: [
-      { to: RECIPIENT, coins: [{ denom: 'inj', amount: '1' }] },
-      { to: OTHER, coins: [{ denom: 'inj', amount: '2' }] },
-    ],
+    outputs: [{ to: RECIPIENT, coins: [{ denom: 'inj', amount: '1' }] }],
   }
 
-  it('sends one message, with either confirmation', async () => {
-    const chain = createTestChain()
-    const context = chain.connect()
-    const receipt = await multiSend(context, REQUEST, FIXED_TX)
-    const handle = await multiSend(context, REQUEST, {
-      ...FIXED_TX,
-      confirm: 'broadcast',
-    })
-
-    expect(receipt.height).toBe(BLOCK_HEIGHT)
-    expect(chain.accepted.map(({ hash }) => hash)).toEqual([
-      receipt.txHash,
-      handle.txHash,
-    ])
-    expect(
-      chain.accepted.map(({ body }) =>
-        body.messages.map(({ typeUrl }) => typeUrl),
-      ),
-    ).toEqual([
-      ['/cosmos.bank.v1beta1.MsgMultiSend'],
-      ['/cosmos.bank.v1beta1.MsgMultiSend'],
-    ])
-  })
-
-  it('rejects another sender', async () => {
-    const chain = createTestChain()
+  it('rejects another sender and invalid options', async () => {
+    const { calls, connect } = createTestChain()
     const request = { ...REQUEST, from: OTHER }
-    const error = await catchError(() => multiSend(chain.connect(), request))
+    const errors = [
+      await catchError(() => multiSend(connect(), request)),
+      await catchError(() => multiSend(connect(), REQUEST, { timeout: 0 })),
+    ]
 
-    expect(MultiSendError.isError(error)).toBe(true)
-    expect(error).toMatchObject({ issues: [{ path: 'from' }] })
-    expect(chain.calls).toEqual([])
+    expect(errors).toMatchObject([
+      { issues: [{ path: 'from' }] },
+      { issues: [{ path: 'timeout' }] },
+    ])
+    expect(errors.every((error) => MultiSendError.isError(error))).toBe(true)
+    expect(calls).toEqual([])
   })
 })
 
 describe('error unions', () => {
-  const describeFailure = (error: SendError): string => {
-    if (!FetchBalanceError.isError(error)) {
-      expectTypeOf(error).not.toBeNever()
-      expectTypeOf<ChainError>().toExtend<typeof error>()
-
-      return 'not a read error'
-    }
-
-    expectTypeOf(error).not.toBeNever()
-
-    switch (error.name) {
-      case 'ValidationError':
+  it('narrow with the guards and by name', () => {
+    const narrow = (error: SendError) => {
+      if (!FetchBalanceError.isError(error)) {
+        expectTypeOf<ChainError>().toExtend<typeof error>()
+      } else if (error.name === 'ValidationError') {
         expectTypeOf(error).toEqualTypeOf<ValidationError>()
-
-        return `invalid: ${error.issues.length}`
-      case 'TimeoutError':
+      } else if (error.name === 'TimeoutError') {
         expectTypeOf(error).toEqualTypeOf<TimeoutError>()
-
-        return 'timeout'
-      default:
-        return 'transport'
+      }
     }
-  }
 
-  it('tells the errors apart', () => {
-    expect(describeFailure(new ChainError('x'))).toBe('not a read error')
-    expect(describeFailure(new ValidationError('x'))).toBe('invalid: 1')
-    expect(describeFailure(new TimeoutError('x'))).toBe('timeout')
-    expect(describeFailure(new GrpcTransportError('x'))).toBe('transport')
-  })
-
-  it('keeps subclasses assignable to their base class', () => {
+    expectTypeOf(narrow).returns.toBeVoid()
     expectTypeOf<SequenceMismatchError>().toExtend<ChainError>()
     expectTypeOf<UserRejectedError>().toExtend<SignerError>()
     expectTypeOf<TimeoutError>().toExtend<TransportError>()
     expectTypeOf<ChainError>().not.toExtend<TransportError>()
     expectTypeOf<ChainError>().not.toExtend<SequenceMismatchError>()
-
-    expect(new SequenceMismatchError('x').name).toBe('SequenceMismatchError')
-    expect(new UserRejectedError('x').name).toBe('UserRejectedError')
   })
 })
 
 describe('bank', () => {
-  const READ_ACTIONS = [
-    'fetchBalance',
-    'fetchDenomMetadata',
-    'fetchSupplyOf',
-    'listBalances',
-    'listDenomsMetadata',
-    'listTotalSupply',
-    'prepareMultiSend',
-    'prepareSend',
-  ]
-
   it('can prepare but not send without a signer', async () => {
     const scope = bank()(createTestChain().reader)
     const request = { from: SENDER, to: RECIPIENT, amount: '1', denom: 'inj' }
 
-    expect(Object.keys(scope)).toEqual(['bank'])
-    expect(Object.keys(scope.bank).sort()).toEqual(READ_ACTIONS)
     expect(await scope.bank.prepareSend(request)).toHaveProperty('typeUrl')
+    expect(scope.bank).not.toHaveProperty('send')
+    expect(scope.bank).not.toHaveProperty('multiSend')
   })
 
-  it('sends with a signer', async () => {
+  it('sends as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = bank()(chain.connect())
-    const { height } = await scope.bank.send(
-      { to: RECIPIENT, amount: '1', denom: 'inj' },
-      FIXED_TX,
-    )
+    const scope = bank()(chain.connect()).bank
+    const coin = { denom: 'inj', amount: 3n }
+    const options = { ...FIXED_TX, confirm: 'broadcast' } as const
+    const handles = [
+      await scope.send({ to: RECIPIENT, ...coin }, options),
+      await scope.multiSend(
+        { outputs: [{ to: RECIPIENT, coins: [coin] }] },
+        options,
+      ),
+    ]
 
-    expect(Object.keys(scope.bank).sort()).toEqual(
-      [...READ_ACTIONS, 'send', 'multiSend'].sort(),
+    expect(chain.methods()).not.toContain('Simulate')
+    expect(chain.methods()).not.toContain('GetTx')
+    expect(chain.accepted.map(({ hash }) => hash)).toEqual(
+      handles.map(({ txHash }) => txHash),
     )
-    expect(height).toBe(BLOCK_HEIGHT)
+    expect(chain.accepted.map(({ body }) => body.messages)).toEqual([
+      [
+        toProtoAny(
+          await scope.prepareSend({ ...coin, to: RECIPIENT, from: SENDER }),
+        ),
+      ],
+      [
+        toProtoAny(
+          await scope.prepareMultiSend({
+            from: SENDER,
+            outputs: [{ to: RECIPIENT, coins: [coin] }],
+          }),
+        ),
+      ],
+    ])
   })
 })

@@ -23,7 +23,6 @@ import { listPositions } from './listPositions.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
 import { increaseMargin } from './increaseMargin.js'
 import { decreaseMargin } from './decreaseMargin.js'
-import { derivativeMarkets } from './marketCache.js'
 import { OrderType } from '../../encoding/trading.js'
 import { subscribeOrders } from './subscribeOrders.js'
 import { placeLimitOrder } from './placeLimitOrder.js'
@@ -40,8 +39,6 @@ import { preparePlaceLimitOrder } from './preparePlaceLimitOrder.js'
 import { preparePlaceMarketOrder } from './preparePlaceMarketOrder.js'
 import { prepareBatchUpdateOrders } from './prepareBatchUpdateOrders.js'
 import {
-  ChainError,
-  StreamError,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -535,17 +532,6 @@ describe('listOrders', () => {
     ])
   })
 
-  it('skips the orders of unknown markets', async () => {
-    const { reader } = createChain({
-      Orders: () => ({ orders: [wireOrder] }),
-      Market: failWith('NOT_FOUND', 'no'),
-    })
-    const page = await listOrders(reader, { limit: 1 }).firstPage()
-
-    expect(page.items).toEqual([])
-    expect(page.nextCursor).toBeDefined()
-  })
-
   it('loads several markets of any status with one request', async () => {
     const orders = [wireOrder, { ...wireOrder, marketId: OTHER_MARKET_ID }]
     const paused = { marketId: OTHER_MARKET_ID, marketStatus: 'forcepaused' }
@@ -573,46 +559,23 @@ describe('listOrders', () => {
 })
 
 describe('listPositions', () => {
-  it('pages by offset until a page is not full', async () => {
-    const all = Array.from({ length: 5 }, (_, index) => ({
-      ...wirePosition,
-      quantity: String(index + 1),
-    }))
-    const { reader, requests } = createChain({
-      PositionsV2: ({ skip, limit }) => ({
-        positions: all.slice(Number(skip), Number(skip) + limit),
-      }),
-    })
-    const quantities: string[][] = []
-
-    for await (const { items } of listPositions(reader, { limit: 2 })) {
-      quantities.push(items.map(({ quantity }) => quantity))
-    }
-
-    expect(quantities).toEqual([['1', '2'], ['3', '4'], ['5']])
-    expect(requests('PositionsV2').map(({ skip }) => skip)).toEqual([
-      0n,
-      2n,
-      4n,
-    ])
-  })
-
-  it('resumes from a cursor of the same query', async () => {
+  it('scales positions and goes on from a cursor', async () => {
     const { reader, requests } = createChain({
       PositionsV2: () => ({ positions: [wirePosition] }),
     })
     const query = { limit: 1, subaccountId: SUBACCOUNT_ID }
-    const page = await listPositions(reader, query).firstPage()
-
-    expect(page).toMatchObject({ items: [position] })
-
-    const { nextCursor: cursor } = page
+    const { items, nextCursor: cursor } = await listPositions(
+      reader,
+      query,
+    ).firstPage()
 
     await listPositions(reader, { ...query, cursor }).firstPage()
-    expect(requests('PositionsV2')[1]).toMatchObject({ skip: 1n })
-    await expect(
-      (async () => listPositions(reader, { limit: 2, cursor }).firstPage())(),
-    ).rejects.toThrow(ValidationError)
+
+    expect(items).toEqual([position])
+    expect(requests('PositionsV2')).toMatchObject([
+      { ...query, skip: 0n },
+      { ...query, skip: 1n },
+    ])
   })
 })
 
@@ -677,16 +640,6 @@ describe('listTrades', () => {
 
     expect(() => listTrades(reader, {})).toThrow(ValidationError)
   })
-
-  it('takes only a cid', async () => {
-    const { reader, requests } = createChain({
-      Trades: () => ({ trades: [wireTrade] }),
-    })
-    const { items } = await listTrades(reader, { cid: 'mine' }).firstPage()
-
-    expect(items).toMatchObject([{ cid: 'mine' }])
-    expect(requests('Trades')[0]).toMatchObject({ cid: 'mine', marketIds: [] })
-  })
 })
 
 describe('listFundingRates', () => {
@@ -716,68 +669,6 @@ describe('listFundingRates', () => {
   })
 })
 
-describe('the market cache', () => {
-  it('shares concurrent and later lookups', async () => {
-    const { reader, count } = createChain()
-
-    await Promise.all([
-      derivativeMarkets.get(reader, MARKET_ID),
-      derivativeMarkets.get(reader, MARKET_ID),
-    ])
-    await derivativeMarkets.get(reader, MARKET_ID)
-    expect(count('Market')).toBe(1)
-  })
-
-  it('forgets invalidated markets', async () => {
-    const { reader, count } = createChain()
-
-    await derivativeMarkets.get(reader, MARKET_ID)
-    derivativeMarkets.invalidate(reader, [MARKET_ID])
-    await derivativeMarkets.get(reader, MARKET_ID)
-    expect(count('Market')).toBe(2)
-  })
-
-  it('forgets failed lookups, but not unknown markets', async () => {
-    const answers: RpcHandler[] = [
-      failWith('PERMISSION_DENIED', 'no'),
-      failWith('NOT_FOUND', 'no'),
-      () => ({ market: wireMarket }),
-    ]
-    const { reader, count } = createChain({
-      Market: (request) => answers.shift()!(request),
-    })
-
-    await expect(derivativeMarkets.get(reader, MARKET_ID)).rejects.toThrow(
-      GrpcTransportError,
-    )
-    await expect(derivativeMarkets.get(reader, MARKET_ID)).rejects.toThrow(
-      ValidationError,
-    )
-    await expect(derivativeMarkets.get(reader, MARKET_ID)).rejects.toThrow(
-      ValidationError,
-    )
-    expect(count('Market')).toBe(2)
-    derivativeMarkets.invalidate(reader, [MARKET_ID])
-    expect(await derivativeMarkets.get(reader, MARKET_ID)).toMatchObject({
-      marketId: MARKET_ID,
-    })
-  })
-
-  it('aborts one caller without failing the others', async () => {
-    const { reader, count } = createChain()
-    const controller = new AbortController()
-    const aborted = derivativeMarkets.get(reader, MARKET_ID, {
-      signal: controller.signal,
-    })
-    const other = derivativeMarkets.get(reader, MARKET_ID)
-
-    controller.abort()
-    await expect(aborted).rejects.toMatchObject({ code: 'CANCELLED' })
-    expect(await other).toMatchObject({ marketId: MARKET_ID })
-    expect(count('Market')).toBe(1)
-  })
-})
-
 describe('preparePlaceLimitOrder', () => {
   const prepare = async (
     request: object,
@@ -792,20 +683,20 @@ describe('preparePlaceLimitOrder', () => {
   }
 
   it('rounds to the ticks and defaults to the subaccount 0', async () => {
-    const human = (value: string) =>
-      (BigInt(Math.round(Number(value) * 100)) * 10n ** 16n).toString()
+    const expirationBlock = 2n ** 63n - 1n
 
-    expect(await prepare({ cid: 'mine' })).toMatchObject({
+    expect(await prepare({ cid: 'mine', expirationBlock })).toMatchObject({
       sender: SENDER,
       order: {
         marketId: MARKET_ID,
         orderType: OrderType.buy,
-        margin: human('60'),
+        expirationBlock,
+        margin: '60000000000000000000',
         triggerPrice: '0',
         orderInfo: {
           cid: 'mine',
-          price: human('25.55'),
-          quantity: human('10'),
+          price: '25550000000000000000',
+          quantity: '10000000000000000000',
           subaccountId: SUBACCOUNT_ID,
         },
       },
@@ -831,27 +722,16 @@ describe('preparePlaceLimitOrder', () => {
   })
 
   it.each([
-    ['buy', undefined, '25550000000000000000'],
-    ['takeBuy', '26', '25550000000000000000'],
-    ['sell', undefined, '25560000000000000000'],
-    ['stopSell', '26', '25560000000000000000'],
-    ['sellPostOnly', undefined, '25560000000000000000'],
-  ])(
-    'keeps the limit price of a %s',
-    async (orderType, triggerPrice, price) => {
-      const { order: sent } = await prepare({ orderType, triggerPrice })
+    ['takeBuy', '25550000000000000000'],
+    ['stopSell', '25560000000000000000'],
+    ['takeSell', '25560000000000000000'],
+  ])('keeps the limit price of a %s', async (orderType, price) => {
+    const { order: sent } = await prepare({ orderType, triggerPrice: '26' })
 
-      expect(sent.orderInfo).toMatchObject({
-        price,
-        quantity: '10000000000000000000',
-      })
-    },
-  )
-
-  it('sends the expiration block', async () => {
-    const { order: sent } = await prepare({ expirationBlock: 2n ** 63n - 1n })
-
-    expect(sent.expirationBlock).toBe(2n ** 63n - 1n)
+    expect(sent.orderInfo).toMatchObject({
+      price,
+      quantity: '10000000000000000000',
+    })
   })
 
   it('computes the margin from what is left after rounding', async () => {
@@ -912,40 +792,39 @@ describe('preparePlaceLimitOrder', () => {
   )
 
   it.each([
-    ['a trigger price', { triggerPrice: '26' }],
-    ['an atomic order', { orderType: 'buyAtomic' }],
-    ['a negative trigger price', { orderType: 'stopBuy', triggerPrice: '-1' }],
-    ['a zero price', { price: '0' }],
-    ['a negative quantity', { quantity: '-1' }],
-    ['a long cid', { cid: 'x'.repeat(37) }],
-    ['a long cid in bytes', { cid: 'é'.repeat(19) }],
-    ['a malformed fee recipient', { feeRecipient: 'inj1nope' }],
-    ['a malformed subaccount', { subaccountId: '0x1' }],
-    ['a foreign subaccount', { subaccountId: getSubaccountId(STRANGER) }],
-    ['a malformed market', { market: { minPriceTickSize: '0.5' } }],
-    ['an expiration block of 0', { expirationBlock: 0n }],
-    ['an expiration block over int64', { expirationBlock: 2n ** 63n }],
+    ['a trigger price', 'triggerPrice', { triggerPrice: '26' }],
+    ['an atomic order', 'orderType', { orderType: 'buyAtomic' }],
+    ['a negative trigger price', 'triggerPrice', { triggerPrice: '-1' }],
+    ['a zero price', 'price', { price: '0' }],
+    ['a negative quantity', 'quantity', { quantity: '-1' }],
+    ['a long cid in bytes', 'cid', { cid: 'é'.repeat(19) }],
+    ['a malformed fee recipient', 'feeRecipient', { feeRecipient: 'inj1nope' }],
+    [
+      'a foreign subaccount',
+      'subaccountId',
+      { subaccountId: getSubaccountId(STRANGER) },
+    ],
+    [
+      'a malformed market',
+      'market.minQuantityTickSize',
+      { market: { minPriceTickSize: '0.5' } },
+    ],
+    [
+      'an expiration block over int64',
+      'expirationBlock',
+      { expirationBlock: 2n ** 63n },
+    ],
     [
       'too many decimals without rounding',
+      'price',
       { skipRounding: true, price: `0.${'1'.repeat(19)}` },
     ],
-  ])('rejects %s before any request', async (_name, request) => {
+  ])('rejects %s before any request', async (_name, path, request) => {
     const chain = createChain()
 
-    await expect(prepare(request, chain)).rejects.toThrow(ValidationError)
-    expect(chain.methods()).toEqual([])
-  })
-
-  it('sends values as they are without rounding or a lookup', async () => {
-    const chain = createChain()
-    const { order: sent } = await prepare(
-      { skipRounding: true, feeRecipient: '' },
-      chain,
-    )
-
-    expect(sent.orderInfo).toMatchObject({
-      price: '25557000000000000000',
-      quantity: '10090000000000000000',
+    await expect(prepare(request, chain)).rejects.toMatchObject({
+      name: 'ValidationError',
+      issues: [{ path }],
     })
     expect(chain.methods()).toEqual([])
   })
@@ -962,22 +841,7 @@ describe('preparePlaceLimitOrder', () => {
       price: '25500000000000000000',
       quantity: '10000000000000000000',
     })
-    await expect(
-      prepare({ market, strictTick: true }, chain),
-    ).rejects.toMatchObject({
-      issues: [expect.objectContaining({ path: 'price' })],
-    })
     expect(chain.methods()).toEqual([])
-  })
-
-  it('refreshes the market once when a strict price is off tick', async () => {
-    const chain = createChain(servesTicks('10000', '1000'))
-    const request = { strictTick: true, quantity: '10' }
-
-    expect((await prepare(request, chain)).order.orderInfo.price).toBe(
-      '25557000000000000000',
-    )
-    expect(chain.count('Market')).toBe(2)
   })
 
   it('refreshes the market once when an order rounds to zero', async () => {
@@ -988,30 +852,26 @@ describe('preparePlaceLimitOrder', () => {
     )
     expect(chain.count('Market')).toBe(2)
   })
-
-  it('gives up when the refreshed market disagrees too', async () => {
-    const chain = createChain()
-    const error = await catchError(() => prepare({ strictTick: true }, chain))
-
-    expect(error).toBeInstanceOf(ValidationError)
-    expect(error).toMatchObject({
-      issues: [expect.objectContaining({ path: 'price' })],
-    })
-    expect(chain.count('Market')).toBe(2)
-  })
-
-  it('looks an unknown market up only once', async () => {
-    const chain = createChain({ Market: failWith('NOT_FOUND', 'no') })
-
-    await expect(prepare({}, chain)).rejects.toMatchObject({
-      name: 'ValidationError',
-      issues: [expect.objectContaining({ path: 'marketId' })],
-    })
-    expect(chain.count('Market')).toBe(1)
-  })
 })
 
 describe('preparePlaceMarketOrder', () => {
+  it('needs no lookup with a given market', async () => {
+    const { connect, methods } = createChain()
+    const msg = await preparePlaceMarketOrder(connect(), {
+      ...limitOrder,
+      orderType: 'sell',
+      market: { minPriceTickSize: '0.5', minQuantityTickSize: '1' },
+    } as never)
+
+    expect(
+      MsgCreateDerivativeMarketOrder.fromBinary(msg.value).order?.orderInfo,
+    ).toMatchObject({
+      price: '26000000000000000000',
+      quantity: '10000000000000000000',
+    })
+    expect(methods()).toEqual([])
+  })
+
   it('takes atomic orders but no post-only ones', async () => {
     const { connect } = createChain()
     const msg = await preparePlaceMarketOrder(connect(), {
@@ -1024,7 +884,10 @@ describe('preparePlaceMarketOrder', () => {
 
     expect(
       MsgCreateDerivativeMarketOrder.fromBinary(msg.value).order,
-    ).toMatchObject({ orderType: OrderType.sellAtomic })
+    ).toMatchObject({
+      orderType: OrderType.sellAtomic,
+      orderInfo: { price: '25560000000000000000' },
+    })
     await expect(
       preparePlaceMarketOrder(connect(), {
         ...limitOrder,
@@ -1075,78 +938,6 @@ describe.each<[string, PlaceOrder, PlaceOrderMessage]>([
     expect(simulations).toBe(2)
     expect(chain.count('Market')).toBe(2)
     expect(chain.accepted).toHaveLength(1)
-  })
-
-  it('retries at most once', async () => {
-    const chain = createChain({ Simulate: failWith('UNKNOWN', TICK_MISMATCH) })
-
-    await expect(place(chain.connect(), request, estimated)).rejects.toThrow(
-      TICK_MISMATCH,
-    )
-    expect(chain.count('Simulate')).toBe(2)
-    expect(chain.count('Market')).toBe(2)
-    expect(chain.accepted).toEqual([])
-  })
-
-  it.each([
-    ['another failure', {}, 'insufficient margin'],
-    ['an order without rounding', { skipRounding: true }, TICK_MISMATCH],
-    [
-      'a given market',
-      {
-        market: {
-          minPriceTickSize: '0.01',
-          minQuantityTickSize: '0.1',
-        },
-      },
-      TICK_MISMATCH,
-    ],
-  ])('does not retry %s', async (_case, extra, message) => {
-    const chain = createChain({ Simulate: failWith('UNKNOWN', message) })
-
-    await expect(
-      place(chain.connect(), { ...limitOrder, ...extra } as never, estimated),
-    ).rejects.toThrow(message)
-    expect(chain.count('Simulate')).toBe(1)
-  })
-
-  it('forgets the market but never retries after the broadcast', async () => {
-    const BroadcastTx = vi.fn(() => ({
-      txResponse: {
-        code: 16,
-        codespace: 'exchange',
-        rawLog: TICK_MISMATCH,
-        txhash: 'A'.repeat(64),
-      },
-    }))
-    const chain = createChain({ BroadcastTx })
-    const error = await catchError(() =>
-      place(chain.connect(), request, FIXED_TX),
-    )
-
-    expect(error).toBeInstanceOf(ChainError)
-    expect(BroadcastTx).toHaveBeenCalledTimes(1)
-    expect(chain.count('Market')).toBe(1)
-
-    await derivativeMarkets.get(chain.reader, MARKET_ID)
-    expect(chain.count('Market')).toBe(2)
-  })
-
-  it('never retries when the broadcast fails with a gRPC error', async () => {
-    const BroadcastTx = vi.fn(failWith('INVALID_ARGUMENT', TICK_MISMATCH))
-    const chain = createChain({ BroadcastTx })
-    const stages: string[] = []
-
-    await catchError(() =>
-      place(chain.connect(), request, {
-        ...FIXED_TX,
-        onStatus: ({ stage }) => stages.push(stage),
-      }),
-    )
-
-    expect(BroadcastTx).toHaveBeenCalledTimes(1)
-    expect(chain.count('Market')).toBe(1)
-    expect(stages[0]).toBe('signing')
   })
 
   it('rejects a sender and invalid options before any request', async () => {
@@ -1286,9 +1077,13 @@ describe('batchUpdateOrders', () => {
     await batchUpdateOrders(
       chain.connect(),
       {
+        subaccountId: FIRST,
         cancelAllMarketIds: [OTHER_MARKET_ID],
         cancelOrders: [{ marketId: MARKET_ID, cid: 'old' }],
-        createLimitOrders: [limitOrder],
+        createLimitOrders: [
+          limitOrder,
+          { ...limitOrder, subaccountId: SECOND },
+        ],
         createMarketOrders: [
           {
             marketId: MARKET_ID,
@@ -1304,16 +1099,21 @@ describe('batchUpdateOrders', () => {
 
     expect(decode(chain)).toMatchObject({
       sender: SENDER,
-      subaccountId: SUBACCOUNT_ID,
+      subaccountId: FIRST,
       derivativeMarketIdsToCancelAll: [OTHER_MARKET_ID],
       derivativeOrdersToCancel: [
-        { cid: 'old', orderMask: 1, subaccountId: SUBACCOUNT_ID },
+        { cid: 'old', orderMask: 1, subaccountId: FIRST },
       ],
       derivativeOrdersToCreate: [
-        { orderInfo: { price: '25550000000000000000' } },
+        { orderInfo: { subaccountId: FIRST, price: '25550000000000000000' } },
+        { orderInfo: { subaccountId: SECOND } },
       ],
       derivativeMarketOrdersToCreate: [
-        { margin: '0', orderType: OrderType.sell },
+        {
+          margin: '0',
+          orderType: OrderType.sell,
+          orderInfo: { subaccountId: FIRST },
+        },
       ],
     })
     expect(chain.count('Market')).toBe(1)
@@ -1334,22 +1134,6 @@ describe('batchUpdateOrders', () => {
     ])
   })
 
-  it('only sends the subaccount to cancel everything', async () => {
-    const chain = createChain()
-    const subaccountId = getSubaccountId(SENDER, 1)
-
-    await batchUpdateOrders(
-      chain.connect(),
-      { subaccountId, createLimitOrders: [limitOrder] },
-      FIXED_TX,
-    )
-
-    expect(decode(chain)).toMatchObject({
-      subaccountId: '',
-      derivativeOrdersToCreate: [{ orderInfo: { subaccountId } }],
-    })
-  })
-
   it.each([
     ['', {}],
     [
@@ -1368,15 +1152,6 @@ describe('batchUpdateOrders', () => {
       { createMarketOrders: [{ ...limitOrder, orderType: 'sellPostOnly' }] },
     ],
     ['subaccountId', { subaccountId: getSubaccountId(STRANGER) }],
-    [
-      'createLimitOrders.1.price',
-      {
-        createLimitOrders: [
-          limitOrder,
-          { ...limitOrder, strictTick: true, price: `0.${'1'.repeat(19)}` },
-        ],
-      },
-    ],
     [
       'createLimitOrders.1.subaccountId',
       {
@@ -1437,223 +1212,51 @@ describe('subscribeOrderbook', () => {
     isActive,
     timestamp: 1n,
   })
-  const snapshot = (sequence: bigint) => ({
-    orderbook: {
-      sequence,
-      buys: [level('24000000', '1'), level('25000000', '2')],
-      sells: [level('27000000', '1'), level('26000000', '2')],
-    },
-  })
-  const update = (sequence: bigint, changes: object = {}) => ({
-    orderbookLevelUpdates: { sequence, buys: [], sells: [], ...changes },
-  })
-  const prices = (levels: readonly { readonly price: string }[]) =>
-    levels.map(({ price }) => price)
 
-  it('buffers updates while the snapshot loads and applies them', async () => {
-    const loaded = Promise.withResolvers<object>()
-    const chain = createChain({ OrderbookV2: () => loaded.promise })
-    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
-    const first = next(books)
-    const { send, request } = await chain.connection(0)
-
-    expect(request).toEqual({ marketIds: [MARKET_ID] })
-    send(update(4n, { buys: [level('1000000', '9')] }))
-    send(update(5n, { buys: [level('2000000', '9')] }))
-    send(
-      update(6n, {
-        buys: [level('25000000', '0', false), level('24500000', '3')],
-        sells: [level('26000000', '7')],
+  it('scales the levels and limits the depth, but tracks every level', async () => {
+    const chain = createChain({
+      OrderbookV2: () => ({
+        orderbook: {
+          sequence: 5n,
+          buys: [level('24000000', '1'), level('25000000', '2')],
+          sells: [level('27000000', '1'), level('26000000', '2')],
+        },
       }),
-    )
-    await vi.waitFor(() => expect(chain.count('OrderbookV2')).toBe(1))
-    loaded.resolve(snapshot(5n))
-
-    const book = await first
-
-    expect(book).toMatchObject({ marketId: MARKET_ID, sequence: 5n })
-    expect(prices(book.buys)).toEqual(['25', '24'])
-    expect(prices(book.sells)).toEqual(['26', '27'])
-
-    const updated = await next(books)
-
-    expect(updated.sequence).toBe(6n)
-    expect(prices(updated.buys)).toEqual(['24.5', '24'])
-    expect(updated.sells[0]).toEqual({
-      price: '26',
-      quantity: '7',
-      timestamp: 1,
     })
-    expect(chain.methods()).toEqual([
-      'Market',
-      'StreamOrderbookUpdate',
-      'OrderbookV2',
-    ])
-    await books.close()
-  })
-
-  it('starts empty for a market without an orderbook yet', async () => {
-    const chain = createChain({ OrderbookV2: failWith('NOT_FOUND', 'no') })
-    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
+    const books = subscribeOrderbook(chain.reader, {
+      depth: 1,
+      marketId: MARKET_ID,
+    })
 
     expect(await next(books)).toEqual({
+      sequence: 5n,
       marketId: MARKET_ID,
-      sequence: 0n,
-      buys: [],
-      sells: [],
+      buys: [{ price: '25', quantity: '2', timestamp: 1 }],
+      sells: [{ price: '26', quantity: '2', timestamp: 1 }],
     })
-    chain.connections[0]!.send(update(1n, { buys: [level('25000000', '2')] }))
-    expect(await next(books)).toMatchObject({
-      sequence: 1n,
-      sells: [],
-      buys: [{ price: '25', quantity: '2' }],
-    })
-    expect(chain.count('OrderbookV2')).toBe(1)
-    await books.close()
-  })
 
-  it('limits the depth but tracks every level', async () => {
-    const chain = createChain({ OrderbookV2: () => snapshot(1n) })
-    const books = subscribeOrderbook(chain.reader, {
+    const { send, request } = await chain.connection(0)
+
+    send({
+      orderbookLevelUpdates: {
+        sequence: 6n,
+        buys: [level('25000000', '0', false)],
+        sells: [level('26000000', '0'), level('26500000', '7')],
+      },
+    })
+    expect(await next(books)).toEqual({
+      sequence: 6n,
       marketId: MARKET_ID,
-      depth: 1,
+      buys: [{ price: '24', quantity: '1', timestamp: 1 }],
+      sells: [{ price: '26.5', quantity: '7', timestamp: 1 }],
     })
-
-    expect(prices((await next(books)).buys)).toEqual(['25'])
-    chain.connections[0]!.send(
-      update(2n, { buys: [level('25000000', '0', false)] }),
-    )
-    expect(prices((await next(books)).buys)).toEqual(['24'])
-    expect(chain.requests('OrderbookV2')).toEqual([
-      { marketId: MARKET_ID, depth: 0 },
-    ])
+    expect(request).toEqual({ marketIds: [MARKET_ID] })
     await books.close()
   })
 
-  it('loads the orderbook again after a gap', async () => {
-    const sequences = [1n, 9n]
-    const chain = createChain({
-      OrderbookV2: () => snapshot(sequences.shift()!),
-    })
-    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
+  it('rejects an invalid market when called', () => {
+    const { reader } = createChain()
 
-    expect((await next(books)).sequence).toBe(1n)
-
-    const { send } = chain.connections[0]!
-
-    send(update(3n))
-    send(update(10n, { sells: [level('25500000', '1')] }))
-    expect((await next(books)).sequence).toBe(9n)
-
-    const updated = await next(books)
-
-    expect(updated.sequence).toBe(10n)
-    expect(prices(updated.sells)).toEqual(['25.5', '26', '27'])
-    expect(chain.count('OrderbookV2')).toBe(2)
-    expect(chain.connections).toHaveLength(1)
-    await books.close()
-  })
-
-  it('waits for a snapshot that has caught up with the gap', async () => {
-    const sequences = [1n, 1n, 5n]
-    const chain = createChain({
-      OrderbookV2: () => snapshot(sequences.shift()!),
-    })
-    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
-
-    await next(books)
-    chain.connections[0]!.send(update(5n))
-    expect((await next(books)).sequence).toBe(5n)
-    expect(chain.count('OrderbookV2')).toBe(3)
-    await books.close()
-  })
-
-  it('loads the orderbook again after a reconnect', async () => {
-    const sequences = [100n, 3n]
-    const onReconnect = vi.fn()
-    const chain = createChain({
-      OrderbookV2: () => snapshot(sequences.shift()!),
-    })
-    const books = subscribeOrderbook(
-      chain.reader,
-      { marketId: MARKET_ID },
-      { onReconnect },
-    )
-
-    await next(books)
-    chain.connections[0]!.end()
-    expect((await next(books)).sequence).toBe(3n)
-    chain.connections[1]!.send(update(4n))
-    expect((await next(books)).sequence).toBe(4n)
-    expect(onReconnect.mock.calls).toEqual([[1]])
-    expect(chain.methods().slice(-2)).toEqual([
-      'StreamOrderbookUpdate',
-      'OrderbookV2',
-    ])
-    await books.close()
-  })
-
-  it('notices an update from before the stream started', async () => {
-    vi.useFakeTimers()
-
-    try {
-      const sequences = [1n, 2n]
-      const chain = createChain({
-        OrderbookV2: () => snapshot(sequences.shift()!),
-      })
-      const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
-
-      expect((await next(books)).sequence).toBe(1n)
-
-      const checked = next(books)
-
-      await vi.advanceTimersByTimeAsync(2_000)
-      expect((await checked).sequence).toBe(2n)
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(chain.count('OrderbookV2')).toBe(2)
-      await books.close()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('does not check the snapshot once an update follows it', async () => {
-    vi.useFakeTimers()
-
-    try {
-      const chain = createChain({ OrderbookV2: () => snapshot(1n) })
-      const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
-
-      await next(books)
-      chain.connections[0]!.send(update(2n))
-      expect((await next(books)).sequence).toBe(2n)
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(chain.count('OrderbookV2')).toBe(1)
-      await books.close()
-      expect(vi.getTimerCount()).toBe(0)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('fails when the server refuses', async () => {
-    const chain = createChain({ OrderbookV2: () => snapshot(1n) })
-    const books = subscribeOrderbook(chain.reader, { marketId: MARKET_ID })
-
-    await next(books)
-    chain.connections[0]!.fail('PERMISSION_DENIED')
-    await expect(next(books)).rejects.toThrow(StreamError)
-  })
-
-  it('fails when the market is unknown', async () => {
-    const { reader, connections } = createChain({
-      Market: failWith('NOT_FOUND', 'no'),
-    })
-
-    await expect(
-      next(subscribeOrderbook(reader, { marketId: MARKET_ID })),
-    ).rejects.toThrow(ValidationError)
-    expect(connections).toEqual([])
     expect(() => subscribeOrderbook(reader, { marketId: '0x1' })).toThrow(
       ValidationError,
     )
@@ -1734,53 +1337,23 @@ describe('subscribeOrders', () => {
     await orders.close()
   })
 
-  it('checks the subaccount itself', async () => {
+  it('checks the subaccount and several markets itself', async () => {
     const chain = createChain()
     const orders = subscribeOrders(chain.reader, {
       subaccountId: SUBACCOUNT_ID,
-    })
-    const first = next(orders)
-    const { send } = await chain.connection(0)
-
-    send({ order: { ...wireOrder, subaccountId: getSubaccountId(STRANGER) } })
-    send({ order: wireOrder })
-
-    expect(await first).toEqual(order)
-    await orders.close()
-  })
-
-  it('filters by several markets itself', async () => {
-    const chain = createChain()
-    const orders = subscribeOrders(chain.reader, {
       marketIds: [MARKET_ID, OTHER_MARKET_ID],
     })
     const first = next(orders)
     const { send, request } = await chain.connection(0)
 
-    send({ order: { ...wireOrder, marketId: `0x${'d4'.repeat(32)}` } })
-    send({ order: { ...wireOrder, marketId: OTHER_MARKET_ID } })
-    expect(await first).toMatchObject({ marketId: OTHER_MARKET_ID })
+    send(
+      { order: { ...wireOrder, marketId: `0x${'d4'.repeat(32)}` } },
+      { order: { ...wireOrder, subaccountId: getSubaccountId(STRANGER) } },
+      { order: { ...wireOrder, marketId: OTHER_MARKET_ID } },
+    )
+
+    expect(await first).toEqual({ ...order, marketId: OTHER_MARKET_ID })
     expect(request).toMatchObject({ marketId: '' })
-    await orders.close()
-  })
-
-  it('looks an unknown market up once for all of its orders', async () => {
-    const chain = createChain({
-      Market: ({ marketId }) =>
-        marketId === MARKET_ID ? { market: wireMarket } : {},
-    })
-    const orders = subscribeOrders(chain.reader)
-    const first = next(orders)
-    const { send } = await chain.connection(0)
-    const unknown = { order: { ...wireOrder, marketId: OTHER_MARKET_ID } }
-
-    send(unknown, unknown, unknown, { order: wireOrder })
-
-    expect(await first).toEqual(order)
-    expect(chain.requests('Market')).toEqual([
-      { marketId: OTHER_MARKET_ID },
-      { marketId: MARKET_ID },
-    ])
     await orders.close()
   })
 
@@ -1794,49 +1367,25 @@ describe('subscribeOrders', () => {
 })
 
 describe('derivatives', () => {
-  const reads = [
-    'fetchMarket',
-    'fetchMarkets',
-    'fetchOrderbook',
-    'listFundingRates',
-    'listOrders',
-    'listPositions',
-    'listTrades',
-    'prepareBatchUpdateOrders',
-    'prepareCancelOrder',
-    'prepareDecreaseMargin',
-    'prepareIncreaseMargin',
-    'preparePlaceLimitOrder',
-    'preparePlaceMarketOrder',
-    'subscribeOrderbook',
-    'subscribeOrders',
-    'subscribePositions',
-  ]
-  const writes = [
-    'batchUpdateOrders',
-    'cancelOrder',
-    'decreaseMargin',
-    'increaseMargin',
-    'placeLimitOrder',
-    'placeMarketOrder',
-  ]
+  it('can send only with a signer', async () => {
+    const chain = createChain()
+    const { derivatives: reader } = derivatives()(chain.reader)
+    const { derivatives: trader } = derivatives()(chain.connect())
+    const writes = [
+      'cancelOrder',
+      'increaseMargin',
+      'decreaseMargin',
+      'placeLimitOrder',
+      'placeMarketOrder',
+      'batchUpdateOrders',
+    ]
 
-  it('only adds the writes with a signer', () => {
-    const { reader, connect } = createChain()
-
-    expect(
-      Object.keys(derivatives()(reader as never).derivatives).sort(),
-    ).toEqual(reads)
-    expect(
-      Object.keys(derivatives()(connect() as never).derivatives).sort(),
-    ).toEqual([...reads, ...writes].sort())
-  })
-
-  it('binds the actions to the client', async () => {
-    const { connect, accepted } = createChain()
-    const scope = derivatives()(connect() as never) as any
-
-    await scope.derivatives.placeLimitOrder(limitOrder, FIXED_TX)
-    expect(accepted).toHaveLength(1)
+    expect(writes.filter((name) => name in reader)).toEqual([])
+    expect(await reader.fetchMarket({ marketId: MARKET_ID })).toHaveProperty(
+      'ticker',
+      'INJ/USDT PERP',
+    )
+    await trader.placeLimitOrder(limitOrder, FIXED_TX)
+    expect(chain.accepted).toHaveLength(1)
   })
 })

@@ -1,14 +1,9 @@
 import { bech32 } from '@scure/base'
 import { it, expect, describe } from 'vitest'
+import { createBaseClient } from '@injectivelabs/client'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { ethToInjective } from '@injectivelabs/client/encoding'
 import { autosign, memoryVault } from '@injectivelabs/client/autosign'
-import { bank as bankScope } from '@injectivelabs/client/actions/bank'
-import { wasm as wasmScope } from '@injectivelabs/client/actions/wasm'
-import { authz as authzScope } from '@injectivelabs/client/actions/authz'
-import { isSigningClient, createBaseClient } from '@injectivelabs/client'
-import { staking as stakingScope } from '@injectivelabs/client/actions/staking'
-import { feegrant as feegrantScope } from '@injectivelabs/client/actions/feegrant'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import {
   bank,
@@ -76,16 +71,6 @@ const connect = (
     .extend(autosign({ grants: GRANTS, ...autosignOptions }))
 
 describe('the chain scopes with autosign', () => {
-  it('offers the same scopes from every entry point', () => {
-    expect([bank, wasm, authz, staking, feegrant]).toEqual([
-      bankScope,
-      wasmScope,
-      authzScope,
-      stakingScope,
-      feegrantScope,
-    ])
-  })
-
   it('signs with the session what it was granted, and the rest with the wallet', async () => {
     const node = createNode()
     const primary = createWallet()
@@ -93,9 +78,6 @@ describe('the chain scopes with autosign', () => {
       feeMode: { type: 'feeGrant', granter: PRIMARY },
     })
     const client = readOnly.withSigner(primary.wallet)
-
-    expect(isSigningClient(readOnly)).toBe(false)
-    expect(isSigningClient(client)).toBe(true)
 
     const { tx, sessionAddress } = await client.autosign.setup()
 

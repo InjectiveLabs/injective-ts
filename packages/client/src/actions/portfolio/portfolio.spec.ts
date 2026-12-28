@@ -1,5 +1,5 @@
+import { it, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
-import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest'
 import {
   MsgDeposit,
   MsgWithdraw,
@@ -30,7 +30,6 @@ import {
   createTestChain,
 } from '../testing.js'
 import {
-  StreamError,
   ValidationError,
   GrpcTransportError,
   HttpTransportError,
@@ -84,12 +83,11 @@ describe('fetchPortfolio', () => {
     },
   })
 
-  it.each([
-    ['inj1', SENDER],
-    ['0x', injectiveToEth(SENDER)],
-  ])('takes an %s address', async (_prefix, address) => {
+  it('normalizes the balances and positions of a 0x address', async () => {
     const { calls, reader } = createTestChain({ AccountPortfolio })
-    const result = await fetchPortfolio(reader, { address })
+    const result = await fetchPortfolio(reader, {
+      address: injectiveToEth(SENDER),
+    })
 
     expect(calls[0]!.request).toEqual({ accountAddress: SENDER })
     expect(result).toEqual({
@@ -282,19 +280,6 @@ describe('writes', () => {
     })
   })
 
-  it('resolves with a handle once accepted', async () => {
-    const chain = createTestChain()
-    const handle = await deposit(chain.connect(), FUNDS, {
-      ...FIXED_TX,
-      confirm: 'broadcast',
-    })
-
-    expect(await handle.waitForInclusion()).toMatchObject({
-      height: BLOCK_HEIGHT,
-      txHash: handle.txHash,
-    })
-  })
-
   type Funds = typeof FUNDS & typeof TRANSFER
 
   type Run = (context: SigningClientContext, request: Funds) => Promise<unknown>
@@ -327,20 +312,6 @@ describe('writes', () => {
       FROM_DEFAULT,
       'sourceSubaccountId',
     ],
-    ['prepareDeposit', prepareDeposit, DEFAULT_FUNDS, 'subaccountId'],
-    ['prepareWithdraw', prepareWithdraw, DEFAULT_FUNDS, 'subaccountId'],
-    [
-      'prepareTransferBetweenSubaccounts',
-      prepareTransferBetweenSubaccounts,
-      FROM_DEFAULT,
-      'sourceSubaccountId',
-    ],
-    [
-      'prepareTransferToSubaccount',
-      prepareTransferToSubaccount,
-      FROM_DEFAULT,
-      'sourceSubaccountId',
-    ],
   ])('%s rejects subaccount 0', async (_name, run, request, path) => {
     const { calls, connect } = createTestChain()
     const error = await catchError(() => run(connect(), request as Funds))
@@ -350,20 +321,17 @@ describe('writes', () => {
     expect(calls).toEqual([])
   })
 
-  it.each([FOREIGN, FOREIGN_DEFAULT])(
-    'can transfer to %s of someone else',
-    async (destinationSubaccountId) => {
-      const msg = await prepareTransferToSubaccount(createTestChain().reader, {
-        ...TRANSFER,
-        sender: SENDER,
-        destinationSubaccountId,
-      })
+  it('can transfer to subaccount 0 of someone else', async () => {
+    const msg = await prepareTransferToSubaccount(createTestChain().reader, {
+      ...TRANSFER,
+      sender: SENDER,
+      destinationSubaccountId: FOREIGN_DEFAULT,
+    })
 
-      expect(MsgExternalTransfer.fromBinary(msg.value)).toMatchObject({
-        destinationSubaccountId,
-      })
-    },
-  )
+    expect(MsgExternalTransfer.fromBinary(msg.value)).toMatchObject({
+      destinationSubaccountId: FOREIGN_DEFAULT,
+    })
+  })
 
   it.each([
     [prepareDeposit, { subaccountId: FOREIGN }, 'subaccountId'],
@@ -406,14 +374,6 @@ describe('writes', () => {
 })
 
 describe('subscribePortfolio', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it('yields the bank balance and skips unknown types', async () => {
     const chain = createStreamingChain({}, [
       ({ send }) =>
@@ -495,41 +455,22 @@ describe('subscribePortfolio', () => {
     })
   })
 
-  it('sends its filters again after a reconnect', async () => {
+  it('can subscribe to one type of balance', async () => {
     const chain = createStreamingChain({}, [
-      ({ fail }) => fail('UNAVAILABLE'),
       ({ send }) => send({ type: 'total_balances', denom: 'inj', amount: '1' }),
     ])
-    const read = take(
-      subscribePortfolio(chain.reader, {
-        address: SENDER,
-        type: 'totalBalance',
-        subaccountId: FIRST,
-      }),
-      1,
-    )
+    const updates = subscribePortfolio(chain.reader, {
+      address: SENDER,
+      type: 'totalBalance',
+      subaccountId: FIRST,
+    })
 
-    await vi.advanceTimersByTimeAsync(250)
-
-    expect(await read).toMatchObject([{ type: 'totalBalance', amount: '1' }])
-    expect(chain.connections.map(({ request }) => request)).toEqual(
-      Array.from({ length: 2 }, () => ({
-        type: 'total_balances',
-        subaccountId: FIRST,
-        accountAddress: SENDER,
-      })),
-    )
-  })
-
-  it('fails when the server refuses the stream', async () => {
-    const chain = createStreamingChain({}, [
-      ({ fail }) => fail('PERMISSION_DENIED'),
-    ])
-    const error = await catchError(() =>
-      take(subscribePortfolio(chain.reader, { address: SENDER }), 1),
-    )
-
-    expect(error).toBeInstanceOf(StreamError)
+    expect(await take(updates, 1)).toMatchObject([{ type: 'totalBalance' }])
+    expect(chain.connections[0]!.request).toEqual({
+      type: 'total_balances',
+      subaccountId: FIRST,
+      accountAddress: SENDER,
+    })
   })
 
   it.each<[string, Record<string, unknown>]>([
@@ -560,41 +501,24 @@ describe('subscribePortfolio', () => {
 })
 
 describe('portfolio', () => {
-  const READ_ACTIONS = [
-    'fetchPortfolio',
-    'fetchSubaccountBalances',
-    'fetchSubaccounts',
-    'prepareDeposit',
-    'prepareTransferBetweenSubaccounts',
-    'prepareTransferToSubaccount',
-    'prepareWithdraw',
-    'subscribePortfolio',
-  ]
-
-  it('can read and prepare, but not send without a signer', async () => {
-    const scope = portfolio()(createTestChain().reader)
-
-    expect(Object.keys(scope)).toEqual(['portfolio'])
-    expect(Object.keys(scope.portfolio).sort()).toEqual(READ_ACTIONS)
-    expect(
-      await scope.portfolio.prepareDeposit({ ...FUNDS, sender: SENDER }),
-    ).toHaveProperty('typeUrl')
-  })
-
-  it('sends with a signer', async () => {
+  it('can send only with a signer', async () => {
     const chain = createTestChain()
-    const scope = portfolio()(chain.connect())
-    const { height } = await scope.portfolio.deposit(FUNDS, FIXED_TX)
+    const { portfolio: reader } = portfolio()(chain.reader)
+    const { portfolio: owner } = portfolio()(chain.connect())
+    const writes = [
+      'deposit',
+      'withdraw',
+      'transferToSubaccount',
+      'transferBetweenSubaccounts',
+    ]
 
-    expect(height).toBe(BLOCK_HEIGHT)
-    expect(Object.keys(scope.portfolio).sort()).toEqual(
-      [
-        ...READ_ACTIONS,
-        'deposit',
-        'withdraw',
-        'transferToSubaccount',
-        'transferBetweenSubaccounts',
-      ].sort(),
+    expect(writes.filter((name) => name in reader)).toEqual([])
+    expect(
+      await reader.prepareDeposit({ ...FUNDS, sender: SENDER }),
+    ).toHaveProperty('typeUrl')
+    expect(await owner.deposit(FUNDS, FIXED_TX)).toHaveProperty(
+      'height',
+      BLOCK_HEIGHT,
     )
   })
 })

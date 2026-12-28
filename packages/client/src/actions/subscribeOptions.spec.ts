@@ -2,13 +2,15 @@ import { it, expect, describe } from 'vitest'
 import { spot } from './spot/index.js'
 import { createTestChain } from './testing.js'
 import { portfolio } from './portfolio/index.js'
+import { ValidationError } from '../errors/index.js'
 import { derivatives } from './derivatives/index.js'
+import { assertSubscribeOptions } from './schemas.js'
 import type { SubscribeOptions } from '../types/index.js'
 
 const ADDRESS = 'inj1rfjz7r3u8t65teavh5utquj3kwvsj983f4596g'
 const marketId = `0x${'a1'.repeat(32)}`
 const marketIds = [marketId]
-const { calls, reader } = createTestChain()
+const { reader } = createTestChain()
 const spotScope = spot()(reader).spot
 const portfolioScope = portfolio()(reader).portfolio
 const derivativesScope = derivatives()(reader).derivatives
@@ -48,32 +50,33 @@ const SUBSCRIPTIONS: readonly [
   ],
 ]
 
-const INVALID_OPTIONS = [
-  { maxBufferSize: 0 },
-  { maxBufferSize: 1.5 },
-  { maxBufferSize: Infinity },
-  { idleTimeoutMs: -1 },
-  { idleTimeoutMs: NaN },
-  { idleTimeoutMs: Infinity },
-  { maxReconnectAttempts: -1 },
-  { maxReconnectAttempts: 0.5 },
-  { maxReconnectAttempts: NaN },
-]
+it.each(SUBSCRIPTIONS)('%s checks its options when called', (_name, run) => {
+  expect(() => run({ maxBufferSize: 0 })).toThrow(ValidationError)
+})
 
-describe.each(SUBSCRIPTIONS)('%s', (_name, subscribe) => {
-  it.each(INVALID_OPTIONS)('rejects %o when called', (options) => {
-    expect(() => subscribe(options)).toThrow(
+describe('assertSubscribeOptions', () => {
+  it.each([
+    { maxBufferSize: 0 },
+    { maxBufferSize: 1.5 },
+    { maxBufferSize: Infinity },
+    { idleTimeoutMs: -1 },
+    { idleTimeoutMs: NaN },
+    { idleTimeoutMs: Infinity },
+    { maxReconnectAttempts: -1 },
+    { maxReconnectAttempts: 0.5 },
+    { maxReconnectAttempts: NaN },
+  ])('rejects %o', (options) => {
+    expect(() => assertSubscribeOptions(options)).toThrow(
       expect.objectContaining({
         name: 'ValidationError',
         issues: [expect.objectContaining({ path: Object.keys(options)[0] })],
       }),
     )
-    expect(calls).toEqual([])
   })
 
   it('takes the limits', () => {
     expect(() =>
-      subscribe({
+      assertSubscribeOptions({
         idleTimeoutMs: 0,
         maxBufferSize: 1,
         maxReconnectAttempts: 0,

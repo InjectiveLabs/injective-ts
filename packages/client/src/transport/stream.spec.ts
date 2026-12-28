@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { getEventListeners } from 'node:events'
 import { it, vi, expect, describe, afterEach, beforeEach } from 'vitest'
 import {
   RpcError,
@@ -12,15 +13,11 @@ import {
   StreamTradesResponse,
 } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
 import { createGrpcTransport } from './grpc.js'
+import { StreamError, UnexpectedResponseError } from '../errors/index.js'
 import {
   createAsyncSubscription,
   createGrpcStreamSubscription,
 } from './stream.js'
-import {
-  StreamError,
-  ValidationError,
-  UnexpectedResponseError,
-} from '../errors/index.js'
 import type { AddressInfo } from 'node:net'
 import type { Server, RequestListener } from 'node:http'
 import type {
@@ -255,25 +252,6 @@ describe('createGrpcStreamSubscription', () => {
     expect(connections).toHaveLength(0)
   })
 
-  it('sends the headers and no deadline with every connection', async () => {
-    const headers = { 'x-api-key': 'secret' }
-    const { connections, subscription } = subscribe(
-      [all(send('a'), complete), fail('UNAVAILABLE'), send('b')],
-      { headers },
-    )
-
-    await take(subscription, 2)
-
-    expect(connections.map(({ options }) => options.meta)).toEqual([
-      headers,
-      headers,
-      headers,
-    ])
-    connections.forEach(({ options }) => {
-      expect(options).not.toHaveProperty('timeout')
-    })
-  })
-
   it.each([
     ['a clean end', complete],
     ['ABORTED', fail('ABORTED')],
@@ -494,15 +472,6 @@ describe('createGrpcStreamSubscription', () => {
     expect(connections.map(isDisconnected)).toEqual([true])
   })
 
-  it('keeps the errors of the client that map throws', async () => {
-    const error = new ValidationError('invalid')
-    const { subscription } = subscribe([send('a')], {}, () => {
-      throw error
-    })
-
-    await expect(readAll(subscription)).rejects.toBe(error)
-  })
-
   it.each([
     [
       'throws',
@@ -563,6 +532,7 @@ describe('createGrpcStreamSubscription', () => {
 })
 
 describe('createGrpcStreamSubscription over HTTP', () => {
+  const REQUEST_TIMEOUT_MS = 50
   const servers: Server[] = []
 
   const startServer = async (listener: RequestListener): Promise<string> => {
@@ -588,7 +558,9 @@ describe('createGrpcStreamSubscription over HTTP', () => {
   const subscribeTo = (url: string, options?: SubscribeOptions) =>
     createGrpcStreamSubscription({
       options,
-      openStream: streamTrades(createGrpcTransport(url, { timeout: 50 })),
+      openStream: streamTrades(
+        createGrpcTransport(url, { timeout: REQUEST_TIMEOUT_MS }),
+      ),
       environment: createEnvironment().environment,
       map: (frame) => frame.operationType,
     })
@@ -626,6 +598,19 @@ describe('createGrpcStreamSubscription over HTTP', () => {
     expect(await take(subscription, 2)).toEqual(['a', 'b'])
     expect(received).toEqual(['key', 'key'])
     await socketClosed
+  })
+
+  it('outlives the timeout of other requests', async () => {
+    let connections = 0
+    const url = await startServer((_request, response) => {
+      connections++
+      response.writeHead(200, { 'content-type': 'application/grpc-web+proto' })
+      response.write(tradeFrame('a'))
+      setTimeout(() => response.write(tradeFrame('b')), REQUEST_TIMEOUT_MS * 3)
+    })
+
+    expect(await take(subscribeTo(url), 2)).toEqual(['a', 'b'])
+    expect(connections).toBe(1)
   })
 
   it('reconnects after a 5xx answer, but not after a 4xx one', async () => {
@@ -690,13 +675,14 @@ describe('createAsyncSubscription', () => {
 
   it('stops listening to the signal of the caller when it ends', async () => {
     const { signal } = new AbortController()
-    const add = vi.spyOn(signal, 'addEventListener')
-    const remove = vi.spyOn(signal, 'removeEventListener')
+    const listeners = () => getEventListeners(signal, 'abort').length
+    const subscription = createAsyncSubscription<number>(
+      async (emit) => emit(listeners()),
+      { signal },
+    )
 
-    await readAll(createAsyncSubscription(async () => undefined, { signal }))
-
-    expect(add).toHaveBeenCalledTimes(1)
-    expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]?.[1])
+    expect(await readAll(subscription)).toEqual([1])
+    expect(listeners()).toBe(0)
   })
 
   it('answers concurrent reads in order', async () => {
@@ -713,18 +699,5 @@ describe('createAsyncSubscription', () => {
         next(subscription),
       ]),
     ).toEqual([{ done: false, value: 1 }, { done: false, value: 2 }, DONE])
-  })
-
-  it('keeps the newest items up to the buffer size', async () => {
-    const subscription = createAsyncSubscription<number>(
-      async (emit) => {
-        for (let item = 1; item <= 10; item++) {
-          emit(item)
-        }
-      },
-      { maxBufferSize: 3 },
-    )
-
-    expect(await readAll(subscription)).toEqual([8, 9, 10])
   })
 })

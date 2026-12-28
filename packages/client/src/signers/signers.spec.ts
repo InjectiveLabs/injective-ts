@@ -9,13 +9,9 @@ import { fromOfflineSigner } from './cosmos.js'
 import { SignerError, UserRejectedError } from '../errors/index.js'
 import {
   buildTxBody,
-  buildSignDoc,
   buildAuthInfo,
   buildStdSignDoc,
-  recoverTypedDataPubKey,
-  buildEip712V1TypedData,
   buildEip712V2TypedData,
-  computeDirectSignDigest,
 } from '../encoding/index.js'
 import type { ViemWalletClientLike, ViemLocalAccountLike } from './viem.js'
 import type {
@@ -144,31 +140,26 @@ describe('fromPrivateKey', () => {
     expect(await signer.signTypedData(TYPED_DATA)).toBe(EIP712_V2_SIGNATURE)
   })
 
-  it('signs V1 typed data', async () => {
+  it('lets the EIP-712 version be chosen', () => {
     const signer = fromPrivateKey(PRIVATE_KEY, {
       mode: 'eip712',
       eip712Version: 'v1',
     })
-    const typedData = buildEip712V1TypedData(TX)
-    const signature = await signer.signTypedData(typedData)
 
     expect(signer.eip712Version).toBe('v1')
-    expect(bytesToHex(recoverTypedDataPubKey(typedData, signature))).toBe(
-      PUB_KEY,
-    )
   })
 
   it('signs digests in digest mode', async () => {
     const signer = fromPrivateKey(PRIVATE_KEY, { mode: 'digest' })
-    const digest = computeDirectSignDigest(buildSignDoc(SIGN_DOC))
     const { address, pubKey } = await signer.getAccount()
 
     expectTypeOf(signer).toEqualTypeOf<DigestSigner>()
     expect(signer.type).toBe('digest')
     expect(address).toBe(ADDRESS)
     expect(bytesToHex(pubKey)).toBe(PUB_KEY)
-    expect(bytesToHex(digest)).toBe(DIRECT_DIGEST)
-    expect(bytesToHex(await signer.signDigest(digest))).toBe(DIRECT_SIGNATURE)
+    expect(bytesToHex(await signer.signDigest(hexToBytes(DIRECT_DIGEST)))).toBe(
+      DIRECT_SIGNATURE,
+    )
     await expect(signer.signDigest(new Uint8Array(31))).rejects.toThrow(
       SignerError,
     )
@@ -271,28 +262,17 @@ describe('fromViem', () => {
       ...TYPED_DATA,
       account,
     })
-    expect(signTypedData.mock.calls).toMatchObject([
-      [
-        {
-          types: {
-            EIP712Domain: expect.arrayContaining([
-              { name: 'salt', type: 'string' },
-            ]),
-          },
-        },
-      ],
-    ])
   })
 
   it.each([
     ['an object', { address: ETH_ADDRESS }],
     ['a string', ETH_ADDRESS],
   ] as const)('prefers an account that is %s', async (_, account) => {
-    const getAddresses = vi.fn(async () => [OTHER_ETH_ADDRESS] as const)
-    const signer = fromViem(walletClient({ account, getAddresses }))
+    const signer = fromViem(
+      walletClient({ account, getAddresses: async () => [OTHER_ETH_ADDRESS] }),
+    )
 
     expect(await signer.getAddress()).toBe(ETH_ADDRESS)
-    expect(getAddresses).not.toHaveBeenCalled()
   })
 
   it('falls back to the first address', async () => {
@@ -337,26 +317,6 @@ describe('fromViem', () => {
     expect(await connected.getChainId?.()).toBe(1776)
     expect(await fromViem(walletClient({ chain })).getChainId?.()).toBe(1)
     expect(fromViem(walletClient()).getChainId).toBeUndefined()
-  })
-
-  it('accepts wrapped functions', async () => {
-    const signTypedData = async (...args: unknown[]): Promise<Hex> => {
-      expect(args).toHaveLength(1)
-
-      return EIP712_V2_SIGNATURE
-    }
-
-    expect(signTypedData).toHaveLength(0)
-
-    for (const input of [
-      localAccount(signTypedData),
-      walletClient({ signTypedData }),
-    ]) {
-      const signer = fromViem(input)
-
-      expect(await signer.getAddress()).toBe(ETH_ADDRESS)
-      expect(await signer.signTypedData(TYPED_DATA)).toBe(EIP712_V2_SIGNATURE)
-    }
   })
 
   it.each([

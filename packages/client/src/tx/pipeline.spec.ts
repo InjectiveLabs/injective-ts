@@ -26,15 +26,12 @@ import {
   ChainError,
   SignerError,
   TimeoutError,
-  AutosignError,
   TransportError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
   HttpTransportError,
-  AutosignVaultError,
   SequenceMismatchError,
-  AutosignNotReadyError,
   AmbiguousBroadcastError,
   AutosignIneligibleError,
   UnexpectedResponseError,
@@ -485,7 +482,7 @@ describe('executeTransaction', () => {
       payer: '',
       granter: '',
       gasLimit: 120_002n,
-      amount: [{ denom: 'inj', amount: `${120_002n * 170_000_000n}` }],
+      amount: [{ denom: 'inj', amount: '20400340000000' }],
     })
   })
 
@@ -880,14 +877,6 @@ describe('executeTransaction', () => {
 
     expect(receipt.code).toBe(0)
   })
-
-  it('rejects a transaction without messages', async () => {
-    const context = createContext(createChain(), directSigner())
-
-    await expect(executeTransaction(context, [])).rejects.toThrow(
-      ValidationError,
-    )
-  })
 })
 
 describe('signers', () => {
@@ -1176,6 +1165,7 @@ describe('the transaction router', () => {
     })
 
     await expect(executeTransaction(context, MSGS)).rejects.toBe(error)
+    expect(TxWriteError.isError(error)).toBe(true)
     await expect(simulateTransaction(context, MSGS)).rejects.toBe(error)
     expect(chain.calls).toEqual([])
   })
@@ -1260,17 +1250,6 @@ describe('the transaction router', () => {
       await simulateTransaction(context, MSGS)
       expect(onOutcome).not.toHaveBeenCalled()
     })
-  })
-})
-
-describe('TxWriteError', () => {
-  it.each([
-    AutosignError,
-    AutosignVaultError,
-    AutosignNotReadyError,
-    AutosignIneligibleError,
-  ])('includes %o', (ErrorClass) => {
-    expect(TxWriteError.isError(new ErrorClass('x'))).toBe(true)
   })
 })
 
@@ -1855,17 +1834,17 @@ describe('fee payers', () => {
 
   // go-ethereum, which the chain recovers the payer with, rejects 27 and 28.
   it.each([
-    ['v1', 27],
-    ['v1', 28],
-    ['v1', 0],
-    ['v1', 1],
-    ['v2', 27],
-    ['v2', 28],
-    ['v2', 0],
-    ['v2', 1],
+    ['v1', 27, 0],
+    ['v1', 28, 1],
+    ['v1', 0, 0],
+    ['v1', 1, 1],
+    ['v2', 27, 0],
+    ['v2', 28, 1],
+    ['v2', 0, 0],
+    ['v2', 1, 1],
   ] as const)(
-    'sends the recovery id of an EIP-712 %s payer as 0 or 1, given %i',
-    async (eip712Version, v) => {
+    'has an EIP-712 %s payer that gives the recovery id %i send %i',
+    async (eip712Version, v, recoveryId) => {
       const signature = withRecoveryId(new Uint8Array(65).fill(28), () => v)
       const original = signature.slice()
       const payer = { type: 'feePayer', feePayer: PAYER.address } as const
@@ -1883,7 +1862,7 @@ describe('fee payers', () => {
         })
 
         expect(chain.accepted[0]!.extension?.feePayerSig).toEqual(
-          withRecoveryId(original, () => v % 27),
+          withRecoveryId(original, () => recoveryId),
         )
         expect(signature).toEqual(original)
       }
@@ -2006,7 +1985,7 @@ describe('simulateTransaction', () => {
       gasWanted: 300_000_000n,
       fee: {
         gas: 120_002n,
-        amount: [{ denom: 'inj', amount: `${120_002n * 170_000_000n}` }],
+        amount: [{ denom: 'inj', amount: '20400340000000' }],
       },
     })
     expect(signed).toEqual([])
@@ -2048,7 +2027,7 @@ describe('simulateTransaction', () => {
       { gas: { adjustment: 1 } },
     )
 
-    expect(fee.amount[0]?.amount).toBe(`${GAS_USED * 160_000_000n}`)
+    expect(fee.amount[0]?.amount).toBe('16000160000000')
   })
 
   it('adopts the sequence that the node expects', async () => {

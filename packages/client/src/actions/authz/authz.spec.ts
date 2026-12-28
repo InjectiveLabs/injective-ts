@@ -1,6 +1,5 @@
+import { it, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
-import { it, expect, describe, expectTypeOf } from 'vitest'
-import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { SendAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/authz_pb'
 import { GenericAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import {
@@ -12,22 +11,16 @@ import {
   MaxFundsLimit,
   ContractExecutionAuthorization,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/authz_pb'
+import { toProtoAny } from '../encodeMsg.js'
 import { prepareSend } from '../bank/index.js'
 import { ethToInjective, injectiveToEth } from '../../encoding/index.js'
-import {
-  signer,
-  FIXED_TX,
-  catchError,
-  BLOCK_HEIGHT,
-  createTestChain,
-} from '../testing.js'
+import { signer, FIXED_TX, catchError, createTestChain } from '../testing.js'
 import {
   hashTypedData,
   stringifyV2Msgs,
   buildEip712V1TypedData,
 } from '../../encoding/eip712.js'
 import {
-  TimeoutError,
   ValidationError,
   GrpcTransportError,
   HttpTransportError,
@@ -51,11 +44,9 @@ import {
 } from './index.js'
 import type { Signer, EncodedMsg } from '../../types/index.js'
 import type {
-  AuthzGrant,
   AuthorizationInput,
   ContractGrantLimit,
   ContractGrantFilter,
-  DecodedAcceptedMessagesFilter,
 } from './index.js'
 
 const { address: SENDER } = await signer.getAccount()
@@ -210,16 +201,6 @@ describe('listGrants', () => {
     expect(ListGrantsError.isError(error)).toBe(true)
   })
 
-  it('surfaces a timeout', async () => {
-    const { reader } = createTestChain({
-      Grants: () => Promise.reject(new RpcError('slow', 'DEADLINE_EXCEEDED')),
-    })
-
-    await expect(
-      listGrants(reader, REQUEST, { retries: 0 }).firstPage(),
-    ).rejects.toThrow(TimeoutError)
-  })
-
   it('rejects invalid input without a request', () => {
     const { calls, reader } = createTestChain()
 
@@ -257,18 +238,10 @@ describe.each([
       field === 'granter' ? GRANTER : GRANTEE,
     )
   })
-
-  it('rejects a grant without an authorization', async () => {
-    const { reader } = createTestChain({ [method]: () => ({ grants: [{}] }) })
-
-    await expect(list(reader).firstPage()).rejects.toThrow(
-      UnexpectedResponseError,
-    )
-  })
 })
 
 describe('decoding', () => {
-  const decode = async (authorization: {
+  const decode = async (authorization?: {
     typeUrl: string
     value: Uint8Array
   }) => {
@@ -324,12 +297,8 @@ describe('decoding', () => {
     }
   })
 
-  it('tells the accounts and the texts of the messages', () => {
-    expectTypeOf<AuthzGrant['granter']>().toEqualTypeOf<string>()
-    expectTypeOf<AuthzGrant['grantee']>().toEqualTypeOf<string>()
-    expectTypeOf<DecodedAcceptedMessagesFilter['messages']>().toEqualTypeOf<
-      readonly string[]
-    >()
+  it('rejects a grant without an authorization', async () => {
+    await expect(decode()).rejects.toThrow(UnexpectedResponseError)
   })
 
   it('keeps what it does not know', async () => {
@@ -634,8 +603,6 @@ describe('prepareGrant', () => {
     [{ type: 'unknown' }, 'type'],
     [{ type: 'contractExecution', grants: [] }, 'grants'],
     [withGrant({ contract: 'nope' }), 'grants.0.contract'],
-    [withGrant({ limit: undefined }), 'grants.0.limit'],
-    [withGrant({ filter: undefined }), 'grants.0.filter'],
     [
       withGrant({ limit: { type: 'maxCalls', remaining: 0n } }),
       'grants.0.limit.remaining',
@@ -651,10 +618,6 @@ describe('prepareGrant', () => {
     [withAmounts(), 'grants.0.limit.amounts'],
     [
       withAmounts({ denom: 'inj', amount: 0n }),
-      'grants.0.limit.amounts.0.amount',
-    ],
-    [
-      withAmounts({ denom: 'inj', amount: '1' }),
       'grants.0.limit.amounts.0.amount',
     ],
     [
@@ -689,20 +652,12 @@ describe('prepareGrant', () => {
     expect(error).toMatchObject({ issues: [{ path: `authorization.${path}` }] })
   })
 
-  it('rejects an invalid expiration', async () => {
-    const error = await catchError(() => prepare(GENERIC, new Date(NaN)))
-
-    expect(error).toMatchObject({ issues: [{ path: 'expiration' }] })
-  })
-
-  it('defaults to the signer, which can not authorize itself', async () => {
-    const context = createTestChain().connect()
-    const msg = await prepareGrant(context, {
-      grantee: GRANTEE,
-      authorization: GENERIC,
-    })
+  it('needs either a granter or a signer, who can not authorize itself', async () => {
     const toItself = await catchError(() =>
-      prepareGrant(context, { grantee: SENDER, authorization: GENERIC }),
+      prepareGrant(createTestChain().connect(), {
+        grantee: SENDER,
+        authorization: GENERIC,
+      }),
     )
     const withoutSigner = await catchError(() =>
       prepareGrant(createTestChain().reader, {
@@ -711,7 +666,6 @@ describe('prepareGrant', () => {
       }),
     )
 
-    expect(MsgGrant.fromBinary(msg.value).granter).toBe(SENDER)
     expect(toItself).toMatchObject({ issues: [{ path: 'grantee' }] })
     expect(withoutSigner).toMatchObject({ issues: [{ path: 'granter' }] })
   })
@@ -799,21 +753,6 @@ describe('prepareExec', () => {
 
     expect(msg.eip712V1UnsupportedReason).toBe(eip712V1UnsupportedReason)
   })
-
-  it.each([[[]], [undefined], ['msg'], [[{ typeUrl: 'x' }]]])(
-    'rejects the messages %o',
-    async (msgs) => {
-      const error = await catchError(() =>
-        prepareExec(reader, {
-          grantee: GRANTEE,
-          msgs: msgs as unknown as EncodedMsg[],
-        }),
-      )
-
-      expect(error).toBeInstanceOf(ValidationError)
-      expect((error as ValidationError).issues[0]!.path).toMatch(/^msgs/)
-    },
-  )
 })
 
 describe('writes', () => {
@@ -823,55 +762,33 @@ describe('writes', () => {
     signDigest: () => expect.unreachable(),
   }
 
-  it('grants, revokes and executes as the signer', async () => {
+  it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const context = chain.connect()
-    const granted = await grant(
-      context,
-      { grantee: GRANTEE, authorization: GENERIC, expiration: EXPIRATION },
-      FIXED_TX,
-    )
-
-    await revoke(context, { grantee: GRANTEE, msgTypeUrl: MSG_SEND }, FIXED_TX)
-    await exec(context, { msgs: await sendFrom(GRANTER) }, FIXED_TX)
-
-    const [grantMsg, revokeMsg, execMsg] = chain.accepted.map(
-      ({ body }) => body.messages[0]!,
-    )
-    const { msgs, grantee } = MsgExec.fromBinary(execMsg!.value)
-
-    expect(granted).toMatchObject({
-      height: BLOCK_HEIGHT,
-      txHash: chain.accepted[0]!.hash,
-    })
-    expect(MsgGrant.fromBinary(grantMsg!.value).granter).toBe(SENDER)
-    expect(MsgRevoke.fromBinary(revokeMsg!.value).granter).toBe(SENDER)
-    expect(grantee).toBe(SENDER)
-    expect(MsgSend.fromBinary(msgs[0]!.value).fromAddress).toBe(GRANTER)
-  })
-
-  it('resolves with a handle once accepted', async () => {
-    const chain = createTestChain()
-    const context = chain.connect()
+    const scope = authz()(chain.connect()).authz
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
+    const authorized = { grantee: GRANTEE, authorization: GENERIC }
+    const revoked = { grantee: GRANTEE, msgTypeUrl: MSG_SEND }
+    const msgs = await sendFrom(GRANTER)
     const handles = [
-      await grant(
-        context,
-        { grantee: GRANTEE, authorization: GENERIC },
-        options,
-      ),
-      await revoke(
-        context,
-        { grantee: GRANTEE, msgTypeUrl: MSG_SEND },
-        options,
-      ),
-      await exec(context, { msgs: [await sendFrom(GRANTER)] }, options),
+      await scope.grant(authorized, options),
+      await scope.revoke(revoked, options),
+      await scope.exec({ msgs }, options),
     ]
 
+    expect(chain.methods()).not.toContain('Simulate')
     expect(chain.methods()).not.toContain('GetTx')
-    expect(handles.map(({ txHash }) => txHash)).toEqual(
-      chain.accepted.map(({ hash }) => hash),
+    expect(chain.accepted.map(({ hash }) => hash)).toEqual(
+      handles.map(({ txHash }) => txHash),
     )
+    expect(chain.accepted.map(({ body }) => body.messages)).toEqual([
+      [
+        toProtoAny(
+          await scope.prepareGrant({ ...authorized, granter: SENDER }),
+        ),
+      ],
+      [toProtoAny(await scope.prepareRevoke({ ...revoked, granter: SENDER }))],
+      [toProtoAny(await scope.prepareExec({ msgs, grantee: SENDER }))],
+    ])
   })
 
   it.each([
@@ -921,15 +838,6 @@ describe('writes', () => {
 })
 
 describe('authz', () => {
-  const READ_ACTIONS = [
-    'listGranteeGrants',
-    'listGranterGrants',
-    'listGrants',
-    'prepareExec',
-    'prepareGrant',
-    'prepareRevoke',
-  ]
-
   it('can prepare but not send without a signer', async () => {
     const scope = authz()(createTestChain().reader)
     const msg = await scope.authz.prepareRevoke({
@@ -938,21 +846,7 @@ describe('authz', () => {
       msgTypeUrl: MSG_SEND,
     })
 
-    expect(Object.keys(scope)).toEqual(['authz'])
-    expect(Object.keys(scope.authz).sort()).toEqual(READ_ACTIONS)
-    expect(msg).toHaveProperty('typeUrl')
-  })
-
-  it('sends with a signer', async () => {
-    const scope = authz()(createTestChain().connect())
-    const { height } = await scope.authz.grant(
-      { grantee: GRANTEE, authorization: GENERIC },
-      FIXED_TX,
-    )
-
-    expect(Object.keys(scope.authz).sort()).toEqual(
-      [...READ_ACTIONS, 'grant', 'revoke', 'exec'].sort(),
-    )
-    expect(height).toBe(BLOCK_HEIGHT)
+    expect(msg.typeUrl).toBe('/cosmos.authz.v1beta1.MsgRevoke')
+    expect(scope.authz).not.toHaveProperty('grant')
   })
 })

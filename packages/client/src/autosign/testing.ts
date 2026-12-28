@@ -1,26 +1,19 @@
-import { secp256k1 } from '@noble/curves/secp256k1'
+import {
+  MsgGrant,
+  MsgRevoke,
+} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { PubKey } from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import {
   TxRaw,
   TxBody,
   AuthInfo,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
-import {
-  MsgExec,
-  MsgGrant,
-  MsgRevoke,
-} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
+import { CLIENT_INTERNAL } from '../types/index.js'
 import { isGrantFor, toMsgTypeUrl } from './grants.js'
+import { createTestChain } from '../actions/testing.js'
 import { prepareGrant } from '../actions/authz/index.js'
-import { normalizeAddress } from '../encoding/address.js'
-import { testnet, CLIENT_INTERNAL } from '../types/index.js'
+import { pubKeyToInjectiveAddress } from '../encoding/index.js'
 import { toAuthzGrant } from '../actions/authz/decodeAuthorization.js'
-import { ACCOUNT_NUMBER, createTestChain } from '../actions/testing.js'
-import {
-  buildSignDoc,
-  computeDirectSignDigest,
-  pubKeyToInjectiveAddress,
-} from '../encoding/index.js'
 import type { Grant } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import type { RpcHandler } from '../actions/testing.js'
 import type { AuthorizationInput } from '../actions/authz/index.js'
@@ -37,7 +30,6 @@ export type GrantSeed = {
   readonly expiration?: Date
 }
 
-const MSG_EXEC = '/cosmos.authz.v1beta1.MsgExec'
 const MSG_GRANT = '/cosmos.authz.v1beta1.MsgGrant'
 const MSG_REVOKE = '/cosmos.authz.v1beta1.MsgRevoke'
 
@@ -49,27 +41,14 @@ const encodeSeed = async (seed: GrantSeed): Promise<RawGrant> => {
 }
 
 const decodeTx = (txBytes: Uint8Array) => {
-  const { bodyBytes, signatures, authInfoBytes } = TxRaw.fromBinary(txBytes)
+  const { bodyBytes, authInfoBytes } = TxRaw.fromBinary(txBytes)
   const { fee, signerInfos } = AuthInfo.fromBinary(authInfoBytes)
   const { key } = PubKey.fromBinary(signerInfos[0]!.publicKey!.value)
-  const digest = computeDirectSignDigest(
-    buildSignDoc({
-      bodyBytes,
-      authInfoBytes,
-      chainId: testnet.chainId,
-      accountNumber: ACCOUNT_NUMBER,
-    }),
-  )
 
   return {
     fee,
     signedBy: pubKeyToInjectiveAddress(key),
     msgs: TxBody.fromBinary(bodyBytes).messages,
-    isDirectSignature: secp256k1.verify(
-      signatures[0]!.slice(0, 64),
-      digest,
-      key,
-    ),
   }
 }
 
@@ -162,18 +141,6 @@ export const createAuthzChain = ({
       } as typeof transport,
     },
   }
-}
-
-export const decodeExec = (tx: ReturnType<typeof decodeTx> | undefined) => {
-  const [msg, ...others] = tx?.msgs ?? []
-
-  if (msg?.typeUrl !== MSG_EXEC || others.length > 0) {
-    throw new Error('Expected one MsgExec')
-  }
-
-  const { msgs, grantee } = MsgExec.fromBinary(msg.value)
-
-  return { msgs, grantee: normalizeAddress(grantee) }
 }
 
 type FakeStore = {

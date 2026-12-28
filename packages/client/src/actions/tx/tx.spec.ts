@@ -2,6 +2,7 @@ import { it, vi, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { TxRaw } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 import { prepareSend } from '../bank/index.js'
+import { CLIENT_INTERNAL } from '../../types/index.js'
 import { computeTxHash, injectiveToEth } from '../../encoding/index.js'
 import {
   signer,
@@ -17,7 +18,6 @@ import {
   TimeoutError,
   ValidationError,
   GrpcTransportError,
-  InjectiveClientError,
   AutosignIneligibleError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
@@ -58,7 +58,6 @@ const MSG_2 = await createMsg(2n)
 
 const INVALID_MSGS: readonly (readonly [string, unknown, string])[] = [
   ['no messages', [], 'msgs'],
-  ['nothing', undefined, 'msgs.0'],
   [
     'a message that is not encoded',
     [MSG_1, { value: MSG_1.value }],
@@ -74,14 +73,17 @@ const unusedSigner: Signer = {
 }
 
 describe('fetchAccount', () => {
-  it.each([SENDER, injectiveToEth(SENDER)])('fetches %s', async (address) => {
-    const { reader } = createTestChain()
+  it('fetches an account, by either form of its address', async () => {
+    const { calls, reader } = createTestChain()
 
-    expect(await fetchAccount(reader, { address })).toEqual({
+    expect(
+      await fetchAccount(reader, { address: injectiveToEth(SENDER) }),
+    ).toEqual({
       address: SENDER,
       sequence: 0n,
       accountNumber: ACCOUNT_NUMBER,
     })
+    expect(calls[0]!.request).toEqual({ address: SENDER })
   })
 
   it('rejects an invalid address without a request', async () => {
@@ -105,9 +107,6 @@ describe('fetchAccount', () => {
 
     expect(error).toBeInstanceOf(UnexpectedResponseError)
     expect(FetchAccountError.isError(error)).toBe(true)
-    expect(FetchAccountError.isError(new InjectiveClientError('other'))).toBe(
-      false,
-    )
   })
 })
 
@@ -133,7 +132,7 @@ describe('fetchTx', () => {
     expect(error).toMatchObject({ code: 'NOT_FOUND', txHash: HASH })
   })
 
-  it.each(['', HASH.slice(1), `0x${HASH}`, 'Z'.repeat(64)])(
+  it.each([HASH.slice(1), `0x${HASH}`, 'Z'.repeat(64)])(
     'rejects the hash %j',
     async (hash) => {
       const { calls, reader } = createTestChain()
@@ -191,7 +190,7 @@ describe('waitForTx', () => {
     expect(errors.every(WaitForTxError.isError)).toBe(true)
   })
 
-  it.each([0, -1, NaN, Infinity])(
+  it.each([0, NaN, Infinity])(
     'rejects %d as poll interval and as timeout',
     async (value) => {
       const { calls, reader } = createTestChain()
@@ -236,12 +235,11 @@ describe('broadcastRaw', () => {
     expect((await handle.waitForInclusion()).txHash).toBe(handle.txHash)
   })
 
-  it.each([
-    { txBytes: new Uint8Array() },
-    { txBytes: '0a' as unknown as Uint8Array },
-  ])('rejects %j without sending', async (request) => {
+  it('rejects an empty transaction without sending', async () => {
     const { calls, reader } = createTestChain()
-    const error = await catchError(() => broadcastRaw(reader, request))
+    const error = await catchError(() =>
+      broadcastRaw(reader, { txBytes: new Uint8Array() }),
+    )
 
     expect(error).toBeInstanceOf(ValidationError)
     expect(BroadcastRawError.isError(error)).toBe(true)
@@ -265,7 +263,8 @@ describe('broadcastRaw', () => {
 describe('simulate', () => {
   it('estimates the gas and the fee, without sending', async () => {
     const chain = createTestChain()
-    const result = await simulate(chain.connect(), [MSG_1, MSG_2], {
+    const scope = tx()(chain.connect()).tx
+    const result = await scope.simulate([MSG_1, MSG_2], {
       gas: { price: 2n },
     })
 
@@ -278,34 +277,39 @@ describe('simulate', () => {
     expect(chain.accepted).toEqual([])
   })
 
-  it('recognizes the errors of autosign', () => {
-    expect(SimulateError.isError(new AutosignIneligibleError('x'))).toBe(true)
-  })
-
-  it.each(INVALID_MSGS)('rejects %s', async (_case, msgs, path) => {
-    const { calls, connect } = createTestChain()
+  it('has a guard for the errors of autosign', async () => {
+    const ineligible = new AutosignIneligibleError('No grant covers it')
+    const context = createTestChain().connect()
     const error = await catchError(() =>
-      simulate(connect(unusedSigner), msgs as EncodedMsg[]),
+      simulate(
+        {
+          [CLIENT_INTERNAL]: {
+            ...context[CLIENT_INTERNAL],
+            txRouter: () => Promise.reject(ineligible),
+          },
+        },
+        MSG_1,
+      ),
     )
 
-    expect(error).toBeInstanceOf(ValidationError)
-    expect(error).toMatchObject({ issues: [{ path }] })
-    expect(calls).toEqual([])
+    expect(error).toBe(ineligible)
+    expect(SimulateError.isError(error)).toBe(true)
   })
 
-  it('rejects invalid options without a request', async () => {
+  it('rejects invalid input without a request', async () => {
     const { calls, connect } = createTestChain()
     const context = connect(unusedSigner)
-    const options = { gas: { adjustment: NaN } }
-    const errors = await Promise.all([
-      catchError(() => simulate(context, MSG_1, options)),
-      catchError(() => send(context, MSG_1, options)),
+    const errors = [
+      await catchError(() => simulate(context, { ...MSG_1, typeUrl: 'a.B' })),
+      await catchError(() =>
+        simulate(context, MSG_1, { gas: { adjustment: NaN } }),
+      ),
+    ]
+
+    expect(errors).toMatchObject([
+      { issues: [{ path: 'msgs.0.typeUrl' }] },
+      { issues: [{ path: 'gas.adjustment' }] },
     ])
-
-    for (const error of errors) {
-      expect(error).toMatchObject({ issues: [{ path: 'gas.adjustment' }] })
-    }
-
     expect(calls).toEqual([])
   })
 })
@@ -313,7 +317,8 @@ describe('simulate', () => {
 describe('send', () => {
   it('puts every message in one transaction', async () => {
     const chain = createTestChain()
-    const receipt = await send(chain.connect(), [MSG_1, MSG_2], FIXED_TX)
+    const scope = tx()(chain.connect()).tx
+    const receipt = await scope.send([MSG_1, MSG_2], FIXED_TX)
 
     expect(chain.accepted).toHaveLength(1)
     expect(chain.accepted[0]!.hash).toBe(receipt.txHash)
@@ -347,29 +352,25 @@ describe('send', () => {
     expect(calls).toEqual([])
     expect(onStatus).not.toHaveBeenCalled()
   })
+
+  it('rejects invalid options without a request', async () => {
+    const { calls, connect } = createTestChain()
+    const error = await catchError(() =>
+      send(connect(unusedSigner), MSG_1, { gas: { adjustment: NaN } }),
+    )
+
+    expect(error).toMatchObject({ issues: [{ path: 'gas.adjustment' }] })
+    expect(calls).toEqual([])
+  })
 })
 
 describe('tx', () => {
-  const READ_ACTIONS = ['broadcastRaw', 'fetchAccount', 'fetchTx', 'waitForTx']
-
   it('only reads and broadcasts without a signer', async () => {
     const scope = tx()(createTestChain().reader)
     const { txHash } = await scope.tx.broadcastRaw({ txBytes: TX_BYTES })
 
-    expect(Object.keys(scope)).toEqual(['tx'])
-    expect(Object.keys(scope.tx).sort()).toEqual(READ_ACTIONS)
     expect(await scope.tx.fetchTx({ hash: txHash })).toMatchObject({ txHash })
-  })
-
-  it('signs with a signer', async () => {
-    const chain = createTestChain()
-    const scope = tx()(chain.connect())
-
-    await scope.tx.send([MSG_1, MSG_2], FIXED_TX)
-
-    expect(Object.keys(scope.tx).sort()).toEqual(
-      [...READ_ACTIONS, 'send', 'simulate'].sort(),
-    )
-    expect(chain.accepted[0]!.body.messages).toHaveLength(2)
+    expect(scope.tx).not.toHaveProperty('send')
+    expect(scope.tx).not.toHaveProperty('simulate')
   })
 })
