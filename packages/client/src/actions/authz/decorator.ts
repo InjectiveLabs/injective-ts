@@ -13,8 +13,14 @@ import type { ListGrantsRequest } from './listGrants.js'
 import type { ListGranterGrantsRequest } from './listGranterGrants.js'
 import type { ListGranteeGrantsRequest } from './listGranteeGrants.js'
 import type { ExecRequest, PrepareExecRequest } from './prepareExec.js'
-import type { GrantRequest, PrepareGrantRequest } from './prepareGrant.js'
-import type { RevokeRequest, PrepareRevokeRequest } from './prepareRevoke.js'
+import type {
+  GrantAuthorizationRequest,
+  PrepareGrantAuthorizationRequest,
+} from './prepareGrant.js'
+import type {
+  RevokeAuthorizationRequest,
+  PrepareRevokeAuthorizationRequest,
+} from './prepareRevoke.js'
 import type {
   TxReceipt,
   Paginated,
@@ -108,10 +114,10 @@ export type AuthzReadActions = {
    * })
    * ```
    *
-   * @throws `PrepareGrantError`
+   * @throws `PrepareGrantAuthorizationError`
    */
   prepareGrant(
-    request: PrepareGrantRequest,
+    request: PrepareGrantAuthorizationRequest,
     options?: RequestOptions,
   ): Promise<EncodedMsg>
   /**
@@ -128,10 +134,10 @@ export type AuthzReadActions = {
    * })
    * ```
    *
-   * @throws `PrepareRevokeError`
+   * @throws `PrepareRevokeAuthorizationError`
    */
   prepareRevoke(
-    request: PrepareRevokeRequest,
+    request: PrepareRevokeAuthorizationRequest,
     options?: RequestOptions,
   ): Promise<EncodedMsg>
   /**
@@ -179,20 +185,20 @@ export type AuthzWriteActions = {
    * })
    * ```
    *
-   * @throws `GrantError`
+   * @throws `GrantAuthorizationError`
    */
   grant(
-    request: GrantRequest,
+    request: GrantAuthorizationRequest,
     options?: ExecuteTxOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt>
   /** Resolves with a handle once the node accepted the transaction. */
   grant(
-    request: GrantRequest,
+    request: GrantAuthorizationRequest,
     options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle>
   /** Resolves with what `options.confirm` asks for. */
   grant(
-    request: GrantRequest,
+    request: GrantAuthorizationRequest,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle>
   /**
@@ -213,20 +219,20 @@ export type AuthzWriteActions = {
    * })
    * ```
    *
-   * @throws `RevokeError`
+   * @throws `RevokeAuthorizationError`
    */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAuthorizationRequest,
     options?: ExecuteTxOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt>
   /** Resolves with a handle once the node accepted the transaction. */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAuthorizationRequest,
     options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle>
   /** Resolves with what `options.confirm` asks for. */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAuthorizationRequest,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle>
   /**
@@ -290,10 +296,14 @@ const bindReadActions = (context: ClientContext): AuthzReadActions => ({
 const bindWriteActions = (
   context: SigningClientContext,
 ): AuthzWriteActions => ({
-  grant: (request: GrantRequest, options?: ExecuteTxOptions): Promise<any> =>
-    grant(context, request, options),
-  revoke: (request: RevokeRequest, options?: ExecuteTxOptions): Promise<any> =>
-    revoke(context, request, options),
+  grant: (
+    request: GrantAuthorizationRequest,
+    options?: ExecuteTxOptions,
+  ): Promise<any> => grant(context, request, options),
+  revoke: (
+    request: RevokeAuthorizationRequest,
+    options?: ExecuteTxOptions,
+  ): Promise<any> => revoke(context, request, options),
   exec: (request: ExecRequest, options?: ExecuteTxOptions): Promise<any> =>
     exec(context, request, options),
 })

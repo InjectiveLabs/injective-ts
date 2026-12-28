@@ -1,12 +1,16 @@
 import { defineConfig } from 'tsdown'
+import type { UserConfig } from 'tsdown'
 
-export default defineConfig({
+const shared: UserConfig = {
   entry: {
     index: './src/index.ts',
     'actions/index': './src/actions/index.ts',
     'actions/authz/index': './src/actions/authz/index.ts',
     'actions/bank/index': './src/actions/bank/index.ts',
+    'actions/derivatives/index': './src/actions/derivatives/index.ts',
     'actions/feegrant/index': './src/actions/feegrant/index.ts',
+    'actions/portfolio/index': './src/actions/portfolio/index.ts',
+    'actions/spot/index': './src/actions/spot/index.ts',
     'actions/staking/index': './src/actions/staking/index.ts',
     'actions/tx/index': './src/actions/tx/index.ts',
     'actions/wasm/index': './src/actions/wasm/index.ts',
@@ -14,14 +18,19 @@ export default defineConfig({
     viem: './src/signers/viem.ts',
     cosmos: './src/signers/cosmos.ts',
     local: './src/signers/local.ts',
+    'legacy-wallet': './src/signers/legacy-wallet.ts',
     'encoding/index': './src/encoding/index.ts',
   },
   format: ['esm'],
   platform: 'neutral',
   target: 'es2022',
   outDir: 'dist',
-  dts: true,
-  clean: true,
-  sourcemap: true,
   deps: { onlyBundle: [] },
-})
+}
+
+export default defineConfig([
+  { ...shared, clean: true, sourcemap: true, dts: false },
+  // Bundled declarations share a chunk, in which `fetchMarket` of one scope
+  // becomes `fetchMarket$1` next to that of another.
+  { ...shared, clean: false, unbundle: true, dts: { dtsOnly: true } },
+])

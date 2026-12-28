@@ -1,5 +1,5 @@
 import { TxWriteError } from '../tx/errors.js'
-import { PrepareRevokeError } from '../actions/authz/index.js'
+import { PrepareRevokeAuthorizationError } from '../actions/authz/index.js'
 import {
   SignerError,
   TimeoutError,
@@ -89,9 +89,9 @@ export const PlanGrantsError = /* @__PURE__ */ makeErrorGuard(
   UnexpectedResponseError,
 )
 
-export type PrepareRevokesError = PrepareRevokeError
+export type PrepareRevokesError = PrepareRevokeAuthorizationError
 
-export const PrepareRevokesError = PrepareRevokeError
+export const PrepareRevokesError = PrepareRevokeAuthorizationError
 
 export type GrantError = TxWriteError
 

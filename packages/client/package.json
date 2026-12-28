@@ -31,9 +31,21 @@
       "types": "./dist/actions/bank/index.d.ts",
       "import": "./dist/actions/bank/index.js"
     },
+    "./actions/derivatives": {
+      "types": "./dist/actions/derivatives/index.d.ts",
+      "import": "./dist/actions/derivatives/index.js"
+    },
     "./actions/feegrant": {
       "types": "./dist/actions/feegrant/index.d.ts",
       "import": "./dist/actions/feegrant/index.js"
+    },
+    "./actions/portfolio": {
+      "types": "./dist/actions/portfolio/index.d.ts",
+      "import": "./dist/actions/portfolio/index.js"
+    },
+    "./actions/spot": {
+      "types": "./dist/actions/spot/index.d.ts",
+      "import": "./dist/actions/spot/index.js"
     },
     "./actions/staking": {
       "types": "./dist/actions/staking/index.d.ts",
@@ -62,6 +74,10 @@
     "./local": {
       "types": "./dist/local.d.ts",
       "import": "./dist/local.js"
+    },
+    "./legacy-wallet": {
+      "types": "./dist/legacy-wallet.d.ts",
+      "import": "./dist/legacy-wallet.js"
     },
     "./encoding": {
       "types": "./dist/encoding/index.d.ts",

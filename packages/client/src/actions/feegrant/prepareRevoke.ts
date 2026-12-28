@@ -15,12 +15,12 @@ import {
 import type { PrepareContext } from '../context.js'
 import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 
-export type RevokeRequest = {
+export type RevokeAllowanceRequest = {
   /** Whose fees are paid now: an `inj1` or `0x` address. */
   readonly grantee: string
 }
 
-export type PrepareRevokeRequest = RevokeRequest & {
+export type PrepareRevokeAllowanceRequest = RevokeAllowanceRequest & {
   /** An `inj1` or `0x` address. Defaults to the signer's. */
   readonly granter?: string
 }
@@ -31,13 +31,13 @@ const createRequestSchema = () =>
     granter: v.optional(createAddressSchema()),
   })
 
-export type PrepareRevokeError =
+export type PrepareRevokeAllowanceError =
   | SignerError
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
 
-export const PrepareRevokeError = /* @__PURE__ */ makeErrorGuard(
+export const PrepareRevokeAllowanceError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
@@ -57,11 +57,11 @@ export const PrepareRevokeError = /* @__PURE__ */ makeErrorGuard(
  * })
  * ```
  *
- * @throws {@link PrepareRevokeError}
+ * @throws {@link PrepareRevokeAllowanceError}
  */
 export const prepareRevoke = async (
   context: PrepareContext,
-  request: PrepareRevokeRequest,
+  request: PrepareRevokeAllowanceRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
   const parties = parseUserInput(createRequestSchema(), request)

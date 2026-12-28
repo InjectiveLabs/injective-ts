@@ -176,22 +176,59 @@ const applyPatch = (
 }
 
 /**
- * Creates a client without any scopes. Attach the ones you need with `extend`,
- * or pass the client to standalone actions.
+ * Creates a client without any scopes, that can only read until `withSigner`
+ * gives it a signer. Attach the scopes you need with `extend`, or pass the client
+ * to standalone actions.
+ *
+ * @example
+ * ```ts
+ * const client = createBaseClient().extend(bank())
+ * const balance = await client.bank.fetchBalance({
+ *   address: 'inj1...',
+ *   denom: 'inj',
+ * })
+ * ```
  *
  * @example
  * ```ts
  * const client = createBaseClient({ network: testnet }).extend(bank())
- *
  * const signingClient = client.withSigner(signer)
+ * ```
+ */
+export function createBaseClient(
+  options?: CreateReadOnlyBaseClientOptions,
+): BaseClient
+/**
+ * Creates a client with a signer and without any scopes. Attach the ones you
+ * need with `extend`, or pass the client to standalone actions.
+ *
+ * @example
+ * ```ts
+ * const client = createBaseClient({ signer }).extend(bank())
+ *
+ * await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
  * ```
  */
 export function createBaseClient(
   options: CreateSigningBaseClientOptions,
 ): SigningBaseClient
-export function createBaseClient(
-  options?: CreateReadOnlyBaseClientOptions,
-): BaseClient
+/**
+ * Creates a client without any scopes, for options that may or may not have a
+ * signer. Use `isSigningClient` to tell which client it is.
+ *
+ * @example
+ * ```ts
+ * const client = createBaseClient({ signer: wallet?.signer })
+ *
+ * if (isSigningClient(client)) {
+ *   await client.extend(bank()).bank.send({
+ *     to: 'inj1...',
+ *     amount: '1.5',
+ *     denom: 'inj',
+ *   })
+ * }
+ * ```
+ */
 export function createBaseClient(
   options?: CreateBaseClientOptions,
 ): BaseClient | SigningBaseClient

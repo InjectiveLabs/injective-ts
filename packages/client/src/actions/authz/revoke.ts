@@ -3,16 +3,16 @@ import { assertTxOptions } from '../schemas.js'
 import { prepareRevoke } from './prepareRevoke.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxContext } from '../../tx/index.js'
-import type { RevokeRequest } from './prepareRevoke.js'
+import type { RevokeAuthorizationRequest } from './prepareRevoke.js'
 import type {
   TxReceipt,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
 
-export type RevokeError = TxWriteError
+export type RevokeAuthorizationError = TxWriteError
 
-export const RevokeError = TxWriteError
+export const RevokeAuthorizationError = TxWriteError
 
 /**
  * Takes back what the signer allowed an account to do with a message type.
@@ -31,28 +31,28 @@ export const RevokeError = TxWriteError
  * })
  * ```
  *
- * @throws {@link RevokeError}
+ * @throws {@link RevokeAuthorizationError}
  */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAuthorizationRequest,
   options?: ExecuteTxOptions & { readonly confirm?: 'included' },
 ): Promise<TxReceipt>
 /** Resolves with a handle once the node accepted the transaction. */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAuthorizationRequest,
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAuthorizationRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle>
 export async function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAuthorizationRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
   assertTxOptions(options)

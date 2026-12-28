@@ -41,18 +41,18 @@ packages/client/
 └── src/
     ├── types/              # Shared domain primitives, branded IDs, NetworkConfig, Paginated, Subscription
     ├── errors/             # InjectiveClientError hierarchy + makeErrorGuard
-    ├── encoding/           # Addresses, decimals, transaction encoders (Direct, EIP-712, Amino)
-    ├── bindings/           # Reserved for Slice 3: trading/indexer response normalizers, branded ID transforms
+    ├── encoding/           # Addresses, subaccounts, decimals, tick sizes, transaction encoders (Direct, EIP-712, Amino)
     ├── transport/          # Shared Fetch-based RpcTransport, read retries, streaming reconnect/heartbeat
     ├── signers/            # Tagged Signer union + subpath adapters (viem, cosmos, local, legacy-wallet)
     ├── tx/                 # Unified tx pipeline, fee modes, SequenceManager, gas estimation
     ├── actions/            # Standalone tree-shakeable functions + Valibot schemas + scope decorators
+    │   └── trading/        # Internal: what spot, derivatives and portfolio share (indexer calls, market cache, orderbook sync)
     ├── autosign/           # Composable autosign extension (HKDF key derivation, vaults, grants, MsgExec)
     ├── client/             # createBaseClient, createClient, immutable .extend(), withSigner()
     └── index.ts
 ```
 
-Dependency flow is strictly one-way: `types` + `errors` → `encoding` (+ `bindings`) + `transport` → `signers` + `tx` → `actions` + `autosign` → `client`.
+Dependency flow is strictly one-way: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `actions` + `autosign` → `client`.
 
 ### Subpath Exports Map
 All exports provide `import` and `types` conditions only:
@@ -65,9 +65,9 @@ All exports provide `import` and `types` conditions only:
 | `./viem` | `fromViem(walletClientOrAccount)` (works directly with wagmi `getWalletClient` / `useWalletClient`) |
 | `./cosmos` | `fromOfflineSigner(signer)` (Keplr, Leap, CosmJS `OfflineDirectSigner` / `OfflineAminoSigner`) |
 | `./local` | `fromPrivateKey(hexOrBytes)` (supports both `cosmos-direct` and `eip712` / `digest`) |
-| `./legacy-wallet` | `fromWalletStrategy(strategy)` (migration bridge for existing `@injectivelabs/wallet-*` apps) |
+| `./legacy-wallet` | `fromWalletStrategy(strategy, { type?, address?, eip712Version?, ethereumChainId? })` (migration bridge for existing `@injectivelabs/wallet-*` apps) |
 | `./autosign` | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, `diffGrants`, `prepareRevokes` |
-| `./encoding` | `inj1` / `0x` address conversion, Direct / EIP-712 / Amino encoders, decimal & tick-scaling utilities |
+| `./encoding` | `inj1` / `0x` address conversion, subaccount ids, Direct / EIP-712 / Amino encoders, decimal & tick-scaling utilities |
 
 ### Runtime Dependencies
 Keep runtime dependencies lean and exact-aligned with the monorepo:
@@ -170,13 +170,13 @@ Multi-transaction flows (such as autosign onboarding) expose discrete composable
 | `wasm` | Chain | Smart contract queries, contract info, `execute`, `instantiate`, `migrate` |
 | `tx` | Chain | `simulate`, `send`, `broadcastRaw`, `fetchTx`, `waitForTx`, `fetchAccount` |
 | `spot` | Workflow | Spot markets, orderbooks, trades, subaccount orders, `placeLimitOrder`, `placeMarketOrder`, `cancelOrder`, `batchUpdateOrders`, `subscribeOrderbook`, `subscribeTrades` |
-| `derivatives` | Workflow | Perpetual & expiry markets, orderbooks, positions, funding, `placeLimitOrder`, `placeMarketOrder`, `cancelOrder`, `increaseMargin`, `batchUpdateOrders`, `subscribeOrderbook`, `subscribePositions` |
-| `portfolio` | Workflow | Unified account balances, subaccounts, spot + derivative open orders, positions, deposit/withdraw subaccount |
+| `derivatives` | Workflow | Perpetual & expiry markets, orderbooks, positions, funding, `placeLimitOrder`, `placeMarketOrder`, `cancelOrder`, `increaseMargin`, `decreaseMargin`, `batchUpdateOrders`, `subscribeOrderbook`, `subscribePositions` |
+| `portfolio` | Workflow | Unified account balances, subaccounts and their balances, positions, `deposit`, `withdraw`, `transferBetweenSubaccounts`, `transferToSubaccount`, `subscribePortfolio` |
 | `autosign` | Extension (`./autosign`) | Session key derivation, encrypted vault, grant planning/setup/renewal/revocation, transparent `MsgExec` routing |
 
 ### Verb Naming Rules
 - **`list*`** — Returns `Paginated<T>` (`AsyncIterable<Page<T>>` with `.firstPage()` and `.from(cursor)`). Opaque cursors wrap Cosmos pagination keys or indexer cursors and never leak raw `{ pagination: { nextKey } }` envelopes.
-- **`fetch*`** — Returns a direct item or bounded direct collection (no pagination abstraction).
+- **`fetch*`** — Returns a direct item or bounded direct collection (no pagination abstraction), such as `fetchMarkets`, `fetchSubaccounts` and `fetchSubaccountBalances`, whose endpoints return everything at once.
 - **`subscribe*`** — Returns `Subscription<T>` (`AsyncIterable<T>` with `.close()`).
 - **Writes** — Intent verbs (`send`, `placeLimitOrder`, `cancelOrder`, `delegate`, `grant`, `revoke`, `execute`).
 - **`prepare*`** — Builds plain `EncodedMsg` / `EncodedMsg[]` without signing or broadcasting.
@@ -184,8 +184,10 @@ Multi-transaction flows (such as autosign onboarding) expose discrete composable
 ### Units, Precision & Internal Metadata Cache
 - **Numeric types:** `string` for human-readable decimal amounts/prices/quantities; `bigint` for integers (account numbers, sequences, gas limits, block heights, raw chain base units). Never JS `number` for token amounts or sequences.
 - **Human-readable defaults:** Trading and bank actions accept human-readable decimal strings (e.g. `price: '25.5'`, `quantity: '10'`) and default `subaccountId` to the signer's subaccount index `0`.
-- **Internal metadata cache:** Market and token metadata required for decimal/tick scaling is cached strictly internally in a module-scoped `WeakMap` keyed by client — **no public cache or TTL configuration options** are exposed on the client. If an order submission encounters a tick-size or precision mismatch, the action refreshes market metadata once and retries the local build path.
-- **Zero-RPC bot bypass:** Callers may pass explicit `market` metadata or `raw: true` (pre-scaled chain quantum units) to skip metadata lookups entirely.
+- **Internal metadata cache:** Market and token metadata required for decimal/tick scaling is cached strictly internally in a module-scoped `WeakMap` keyed by client — **no public cache or TTL configuration options** are exposed on the client. If an order submission encounters a tick-size or precision mismatch, the action refreshes market metadata once and retries the local build path. After the broadcast it only drops the metadata, and never sends again.
+- **Unknown markets:** Lists and streams leave out the items of markets that the server no longer describes; an order for one is rejected with a `ValidationError`.
+- **Zero-RPC bot bypass:** Orders may carry an explicit `market` (`{ minPriceTickSize, minQuantityTickSize }`) or `skipRounding: true` (send the human-readable price and quantity as they are) to skip metadata lookups entirely. `raw: true` is for coins only, where the amount is in base units already.
+- **Tick rounding:** Quantities and buy prices round down to the tick size, sell prices round up, so an order never goes past the limit of its caller. `strictTick: true` rejects instead of rounding.
 - **Validation:** Validate user inputs at public action boundaries with `valibot` (`parseUserInput`). Responses are transformed into clean domain objects without heavy runtime response validation.
 
 ---
@@ -227,7 +229,7 @@ export type Subscription<T> = AsyncIterable<T> & {
 }
 ```
 
-- Built-in reconnect with jittered backoff, heartbeat/liveness detection, abort-signal support, and properly forwarded `meta` headers (avoiding legacy `StreamV2` metadata bugs). Abstracts gRPC-web server-streaming and WebSockets behind one consumer interface.
+- Built-in reconnect with jittered backoff, heartbeat/liveness detection, abort-signal support, and properly forwarded `meta` headers (avoiding legacy `StreamV2` metadata bugs). Orderbooks buffer only the latest book by default. Abstracts gRPC-web server-streaming and WebSockets behind one consumer interface.
 
 ---
 
@@ -270,7 +272,7 @@ export type Signer = CosmosDirectSigner | CosmosAminoSigner | Eip712Signer | Dig
 - **`@injectivelabs/client/viem` (`fromViem`):** Structurally accepts a viem `WalletClient` or `LocalAccount` (works seamlessly with wagmi's `getWalletClient()` / `useWalletClient()`). Resolves the active address from `walletClient.account` first, falling back to `getAddresses()`. Translates wallet rejections into `UserRejectedError`.
 - **`@injectivelabs/client/cosmos` (`fromOfflineSigner`):** Structurally accepts CosmJS / Keplr / Leap `OfflineDirectSigner` or `OfflineAminoSigner`.
 - **`@injectivelabs/client/local` (`fromPrivateKey`):** Pure `@noble/curves` + `@noble/hashes` signer supporting `cosmos-direct` (default for chain & `x/feegrant`), `eip712`, and `digest`.
-- **`@injectivelabs/client/legacy-wallet` (`fromWalletStrategy`):** Bridges existing `@injectivelabs/wallet-core` `BaseWalletStrategy` instances for incremental app migration.
+- **`@injectivelabs/client/legacy-wallet` (`fromWalletStrategy`):** Bridges existing `@injectivelabs/wallet-core` `BaseWalletStrategy` instances for incremental app migration. `address` pins an account that the app has already listed, which hardware wallets need because each `getAddresses()` call of theirs returns the next page. An unknown wallet needs an explicit `type`.
 - **Explicit `EIP712Domain`:** Injective's V1 and V2 EIP-712 domains define `salt: "0"` typed as `string` (and V1 defines `verifyingContract: "cosmos"` as `string`). Every `InjectiveTypedData` payload explicitly includes `types.EIP712Domain` so viem/wagmi produce exact matching signatures.
 - **Default EIP-712 V2 & Pubkey Recovery:** EVM signers default to `SIGN_MODE_EIP712_V2`. When `getPubKey` is omitted, the client recovers the compressed secp256k1 pubkey from the EIP-712 signature and caches it internally per signer/address.
 

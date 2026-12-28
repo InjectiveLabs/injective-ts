@@ -1,4 +1,10 @@
-import { GrpcTransportError } from '../errors/index.js'
+import { MAX_TIMER_MS } from '../transport/index.js'
+import { TimeoutError, GrpcTransportError } from '../errors/index.js'
+
+export type WaitLimits = {
+  readonly signal?: AbortSignal
+  readonly timeout?: number
+}
 
 const abortedError = (signal: AbortSignal): GrpcTransportError =>
   new GrpcTransportError('The request was aborted', {
@@ -35,20 +41,27 @@ export const abortable = <T>(
   })
 }
 
-export const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve()
+export const withDeadline = <T>(
+  promise: Promise<T>,
+  { signal, timeout }: WaitLimits,
+): Promise<T> => {
+  const waiting = abortable(promise, signal)
 
-      return
-    }
+  if (timeout === undefined || !Number.isFinite(timeout)) {
+    return waiting
+  }
 
-    const finish = () => {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', finish)
-      resolve()
-    }
-    const timer = setTimeout(finish, ms)
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(
+          new TimeoutError(`The request timed out after ${timeout}ms`, {
+            code: 'DEADLINE_EXCEEDED',
+          }),
+        ),
+      Math.min(timeout, MAX_TIMER_MS),
+    )
 
-    signal?.addEventListener('abort', finish, { once: true })
+    waiting.then(resolve, reject).finally(() => clearTimeout(timer))
   })
+}

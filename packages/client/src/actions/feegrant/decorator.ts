@@ -9,9 +9,15 @@ import { listAllowancesByGranter } from './listAllowancesByGranter.js'
 import type { FeeGrantRecord } from './types.js'
 import type { FetchAllowanceRequest } from './fetchAllowance.js'
 import type { ListAllowancesRequest } from './listAllowances.js'
-import type { GrantRequest, PrepareGrantRequest } from './prepareGrant.js'
-import type { RevokeRequest, PrepareRevokeRequest } from './prepareRevoke.js'
 import type { ListAllowancesByGranterRequest } from './listAllowancesByGranter.js'
+import type {
+  GrantAllowanceRequest,
+  PrepareGrantAllowanceRequest,
+} from './prepareGrant.js'
+import type {
+  RevokeAllowanceRequest,
+  PrepareRevokeAllowanceRequest,
+} from './prepareRevoke.js'
 import type {
   TxReceipt,
   Paginated,
@@ -99,10 +105,10 @@ export type FeegrantReadActions = {
    * })
    * ```
    *
-   * @throws `PrepareGrantError`
+   * @throws `PrepareGrantAllowanceError`
    */
   prepareGrant(
-    request: PrepareGrantRequest,
+    request: PrepareGrantAllowanceRequest,
     options?: RequestOptions,
   ): Promise<EncodedMsg>
   /**
@@ -118,10 +124,10 @@ export type FeegrantReadActions = {
    * })
    * ```
    *
-   * @throws `PrepareRevokeError`
+   * @throws `PrepareRevokeAllowanceError`
    */
   prepareRevoke(
-    request: PrepareRevokeRequest,
+    request: PrepareRevokeAllowanceRequest,
     options?: RequestOptions,
   ): Promise<EncodedMsg>
 }
@@ -150,20 +156,20 @@ export type FeegrantWriteActions = {
    * })
    * ```
    *
-   * @throws `GrantError`
+   * @throws `GrantAllowanceError`
    */
   grant(
-    request: GrantRequest,
+    request: GrantAllowanceRequest,
     options?: ExecuteTxOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt>
   /** Resolves with a handle once the node accepted the transaction. */
   grant(
-    request: GrantRequest,
+    request: GrantAllowanceRequest,
     options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle>
   /** Resolves with what `options.confirm` asks for. */
   grant(
-    request: GrantRequest,
+    request: GrantAllowanceRequest,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle>
   /**
@@ -181,20 +187,20 @@ export type FeegrantWriteActions = {
    * const { txHash } = await client.feegrant.revoke({ grantee: 'inj1...' })
    * ```
    *
-   * @throws `RevokeError`
+   * @throws `RevokeAllowanceError`
    */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAllowanceRequest,
     options?: ExecuteTxOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt>
   /** Resolves with a handle once the node accepted the transaction. */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAllowanceRequest,
     options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle>
   /** Resolves with what `options.confirm` asks for. */
   revoke(
-    request: RevokeRequest,
+    request: RevokeAllowanceRequest,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle>
 }
@@ -221,10 +227,14 @@ const bindReadActions = (context: ClientContext): FeegrantReadActions => ({
 const bindWriteActions = (
   context: SigningClientContext,
 ): FeegrantWriteActions => ({
-  grant: (request: GrantRequest, options?: ExecuteTxOptions): Promise<any> =>
-    grant(context, request, options),
-  revoke: (request: RevokeRequest, options?: ExecuteTxOptions): Promise<any> =>
-    revoke(context, request, options),
+  grant: (
+    request: GrantAllowanceRequest,
+    options?: ExecuteTxOptions,
+  ): Promise<any> => grant(context, request, options),
+  revoke: (
+    request: RevokeAllowanceRequest,
+    options?: ExecuteTxOptions,
+  ): Promise<any> => revoke(context, request, options),
 })
 
 /**

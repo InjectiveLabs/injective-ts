@@ -16,14 +16,14 @@ import {
 import type { PrepareContext } from '../context.js'
 import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 
-export type RevokeRequest = {
+export type RevokeAuthorizationRequest = {
   /** Who can use it now: an `inj1` or `0x` address. */
   readonly grantee: string
   /** With the leading slash, e.g. `/cosmos.bank.v1beta1.MsgSend`. */
   readonly msgTypeUrl: string
 }
 
-export type PrepareRevokeRequest = RevokeRequest & {
+export type PrepareRevokeAuthorizationRequest = RevokeAuthorizationRequest & {
   /** An `inj1` or `0x` address. Defaults to the signer's. */
   readonly granter?: string
 }
@@ -35,13 +35,13 @@ const createRequestSchema = () =>
     granter: v.optional(createAddressSchema()),
   })
 
-export type PrepareRevokeError =
+export type PrepareRevokeAuthorizationError =
   | SignerError
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
 
-export const PrepareRevokeError = /* @__PURE__ */ makeErrorGuard(
+export const PrepareRevokeAuthorizationError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
@@ -62,11 +62,11 @@ export const PrepareRevokeError = /* @__PURE__ */ makeErrorGuard(
  * })
  * ```
  *
- * @throws {@link PrepareRevokeError}
+ * @throws {@link PrepareRevokeAuthorizationError}
  */
 export const prepareRevoke = async (
   context: PrepareContext,
-  request: PrepareRevokeRequest,
+  request: PrepareRevokeAuthorizationRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
   const { msgTypeUrl, ...parties } = parseUserInput(

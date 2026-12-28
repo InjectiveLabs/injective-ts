@@ -1,5 +1,6 @@
-import { base64 } from '@scure/base'
+import { normalizeSignature } from './signature.js'
 import { SignerError, requestWallet } from '../errors/index.js'
+import type { CosmosSignatureLike } from './signature.js'
 import type {
   StdSignDoc,
   SignDocBytes,
@@ -8,18 +9,14 @@ import type {
   CosmosDirectSigner,
 } from '../types/index.js'
 
+export type { CosmosSignatureLike } from './signature.js'
+
 export type CosmosAccountData = {
   readonly address: string
   readonly algo: string
   /** Compressed secp256k1 public key (33 bytes). */
   readonly pubkey: Uint8Array
 }
-
-/** The signature itself, in base64 or bytes, or CosmJS's `StdSignature`. */
-export type CosmosSignatureLike =
-  | string
-  | Uint8Array
-  | { readonly signature: string | Uint8Array }
 
 /** The sign doc a wallet returns. Some return `accountNumber` as a `Long`. */
 export type CosmosSignedDocLike = {
@@ -86,16 +83,6 @@ export const OfflineSignerMode = {
 export type FromOfflineSignerOptions = {
   /** Defaults to `direct` when the signer supports it, and to `amino` if not. */
   readonly mode?: OfflineSignerMode
-}
-
-const normalizeSignature = (signature: CosmosSignatureLike): Uint8Array => {
-  if (typeof signature === 'string') {
-    return base64.decode(signature)
-  }
-
-  return 'signature' in signature
-    ? normalizeSignature(signature.signature)
-    : signature
 }
 
 const getAccount = (signer: OfflineSignerLike): Promise<SignerAccount> =>

@@ -30,6 +30,27 @@ const CASES = [
     optional: FEE_DELEGATION_CHUNK_PATTERN,
   },
   {
+    name: 'createClient, with all of its scopes',
+    budget: 150 * KIB,
+    code: `
+      import { createClient } from '@injectivelabs/client'
+
+      export const client = createClient()
+      export const {
+        tx,
+        bank,
+        spot,
+        wasm,
+        authz,
+        staking,
+        feegrant,
+        portfolio,
+        derivatives,
+      } = client
+    `,
+    optional: FEE_DELEGATION_CHUNK_PATTERN,
+  },
+  {
     name: 'createBaseClient + autosign + indexedDbVault',
     code: `
       export { createBaseClient } from '@injectivelabs/client'
@@ -186,9 +207,21 @@ const PROBES = {
     'ValidationError',
     ({ fetchBalance }, client) => fetchBalance(client, {}),
   ],
+  './actions/derivatives': [
+    'ValidationError',
+    ({ fetchMarket }, client) => fetchMarket(client, {}),
+  ],
   './actions/feegrant': [
     'ValidationError',
     ({ fetchAllowance }, client) => fetchAllowance(client, {}),
+  ],
+  './actions/portfolio': [
+    'ValidationError',
+    ({ fetchPortfolio }, client) => fetchPortfolio(client, {}),
+  ],
+  './actions/spot': [
+    'ValidationError',
+    ({ fetchMarket }, client) => fetchMarket(client, {}),
   ],
   './actions/staking': [
     'ValidationError',
@@ -206,6 +239,14 @@ const PROBES = {
   './viem': ['SignerError', ({ fromViem }) => fromViem({})],
   './cosmos': ['SignerError', ({ fromOfflineSigner }) => fromOfflineSigner({})],
   './local': ['SignerError', ({ fromPrivateKey }) => fromPrivateKey('invalid')],
+  './legacy-wallet': [
+    'SignerError',
+    ({ fromWalletStrategy }) =>
+      fromWalletStrategy({
+        getWallet: () => 'keplr',
+        getAddresses: async () => [],
+      }).getAccount(),
+  ],
   './encoding': ['ValidationError', ({ hexToBytes }) => hexToBytes('invalid')],
 }
 

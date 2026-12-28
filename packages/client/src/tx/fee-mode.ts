@@ -1,7 +1,8 @@
 import { askSigner } from './signing.js'
 import { requireGateway } from './run.js'
 import { fetchAccountInfo } from './gas.js'
-import { sleep, throwIfAborted } from './async.js'
+import { throwIfAborted } from './async.js'
+import { sleep } from '../transport/index.js'
 import { normalizeAddress } from '../encoding/address.js'
 import { getFeePayer, prepareTxPrerequisites } from './gateway.js'
 import {

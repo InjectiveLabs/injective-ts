@@ -21,7 +21,7 @@ import type { PrepareContext } from '../context.js'
 import type { AuthorizationInput } from './types.js'
 import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 
-export type GrantRequest = {
+export type GrantAuthorizationRequest = {
   /** Who can use it: an `inj1` or `0x` address. */
   readonly grantee: string
   readonly authorization: AuthorizationInput
@@ -29,7 +29,7 @@ export type GrantRequest = {
   readonly expiration?: Date
 }
 
-export type PrepareGrantRequest = GrantRequest & {
+export type PrepareGrantAuthorizationRequest = GrantAuthorizationRequest & {
   /** An `inj1` or `0x` address. Defaults to the signer's. */
   readonly granter?: string
 }
@@ -42,13 +42,13 @@ const createRequestSchema = () =>
     expiration: v.optional(createTimestampSchema()),
   })
 
-export type PrepareGrantError =
+export type PrepareGrantAuthorizationError =
   | SignerError
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
 
-export const PrepareGrantError = /* @__PURE__ */ makeErrorGuard(
+export const PrepareGrantAuthorizationError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
@@ -77,11 +77,11 @@ export const PrepareGrantError = /* @__PURE__ */ makeErrorGuard(
  * })
  * ```
  *
- * @throws {@link PrepareGrantError}
+ * @throws {@link PrepareGrantAuthorizationError}
  */
 export const prepareGrant = async (
   context: PrepareContext,
-  request: PrepareGrantRequest,
+  request: PrepareGrantAuthorizationRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
   const { expiration, authorization, ...parties } = parseUserInput(

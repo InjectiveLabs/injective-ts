@@ -55,9 +55,21 @@ export default defineConfig({
         __dirname,
         'packages/client/src/actions/bank/index.ts',
       ),
+      '@injectivelabs/client/actions/derivatives': join(
+        __dirname,
+        'packages/client/src/actions/derivatives/index.ts',
+      ),
       '@injectivelabs/client/actions/feegrant': join(
         __dirname,
         'packages/client/src/actions/feegrant/index.ts',
+      ),
+      '@injectivelabs/client/actions/portfolio': join(
+        __dirname,
+        'packages/client/src/actions/portfolio/index.ts',
+      ),
+      '@injectivelabs/client/actions/spot': join(
+        __dirname,
+        'packages/client/src/actions/spot/index.ts',
       ),
       '@injectivelabs/client/actions/staking': join(
         __dirname,
@@ -90,6 +102,10 @@ export default defineConfig({
       '@injectivelabs/client/local': join(
         __dirname,
         'packages/client/src/signers/local.ts',
+      ),
+      '@injectivelabs/client/legacy-wallet': join(
+        __dirname,
+        'packages/client/src/signers/legacy-wallet.ts',
       ),
       '@injectivelabs/client/viem': join(
         __dirname,

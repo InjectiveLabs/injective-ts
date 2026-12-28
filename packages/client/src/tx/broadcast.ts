@@ -1,9 +1,10 @@
+import { throwIfAborted } from './async.js'
 import { assertWaitOptions } from './options.js'
 import { computeTxHash } from '../encoding/tx.js'
-import { sleep, throwIfAborted } from './async.js'
 import { createMinimalTxServiceClient } from './tx-service.js'
 import { ConfirmMode, CLIENT_INTERNAL } from '../types/index.js'
 import {
+  sleep,
   executeGrpcRead,
   executeGrpcWrite,
   resolveTxOptions,

@@ -27,13 +27,13 @@ import {
   grant,
   revoke,
   feegrant,
-  GrantError,
-  RevokeError,
   prepareGrant,
   prepareRevoke,
   fetchAllowance,
   listAllowances,
+  GrantAllowanceError,
   FetchAllowanceError,
+  RevokeAllowanceError,
   listAllowancesByGranter,
 } from './index.js'
 import type { Signer } from '../../types/index.js'
@@ -478,8 +478,8 @@ describe('writes', () => {
 
     expect(grantError).toMatchObject({ issues: [{ path }] })
     expect(revokeError).toMatchObject({ issues: [{ path }] })
-    expect(GrantError.isError(grantError)).toBe(true)
-    expect(RevokeError.isError(revokeError)).toBe(true)
+    expect(GrantAllowanceError.isError(grantError)).toBe(true)
+    expect(RevokeAllowanceError.isError(revokeError)).toBe(true)
     expect(calls).toEqual([])
   })
 

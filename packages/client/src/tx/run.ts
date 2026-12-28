@@ -3,8 +3,8 @@ import { invalid } from '../errors/index.js'
 import { resolveAccount } from './signing.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { abortable, throwIfAborted } from './async.js'
-import { resolveTxOptions } from '../transport/index.js'
 import { assertEip712V1Support } from '../encoding/eip712.js'
+import { notify, resolveTxOptions } from '../transport/index.js'
 import { createSequenceStore, createSequenceManager } from './sequence.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { TxAccount, TxContent } from './signing.js'
@@ -129,20 +129,6 @@ export const requireGateway = ({ gateway, network }: TxRun): RpcTransport => {
   }
 
   return gateway
-}
-
-const ignoreListenerError = (): void => undefined
-
-const callListener = async <Args extends unknown[]>(
-  listener: ((...args: Args) => void) | undefined,
-  ...args: Args
-): Promise<void> => listener?.(...args)
-
-export const notify = <Args extends unknown[]>(
-  listener: ((...args: Args) => void) | undefined,
-  ...args: Args
-): void => {
-  callListener(listener, ...args).catch(ignoreListenerError)
 }
 
 export const emit = (

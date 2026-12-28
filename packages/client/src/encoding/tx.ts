@@ -19,6 +19,7 @@ import type {
   SignDocBytes,
 } from '../types/index.js'
 
+/** The type of the public keys of Injective accounts. */
 export const PUBKEY_TYPE_URL = '/injective.crypto.v1beta1.ethsecp256k1.PubKey'
 export const ETH_ACCOUNT_TYPE_URL = '/injective.types.v1beta1.EthAccount'
 export const BASE_ACCOUNT_TYPE_URL = '/cosmos.auth.v1beta1.BaseAccount'
@@ -73,6 +74,7 @@ export type Web3ExtensionParams = {
   readonly feePayerSig?: Uint8Array
 }
 
+/** Wraps a compressed secp256k1 public key the way transactions carry it. */
 export const encodePubKeyAny = (pubKey: Uint8Array): ProtoAny => ({
   typeUrl: PUBKEY_TYPE_URL,
   value: PubKey.toBinary({ key: pubKey }),

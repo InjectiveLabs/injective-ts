@@ -1,8 +1,12 @@
 export type { PrepareContext } from './actions/context.js'
 export type { RequestHeaders } from './transport/index.js'
 export type { TxContext, BroadcastRawOptions } from './tx/index.js'
-export { isSigningClient, createBaseClient } from './client/index.js'
 export { mainnet, testnet, devnet, forkNetwork } from './types/index.js'
+export {
+  createClient,
+  isSigningClient,
+  createBaseClient,
+} from './client/index.js'
 export type {
   ErrorGuard,
   ValidationIssue,
@@ -21,6 +25,8 @@ export {
   Eip712Version,
 } from './types/index.js'
 export type {
+  Client,
+  SigningClient,
   CreateBaseClientOptions,
   CreateSigningBaseClientOptions,
   CreateReadOnlyBaseClientOptions,
@@ -95,6 +101,8 @@ export type {
   SimulateTxResult,
   CosmosAminoSigner,
   SigningBaseClient,
+  Subscription,
+  SubscribeOptions,
   SimulateTxOptions,
   PaginationRequest,
   CosmosDirectSigner,

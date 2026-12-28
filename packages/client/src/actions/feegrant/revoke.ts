@@ -3,16 +3,16 @@ import { assertTxOptions } from '../schemas.js'
 import { prepareRevoke } from './prepareRevoke.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxContext } from '../../tx/index.js'
-import type { RevokeRequest } from './prepareRevoke.js'
+import type { RevokeAllowanceRequest } from './prepareRevoke.js'
 import type {
   TxReceipt,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
 
-export type RevokeError = TxWriteError
+export type RevokeAllowanceError = TxWriteError
 
-export const RevokeError = TxWriteError
+export const RevokeAllowanceError = TxWriteError
 
 /**
  * Takes back the fee allowance that the signer gave to an account. Resolves
@@ -28,28 +28,28 @@ export const RevokeError = TxWriteError
  * const { txHash } = await revoke(client, { grantee: 'inj1...' })
  * ```
  *
- * @throws {@link RevokeError}
+ * @throws {@link RevokeAllowanceError}
  */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAllowanceRequest,
   options?: ExecuteTxOptions & { readonly confirm?: 'included' },
 ): Promise<TxReceipt>
 /** Resolves with a handle once the node accepted the transaction. */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAllowanceRequest,
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
 export function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAllowanceRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle>
 export async function revoke(
   context: TxContext,
-  request: RevokeRequest,
+  request: RevokeAllowanceRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
   assertTxOptions(options)

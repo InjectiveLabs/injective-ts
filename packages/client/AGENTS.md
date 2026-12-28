@@ -7,10 +7,9 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 - Build directly on `@protobuf-ts/*` and exact-pinned `@injectivelabs/*-proto-ts-v2` packages. Keep zero runtime dependency on `@injectivelabs/sdk-ts`, `@injectivelabs/wallet-*`, `@injectivelabs/exceptions`, `axios`, `rxjs`, `cosmjs`, `viem`, `ethers`, or `bignumber.js`.
 - Preserve one-way internal layers: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `actions` / `autosign` → `client`. `autosign` builds on `actions`, never the other way around.
   - `encoding/` owns addresses, decimals, and transaction encoding (Direct, Amino, EIP-712). It never does I/O, and its `index.ts` lists the public exports explicitly.
-  - `bindings/` does not exist yet: it is reserved for the trading/indexer normalizers and branded IDs of Slice 3.
   - `tx/` owns the pipeline, sequences, fee modes, and the hand-written service descriptors, which `services.spec.ts` compares to the generated proto types.
   - `errors/` also owns what every reader needs: `decodeResponse` around whatever parses an answer (`UnexpectedResponseError`), and `isNotFound`, which a 404 of the HTTP server is not.
-  - `actions/` owns user-input Valibot schemas, workflow orchestration, recovery, and public error unions.
+  - `actions/` owns user-input Valibot schemas, workflow orchestration, recovery, and public error unions. `actions/trading/` is internal, not a scope: it owns what `spot`, `derivatives`, and `portfolio` share (hand-written indexer messages and calls, market cache, orderbook synchronizer), while each scope normalizes its own responses.
   - `client/` composes transports, signers, extensions, and scope decorators.
 - Keep `packages/client/package.json` marked `"private": true` until v1 is ready for npm release. Leave all existing workspace packages untouched.
 - Keep wallet-library adapters isolated to their own subpath entry points (`./viem`, `./cosmos`, `./local`, `./legacy-wallet`) with zero runtime peer dependencies. Core modules must stay runtime-neutral (Fetch + Web Crypto, ESM-only, `platform: 'neutral'`).
@@ -37,7 +36,7 @@ Full architecture, TypeScript contracts, subpath map, autosign protocol, and pha
 - `.extend(decorator)` is immutable: return a new shallow-copied client, throw on accidental namespace/property collision, and store the decorator so `client.withSigner(signer)` replays every registered extension when upgrading a read-only client to a signing client.
 - Gate write methods at compile time so calling a write on a read-only client is a type error until a signer is attached.
 - Store internal transport handles and caches behind private symbols or module-scoped `WeakMap`s — never as enumerable top-level client properties that can collide with scope names.
-- Keep market/token metadata caching strictly internal (hidden `WeakMap` keyed by client, zero public cache/TTL config knobs). On tick-size or precision mismatch, refresh metadata once and retry locally; allow callers to bypass lookup via explicit `market` metadata or `raw: true`.
+- Keep market/token metadata caching strictly internal (hidden `WeakMap` keyed by client, zero public cache/TTL config knobs). On tick-size or precision mismatch, refresh metadata once and retry locally; allow callers to bypass lookup via an explicit `market` or `skipRounding: true` on an order (`raw: true` is for coins in base units).
 
 ## Types & Validation
 

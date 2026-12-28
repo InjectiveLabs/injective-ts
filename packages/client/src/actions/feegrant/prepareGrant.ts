@@ -17,13 +17,13 @@ import type { PrepareContext } from '../context.js'
 import type { FeeAllowanceInput } from './types.js'
 import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 
-export type GrantRequest = {
+export type GrantAllowanceRequest = {
   /** Whose fees to pay: an `inj1` or `0x` address. */
   readonly grantee: string
   readonly allowance: FeeAllowanceInput
 }
 
-export type PrepareGrantRequest = GrantRequest & {
+export type PrepareGrantAllowanceRequest = GrantAllowanceRequest & {
   /** An `inj1` or `0x` address. Defaults to the signer's. */
   readonly granter?: string
 }
@@ -35,13 +35,13 @@ const createRequestSchema = () =>
     granter: v.optional(createAddressSchema()),
   })
 
-export type PrepareGrantError =
+export type PrepareGrantAllowanceError =
   | SignerError
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
 
-export const PrepareGrantError = /* @__PURE__ */ makeErrorGuard(
+export const PrepareGrantAllowanceError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
@@ -65,11 +65,11 @@ export const PrepareGrantError = /* @__PURE__ */ makeErrorGuard(
  * })
  * ```
  *
- * @throws {@link PrepareGrantError}
+ * @throws {@link PrepareGrantAllowanceError}
  */
 export const prepareGrant = async (
   context: PrepareContext,
-  request: PrepareGrantRequest,
+  request: PrepareGrantAllowanceRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
   const { allowance, ...parties } = parseUserInput(

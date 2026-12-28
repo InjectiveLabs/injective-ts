@@ -39,15 +39,15 @@ import {
   grant,
   revoke,
   ExecError,
-  GrantError,
   listGrants,
-  RevokeError,
   prepareExec,
   prepareGrant,
   prepareRevoke,
   ListGrantsError,
   listGranterGrants,
   listGranteeGrants,
+  GrantAuthorizationError,
+  RevokeAuthorizationError,
 } from './index.js'
 import type { Signer, EncodedMsg } from '../../types/index.js'
 import type {
@@ -898,8 +898,8 @@ describe('writes', () => {
 
     expect(grantError).toMatchObject({ issues: [{ path }] })
     expect(revokeError).toMatchObject({ issues: [{ path }] })
-    expect(GrantError.isError(grantError)).toBe(true)
-    expect(RevokeError.isError(revokeError)).toBe(true)
+    expect(GrantAuthorizationError.isError(grantError)).toBe(true)
+    expect(RevokeAuthorizationError.isError(revokeError)).toBe(true)
     expect(calls).toEqual([])
   })
 

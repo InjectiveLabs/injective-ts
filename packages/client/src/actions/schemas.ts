@@ -10,7 +10,11 @@ import {
   hasOneFeePayerSignature,
   FEE_PAYER_NEEDS_ONE_SIGNATURE,
 } from '../tx/fee-mode.js'
-import type { InjectiveAddress, ExecuteTxOptions } from '../types/index.js'
+import type {
+  InjectiveAddress,
+  ExecuteTxOptions,
+  SubscribeOptions,
+} from '../types/index.js'
 
 /*
  * Schemas are created by functions because bundlers can't always tell that an
@@ -83,4 +87,20 @@ export const createTxOptionsSchema = () =>
 
 export const assertTxOptions = (options?: ExecuteTxOptions): void => {
   parseUserInput(createTxOptionsSchema(), options ?? {})
+}
+
+const createSubscribeOptionsSchema = () =>
+  v.object({
+    onReconnect: v.optional(v.function()),
+    idleTimeoutMs: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
+    maxBufferSize: v.optional(
+      v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    ),
+    maxReconnectAttempts: v.optional(
+      v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    ),
+  })
+
+export const assertSubscribeOptions = (options?: SubscribeOptions): void => {
+  parseUserInput(createSubscribeOptionsSchema(), options ?? {})
 }

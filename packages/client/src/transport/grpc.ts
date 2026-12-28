@@ -1,5 +1,6 @@
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { GrpcWebFetchTransport } from '@protobuf-ts/grpcweb-transport'
+import { sleep, backoffDelay, MAX_TIMER_MS } from './timing.js'
 import { mapGrpcError, HttpTransportError } from '../errors/index.js'
 import type { RpcOptions, RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { MapGrpcErrorOptions } from '../errors/index.js'
@@ -37,11 +38,7 @@ type RequestGuard = {
 
 const DEFAULT_RETRIES = 2
 const DEFAULT_TX_TIMEOUT_MS = 30_000
-const BASE_RETRY_DELAY_MS = 200
-const MAX_RETRY_DELAY_MS = 5_000
-
-// Timers overflow above this and fire immediately.
-const MAX_TIMER_MS = 2 ** 31 - 1
+const RETRY_BACKOFF = { baseMs: 200, maxMs: 5_000 } as const
 
 const HTTP_STATUS_TO_GRPC_CODE: Partial<Record<number, string>> = {
   400: 'INVALID_ARGUMENT',
@@ -288,24 +285,8 @@ const toRpcOptions = ({
 })
 
 const defaultRetryEnvironment: RetryEnvironment = {
+  sleep,
   random: () => Math.random(),
-  sleep: (ms, signal) =>
-    new Promise((resolve) => {
-      const finish = () => {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', finish)
-        resolve()
-      }
-      const timer = setTimeout(finish, ms)
-
-      signal?.addEventListener('abort', finish, { once: true })
-    }),
-}
-
-const retryDelay = (attempt: number, random: number): number => {
-  const delay = Math.min(BASE_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS)
-
-  return delay / 2 + (delay / 2) * random
 }
 
 export const resolveReadOptions = (
@@ -346,7 +327,10 @@ export const executeGrpcRead = async <T>(
       }
     }
 
-    await environment.sleep(retryDelay(attempt, environment.random()), signal)
+    await environment.sleep(
+      backoffDelay(attempt, environment.random(), RETRY_BACKOFF),
+      signal,
+    )
   }
 }
 

@@ -1,19 +1,25 @@
 export { feegrant } from './decorator.js'
 export { FeeAllowanceType } from './types.js'
-export { grant, GrantError } from './grant.js'
-export { revoke, RevokeError } from './revoke.js'
 export type { TxContext } from '../../tx/index.js'
 export type { AmountCoin } from '../amountCoins.js'
 export type { PrepareContext } from '../context.js'
+export { grant, GrantAllowanceError } from './grant.js'
+export { revoke, RevokeAllowanceError } from './revoke.js'
 export type { FetchAllowanceRequest } from './fetchAllowance.js'
 export type { ListAllowancesRequest } from './listAllowances.js'
-export { prepareGrant, PrepareGrantError } from './prepareGrant.js'
-export { prepareRevoke, PrepareRevokeError } from './prepareRevoke.js'
 export { fetchAllowance, FetchAllowanceError } from './fetchAllowance.js'
 export { listAllowances, ListAllowancesError } from './listAllowances.js'
-export type { GrantRequest, PrepareGrantRequest } from './prepareGrant.js'
-export type { RevokeRequest, PrepareRevokeRequest } from './prepareRevoke.js'
+export { prepareGrant, PrepareGrantAllowanceError } from './prepareGrant.js'
+export { prepareRevoke, PrepareRevokeAllowanceError } from './prepareRevoke.js'
 export type { ListAllowancesByGranterRequest } from './listAllowancesByGranter.js'
+export type {
+  GrantAllowanceRequest,
+  PrepareGrantAllowanceRequest,
+} from './prepareGrant.js'
+export type {
+  RevokeAllowanceRequest,
+  PrepareRevokeAllowanceRequest,
+} from './prepareRevoke.js'
 export type {
   ExecuteTxOptions,
   WaitForTxOptions,

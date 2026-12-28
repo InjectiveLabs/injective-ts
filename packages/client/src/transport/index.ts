@@ -1,2 +1,5 @@
 export * from './grpc.js'
+export * from './notify.js'
+export * from './stream.js'
+export * from './timing.js'
 export * from './load-module.js'

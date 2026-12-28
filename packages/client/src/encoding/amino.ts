@@ -22,6 +22,7 @@ export const toAminoMsg = (msg: EncodedMsg, index: number): AminoMsg => {
   return msg.toAmino()
 }
 
+/** Builds the document that Amino wallets sign. */
 export const buildStdSignDoc = ({
   fee,
   msgs,

@@ -3,16 +3,16 @@ import { assertTxOptions } from '../schemas.js'
 import { prepareGrant } from './prepareGrant.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxContext } from '../../tx/index.js'
-import type { GrantRequest } from './prepareGrant.js'
+import type { GrantAllowanceRequest } from './prepareGrant.js'
 import type {
   TxReceipt,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
 
-export type GrantError = TxWriteError
+export type GrantAllowanceError = TxWriteError
 
-export const GrantError = TxWriteError
+export const GrantAllowanceError = TxWriteError
 
 /**
  * Lets an account pay its fees with the funds of the signer. The chain refuses
@@ -36,28 +36,28 @@ export const GrantError = TxWriteError
  * })
  * ```
  *
- * @throws {@link GrantError}
+ * @throws {@link GrantAllowanceError}
  */
 export function grant(
   context: TxContext,
-  request: GrantRequest,
+  request: GrantAllowanceRequest,
   options?: ExecuteTxOptions & { readonly confirm?: 'included' },
 ): Promise<TxReceipt>
 /** Resolves with a handle once the node accepted the transaction. */
 export function grant(
   context: TxContext,
-  request: GrantRequest,
+  request: GrantAllowanceRequest,
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
 export function grant(
   context: TxContext,
-  request: GrantRequest,
+  request: GrantAllowanceRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle>
 export async function grant(
   context: TxContext,
-  request: GrantRequest,
+  request: GrantAllowanceRequest,
   options?: ExecuteTxOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
   assertTxOptions(options)
