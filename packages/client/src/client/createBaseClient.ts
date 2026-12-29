@@ -28,8 +28,8 @@ export type CreateBaseClientOptions = {
    */
   readonly headers?: RequestHeaders
   /**
-   * Default deadline of each attempt, in milliseconds. Streams have none, and
-   * the requests of a transaction have one of 30 seconds without it.
+   * Default deadline of each attempt, in milliseconds. Without it, the requests
+   * of a transaction have one of 30 seconds.
    */
   readonly timeout?: number
   /**
@@ -64,16 +64,13 @@ export type CreateReadOnlyBaseClientOptions = CreateBaseClientOptions & {
  *
  * @example
  * ```ts
- * const client = createBaseClient().extend(bank())
- * const balance = await client.bank.fetchBalance({
- *   address: 'inj1...',
- *   denom: 'inj',
- * })
+ * const client = createBaseClient().extend(tx())
+ * const { sequence } = await client.tx.fetchAccount({ address: 'inj1...' })
  * ```
  *
  * @example
  * ```ts
- * const client = createBaseClient({ network: testnet }).extend(bank())
+ * const client = createBaseClient({ network: testnet }).extend(tx())
  * const signingClient = client.withSigner(signer)
  * ```
  */
@@ -86,9 +83,9 @@ export function createBaseClient(
  *
  * @example
  * ```ts
- * const client = createBaseClient({ signer }).extend(bank())
+ * const client = createBaseClient({ signer }).extend(tx())
  *
- * await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+ * await client.tx.send(msg)
  * ```
  */
 export function createBaseClient(
@@ -103,11 +100,7 @@ export function createBaseClient(
  * const client = createBaseClient({ signer: wallet?.signer })
  *
  * if (isSigningClient(client)) {
- *   await client.extend(bank()).bank.send({
- *     to: 'inj1...',
- *     amount: '1.5',
- *     denom: 'inj',
- *   })
+ *   await client.extend(tx()).tx.send(msg)
  * }
  * ```
  */
@@ -147,7 +140,7 @@ export function createBaseClient(
  * @example
  * ```ts
  * if (isSigningClient(client)) {
- *   await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+ *   await client.tx.send(msg)
  * }
  * ```
  */

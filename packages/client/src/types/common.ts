@@ -1,3 +1,5 @@
+import type { Eip712Types, Eip712TypedDataField } from './signer.js'
+
 /** Flattens an intersection so editors show the resulting object. */
 export type Prettify<T> = { [Key in keyof T]: T[Key] } & {}
 
@@ -23,8 +25,18 @@ export type EncodedMsg = {
   /** With the leading slash, e.g. `/cosmos.bank.v1beta1.MsgSend`. */
   readonly typeUrl: string
   readonly value: Uint8Array
-  /** Required to sign with Amino or EIP-712 V1. */
+  /** Required to sign with Amino, and with EIP-712 V1 without a `toEip712`. */
   readonly toAmino?: () => AminoMsg
+  /**
+   * What EIP-712 V1 signs, for messages in which that is not the Amino JSON.
+   * Defaults to `toAmino`.
+   */
+  readonly toEip712?: () => AminoMsg
+  /**
+   * The EIP-712 V1 types of the message value, starting at `MsgValue`. Inferred
+   * from the value and `eip712V1FieldTypes` when absent.
+   */
+  readonly toEip712Types?: () => Eip712Types
   /** Required to sign with EIP-712 V2. */
   readonly toProtoJson?: () => Record<string, unknown>
   /**
@@ -38,6 +50,25 @@ export type EncodedMsg = {
    */
   readonly eip712V1FieldTypes?: Readonly<Record<string, string>>
 }
+
+/**
+ * A message of `@injectivelabs/sdk-ts`, by its shape. Its class may have a
+ * static `eip712V1Supported`, which is `false` when only V2 can sign it.
+ */
+export type SdkMsgLike = {
+  toBinary(): Uint8Array
+  toDirectSign(): { type: string; message: unknown }
+  // `object`, as interfaces are not assignable to a `Record`.
+  toAmino?(): { type: string; value: object }
+  toEip712?(): { type: string; value: object }
+  toEip712V2?(): object
+  toWeb3?(): object
+  toWeb3Gw?(): object
+  toEip712Types?(): Map<string, readonly Eip712TypedDataField[]>
+}
+
+/** An encoded message, or one of `@injectivelabs/sdk-ts`. */
+export type MsgInput = EncodedMsg | SdkMsgLike
 
 export type RequestOptions = {
   readonly signal?: AbortSignal

@@ -2,12 +2,12 @@ import { autosign } from '@injectivelabs/client/autosign'
 import { it, expect, describe, expectTypeOf } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { send, simulate } from '@injectivelabs/client/actions/tx'
-import { prepareExec } from '@injectivelabs/client/actions/authz'
 import {
-  execute,
-  migrate,
-  instantiate,
-} from '@injectivelabs/client/actions/wasm'
+  exec,
+  grant,
+  revoke,
+  prepareExec,
+} from '@injectivelabs/client/actions/authz'
 import { MsgMint } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/tx_pb'
 import { Query } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/query_pb'
 import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/query_pb.client'
@@ -197,43 +197,13 @@ describe('an extension of a third party', () => {
     expectTypeOf(invalidOptions).toBeFunction()
   })
 
-  it('passes the type of `confirm` on to contracts as well', () => {
-    const client = createClient({ signer: createWallet().wallet })
-    const wrap = <Options extends StrictTxOptions<Options>>(
-      options: Options,
-    ) => ({
-      execute: () => execute(client, { contract: PRIMARY, msg: {} }, options),
-      migrate: () =>
-        migrate(client, { codeId: 1n, contract: PRIMARY, msg: {} }, options),
-      instantiate: () =>
-        instantiate(client, { codeId: 1n, label: 'vault', msg: {} }, options),
-    })
-    const included = wrap({ memo: 'hi' })
-    const broadcast = wrap({ confirm: 'broadcast' })
-
-    expectTypeOf(included.execute).returns.resolves.toEqualTypeOf<TxReceipt>()
-    expectTypeOf(included.migrate).returns.resolves.toEqualTypeOf<TxReceipt>()
-    expectTypeOf(
-      included.instantiate,
-    ).returns.resolves.toEqualTypeOf<TxReceipt>()
-    expectTypeOf(
-      broadcast.execute,
-    ).returns.resolves.toEqualTypeOf<BroadcastHandle>()
-    expectTypeOf(
-      broadcast.migrate,
-    ).returns.resolves.toEqualTypeOf<BroadcastHandle>()
-    expectTypeOf(
-      broadcast.instantiate,
-    ).returns.resolves.toEqualTypeOf<BroadcastHandle>()
-  })
-
   it('does not compile with a misspelled option', () => {
     const context = createClient({ signer: createWallet().wallet }).extend(
       tokenFactory(),
     )
     const msg = encodeMint(PRIMARY, MINT)
-    const contract = { contract: PRIMARY, msg: {} }
-    const code = { codeId: 1n, msg: {} }
+    const generic = { type: 'generic', msgTypeUrl: MSG_MINT } as const
+    const grantee = { grantee: PRIMARY }
     const typos = () => [
       // @ts-expect-error: alone
       send(context, msg, { memmo: 'hi' }),
@@ -248,11 +218,11 @@ describe('an extension of a third party', () => {
       // @ts-expect-error: one timeout or the other
       send(context, msg, { timeoutBlocks: 5, timeoutHeight: 5n }),
       // @ts-expect-error
-      execute(context, contract, { memo: 'hi', timeoutBlock: 5 }),
+      exec(context, { msgs: msg }, { memo: 'hi', timeoutBlock: 5 }),
       // @ts-expect-error
-      migrate(context, { ...code, ...contract }, { memo: '', timeoutBlock: 5 }),
+      grant(context, { ...grantee, authorization: generic }, { prize: 5 }),
       // @ts-expect-error
-      instantiate(context, { ...code, label: 'a' }, { memo: '', prize: 5 }),
+      revoke(context, { ...grantee, msgTypeUrl: MSG_MINT }, { prize: 5 }),
       // @ts-expect-error: through a wrapper
       context.tokenFactory.mint(MINT, { memo: 'hi', timeoutBlock: 5 }),
       // @ts-expect-error: through a wrapper, in the gas

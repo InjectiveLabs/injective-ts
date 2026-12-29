@@ -1,120 +1,78 @@
 # `@injectivelabs/client` — Architecture & Design Specification
 
-This specification records the agreed design for `@injectivelabs/client`, a modern, tree-shakeable, ESM-only TypeScript SDK for Injective.
-
-For day-to-day coding and API guardrails when working in this package, see `packages/client/AGENTS.md`.
-
-All slices are implemented. Section 13 has their exit criteria, and the facts that are still to be checked.
+The agreed design of `@injectivelabs/client`, a tree-shakeable, ESM-only TypeScript SDK for Injective. This is Iteration 1: the wallet and transaction layer. The rules for working in the package are in [AGENTS.md](./AGENTS.md).
 
 ---
 
-## 1. Goals, Non-Goals & Lifecycle
+## 1. Goals & Non-Goals
 
 ### Goals
 
-- **High-level by default, low-level when needed:** Easy to build with out of the box (human-readable amounts, automatic market/tick scaling, default subaccounts, confirmed txs) while giving bots and power users direct access to raw units, CheckTx-fast broadcasts, atomic multi-message batching, and standalone tree-shakeable actions.
-- **Composable `client.scope.method` API:** Scoped namespaces with immutable `.extend(...)` composition and compile-time read/write safety.
-- **Loosely coupled signers:** First-class support for EVM (`viem`/wagmi), Cosmos (`OfflineSigner`), local private keys, and custom/MPC/HSM signers with zero runtime peer dependencies.
-- **Full Injective broadcast & 1CT story:** Native support for `direct`, `feeGrant`, `feeDelegation`, and `feePayer` broadcasting, built-in sequence management, and a reusable `@injectivelabs/client/autosign` extension.
-- **A complete wallet and transaction layer for apps:** Everything an app such as `true-current` signs, builds and broadcasts goes through this package, so that it can drop `MsgBroadcaster`, the `Msg*` classes and `PrivateKey` of `sdk-ts` (with slices 5 and 6), then `@injectivelabs/wallet-*` (slice 7).
-- **Open to extensions:** Anyone can add a namespace to the client with the same public toolkit that the built-in scopes use.
-- **Coexistence → retirement path:** Live cleanly in `packages/client` alongside existing workspace packages without modifying them, with zero runtime dependency on `sdk-ts` or `wallet-*` so legacy packages can be retired over time.
+- **A complete wallet and transaction layer for apps:** everything an app signs, simulates and broadcasts goes through this package. An app such as `true-current` can drop `MsgBroadcaster` and `PrivateKey` of `sdk-ts`, and then `@injectivelabs/wallet-*`, while it keeps building messages with the `Msg*` classes.
+- **Composable `client.scope.method` API:** scoped namespaces with immutable `.extend(...)` composition and compile-time read/write safety. Domain scopes can be added later the way third parties add theirs.
+- **Loosely coupled signers:** EVM (`viem`/wagmi), Cosmos (`OfflineSigner`), local private keys, and custom, MPC or HSM signers, without runtime peer dependencies.
+- **Every way to pay for a transaction:** `direct`, `feeGrant`, `feeDelegation` and `feePayer`, with built-in sequence management, and one-click trading through `./autosign`.
+- **Coexistence, then retirement:** the package lives next to the existing ones without changing them, and has no runtime dependency on `sdk-ts` or `wallet-*`, so that those can be retired.
 
-### Non-Goals (v1)
+### Non-Goals (Iteration 1)
 
-- No CommonJS output (ESM-only).
-- No Node.js polyfills in core (runtime-neutral Fetch + Web Crypto targeting modern browsers, Node 20+, Bun, Deno, and Cloudflare Workers).
-- No iEVM JSON-RPC wrapper (use `viem` directly against Injective EVM chain IDs `1776` / `1439`).
-- No high-level ethers v5/v6 `signTypedData` wrapper in v1 (ethers rejects Injective's non-standard EIP-712 domains; raw EIP-1193 / digest adapters can be added as a separate subpath later).
-- No hardcoded OFAC/compliance checks in core broadcast paths.
+- No domain scopes for tokens, trading or contracts. Apps send `sdk-ts` `Msg*` instances, or encode generated messages with `encodeProtoMsg`.
+- No streaming. The transport is unary.
+- No decimal, tick size or rounding math. Amounts in messages are in the units of the chain.
+- No CommonJS output, and no Node.js polyfills (Fetch and Web Crypto, for modern browsers, Node 20+, Bun, Deno and Cloudflare Workers).
+- No iEVM JSON-RPC wrapper: use `viem` against the Injective EVM chain IDs `1776` / `1439`.
+- No ethers `signTypedData` wrapper, because ethers rejects Injective's non-standard EIP-712 domains.
+- No OFAC or compliance checks in the broadcast paths.
 - No wallet connection layer: no discovery, connect modal, account store or reconnect. The caller picks the library (wagmi, a Cosmos kit, its own code) and passes a signer. `./wagmi` only has connectors for wallets that wagmi lacks.
-- No `injective.exchange.v1beta1` messages. Trading encodes `v2` only, so autosign grants for `v1beta1` types don't cover it and those users approve new grants once.
 - No public hooks into the transaction pipeline. Only `autosign` routes transactions. Checks, analytics and notifications wrap the calls, or use `onStatus`.
-- No automatic switching between fee modes other than `fallbackToDelegation`, between RFQ modes, or from RFQ to the orderbook. Errors tell whether trying something else is safe, and the app decides.
+- No automatic switching between fee modes other than `fallbackToDelegation`.
 - No sequence coordination between browser tabs. A clash costs one resync, and a wallet may prompt twice.
-- Specialized product modules (Mito, OLP, Governance, Auction, Insurance, Peggy/Bridge) are deferred to follow-on extensions/packages.
 
 ---
 
 ## 2. Package Topology, Build & Dependencies
 
-### Single Package with Strict Internal Layers
-
-Start as one ESM-only workspace package (`packages/client`, name `@injectivelabs/client`), structured internally so side packages can be extracted cleanly if a second package later needs them:
+One ESM-only workspace package with strict internal layers. Dependencies point one way:
 
 ```text
-packages/client/
-├── AGENTS.md
-├── SPEC.md
-├── package.json            # "type": "module", "sideEffects": false, "private": true (until v1)
-├── tsdown.config.ts        # Dedicated ESM-only build (platform: 'neutral', onlyBundle: [])
-├── tsconfig.json
-├── tsconfig.test.json      # Also type-checks the specs
-└── src/
-    ├── types/              # Shared domain primitives, branded IDs, NetworkConfig, Paginated, Subscription
-    ├── errors/             # InjectiveClientError hierarchy + makeErrorGuard
-    ├── encoding/           # Addresses, subaccounts, decimals, tick sizes, transaction encoders (Direct, EIP-712, Amino)
-    ├── transport/          # Shared Fetch-based RpcTransport, read retries, streaming reconnect/heartbeat
-    ├── signers/            # Tagged Signer union + subpath adapters (viem, cosmos, local, legacy-wallet)
-    ├── tx/                 # Unified tx pipeline, fee modes, SequenceManager, gas estimation
-    ├── actions/            # Standalone tree-shakeable functions + Valibot schemas + scopes
-    │   └── trading/        # Internal: what spot, derivatives and portfolio share (indexer calls, market cache, orderbook sync)
-    ├── autosign/           # Composable autosign extension (HKDF key derivation, vaults, grants, MsgExec)
-    ├── extension/          # Public toolkit: defineExtension, encodeProtoMsg, validateInput
-    ├── rfq/                # RFQ trading and TP/SL extension
-    ├── referral/           # Referral extension
-    ├── accounts/           # viem accounts for Ledger, Trezor and Privy
-    ├── wagmi/              # wagmi connectors for those accounts
-    ├── client/             # createBaseClient, createClient, immutable .extend(), withSigner()
-    └── index.ts
+types + errors → encoding + transport → signers + tx → extension → actions → autosign
+                                                                  actions → client
 ```
 
-Dependency flow is strictly one-way: `types` + `errors` → `encoding` + `transport` → `signers` + `tx` → `extension` → `actions` → `autosign` → `rfq` + `referral` → `client`. `accounts` → `wagmi` stand on their own next to it, and only share `errors` and `encoding`.
+`accounts` → `wagmi` stand on their own next to it, and only share `errors` and `encoding`. `encoding` never does I/O.
 
-### Subpath Exports Map
+### Subpath Exports
 
-All exports provide `import` and `types` conditions only:
+All exports provide the `import` and `types` conditions only:
 
-| Subpath             | Contents                                                                                                                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`                 | `createClient`, `createBaseClient`, `mainnet`, `testnet`, `devnet`, `forkNetwork`, core types & errors                                                                                        |
-| `./actions`         | The scopes to `.extend(...)` with (`bank`, `staking`, `authz`, `feegrant`, `wasm`, `tx`, `signer`, `spot`, `derivatives`, `portfolio`)                                                        |
-| `./actions/<scope>` | Standalone tree-shakeable action functions + the scope `<scope>`                                                                                                                              |
-| `./viem`            | `fromViem(walletClientOrAccount)` (works directly with wagmi `getWalletClient` / `useWalletClient`)                                                                                           |
-| `./cosmos`          | `fromOfflineSigner(signer)` (Keplr, Leap, CosmJS `OfflineDirectSigner` / `OfflineAminoSigner`)                                                                                                |
-| `./local`           | `fromPrivateKey(hexOrBytes)` (supports both `cosmos-direct` and `eip712` / `digest`)                                                                                                          |
-| `./legacy-wallet`   | `fromWalletStrategy(strategy, { type?, address?, eip712Version?, ethereumChainId? })` (migration bridge for existing `@injectivelabs/wallet-*` apps; removed before v1, once no app needs it) |
-| `./actions/signer`  | `signMessage`, `signTypedData`, `getAddress` + the `signer` scope                                                                                                                             |
-| `./extension`       | `defineExtension`, `encodeProtoMsg`, `validateInput`, `invalid`, `createAddressSchema` and the context types                                                                                  |
-| `./rfq`             | `rfq(...)` extension, `rfqSessionGrants`, `parseRfqFills`, `isDefinitelyNotExecuted`                                                                                                          |
-| `./referral`        | `referral(...)` extension                                                                                                                                                                     |
-| `./accounts`        | `ledgerToAccount`, `trezorToAccount`, `privyToAccount`, account readers and derivation paths                                                                                                  |
-| `./wagmi`           | `ledger`, `trezor`, `privy`, `localAccountConnector`, `createAccountProvider`                                                                                                                 |
-| `./autosign`        | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, `diffGrants`, `prepareRevokes`                                                                               |
-| `./encoding`        | `inj1` / `0x` address conversion, subaccount ids, Direct / EIP-712 / Amino encoders, decimal & tick-scaling utilities                                                                         |
+| Subpath            | Contents                                                                                                                                                    |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`                | `createClient`, `createBaseClient`, `mainnet`, `testnet`, `devnet`, `forkNetwork`, core types & errors                                                      |
+| `./actions`        | The scopes to `.extend(...)` with: `tx`, `signer`, `authz`                                                                                                  |
+| `./actions/tx`     | `simulate`, `send`, `broadcastRaw`, `fetchTx`, `waitForTx`, `fetchAccount` + the `tx` scope                                                                 |
+| `./actions/signer` | `getAddress`, `signMessage`, `signTypedData` + the `signer` scope                                                                                           |
+| `./actions/authz`  | `listGrants`, `listGranterGrants`, `listGranteeGrants`, `grant`, `revoke`, `exec` and their `prepare*` twins + the `authz` scope                            |
+| `./autosign`       | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, `diffGrants`, `prepareRevokes`                                             |
+| `./extension`      | `defineExtension`, `encodeProtoMsg`, `validateInput`, `invalid`, `createAddressSchema` and the context types                                                |
+| `./encoding`       | `fromSdkMsg`, `isSdkMsg`, `inj1` / `0x` address conversion, Direct / EIP-712 / Amino encoders                                                               |
+| `./viem`           | `fromViem(walletClientOrAccount)`, also for wagmi's `getWalletClient` / `useWalletClient`                                                                   |
+| `./cosmos`         | `fromOfflineSigner(signer)` for Keplr, Leap and CosmJS                                                                                                      |
+| `./local`          | `fromPrivateKey(hexOrBytes)` as `cosmos-direct`, `eip712` or `digest`                                                                                       |
+| `./legacy-wallet`  | `fromWalletStrategy(strategy, { type?, address?, eip712Version?, ethereumChainId? })`, a migration bridge for `wallet-*` apps, removed once no app needs it |
+| `./accounts`       | `ledgerToAccount`, `trezorToAccount`, `privyToAccount`, account readers and derivation paths                                                                |
+| `./wagmi`          | `ledger`, `trezor`, `privy`, `localAccountConnector`, `createAccountProvider`                                                                               |
 
-### Runtime Dependencies
+### Dependencies
 
-Keep runtime dependencies lean and exact-aligned with the monorepo:
+- `@protobuf-ts/*`, and the `@injectivelabs/*-proto-ts-v2` packages in the exact versions of `sdk-ts`, which prevents duplicate copies of the protos. Their code is used as generated.
+- `valibot` for input validation; `@noble/curves`, `@noble/hashes` and `@scure/base` for cryptography and bech32.
+- None on `sdk-ts`, `wallet-*`, `exceptions`, `utils`, `networks`, `axios`, `rxjs`, `cosmjs`, `ethers` or `bignumber.js`.
+- **Optional peers:** `viem` (`^2`), imported at runtime by `./accounts` and `./wagmi` only, and `@wagmi/core` (`^3`), imported by `./wagmi` for types only. Every other entry, `./viem` included, stays structural. Vendor libraries (Ledger, Trezor, Privy) are neither: the app installs them and passes instances in, which are typed structurally.
 
-- `@protobuf-ts/runtime` & `@protobuf-ts/grpcweb-transport`
-- Exact-pinned `@injectivelabs/*-proto-ts-v2` packages actually consumed by v1 (`@injectivelabs/core-proto-ts-v2`, `@injectivelabs/indexer-proto-ts-v2` — exact versions matching `sdk-ts` to prevent duplicate proto copies)
-- `valibot` (tree-shakeable runtime input validation)
-- `@noble/curves`, `@noble/hashes`, `@scure/base` (secp256k1, keccak256, SHA-256/HKDF, bech32)
+### Build & Bundling
 
-Zero runtime dependency on `sdk-ts`, `wallet-*`, `exceptions`, `utils`, `networks`, `axios`, `rxjs`, `cosmjs`, `viem`, `ethers`, or `bignumber.js`.
-
-**Optional peers:** `viem` (`^2`), imported at runtime by `./accounts` and `./wagmi` only, and `@wagmi/core` (`^3`), imported by `./wagmi` for types only. Both are marked optional in `peerDependenciesMeta`. Every other entry, `./viem` included, stays structural. Vendor libraries (Ledger, Trezor, Privy) are neither dependencies nor peers: the app installs them and passes instances in, which are typed structurally.
-
-### Build & Bundle Budgets
-
-- Dedicated `packages/client/tsdown.config.ts`: `format: ['esm']`, `platform: 'neutral'`, `dts: true`, `sourcemap: true`, `onlyBundle: []` (fails if any undeclared dependency would be bundled).
-- CI esbuild bundle-size checks (minified + gzipped, browser ESM) against the official generated protos (no hand-written proto rewrites; budgets will tighten once `protoV2` emits `/*#__PURE__*/`). The fee delegation client is optional and reported separately:
-  - `createBaseClient` + single query (`fetchBalance`): **≤ 35 KB gzip**
-  - `createBaseClient` + single write (`bank.send`) + `fromViem`: **≤ 85 KB gzip**
-  - Full `createClient`: **≤ 195 KB gzip**
-- The extensions stay out of `createClient`, so slices 5–7 must fit in these budgets. `./rfq`, `./referral`, `./accounts` and `./wagmi` each get a case of their own in the size check, with a budget of 10% above their first measured size.
-- `protoV2` codegen stays untouched initially; a `/*#__PURE__*/` post-processing pass on `new X$Type()` singletons will let us tighten budgets later without hand-written proto rewrites.
+- The build targets `platform: 'neutral'`, and fails if it would bundle a dependency that is not declared.
+- `pnpm --filter @injectivelabs/client size` is a smoke check on `dist`: every entry of `exports` has to resolve, bundle for the browser and share the error classes, and an extension with public imports only (`scripts/dist-consumer`) has to work. It logs sizes and has no limits for them.
 
 ---
 
@@ -123,20 +81,20 @@ Zero runtime dependency on `sdk-ts`, `wallet-*`, `exceptions`, `utils`, `network
 ### `createBaseClient` vs `createClient`
 
 ```ts
-// Bare client — zero scopes attached (maximum tree-shaking)
+// No scopes attached, for the smallest bundle
 const base = createBaseClient({
   network: mainnet,
   signer: fromViem(walletClient), // optional; omitted => read-only client
-  feeMode: { type: 'direct' },    // default broadcast/fee strategy
+  feeMode: { type: 'direct' },    // default fee mode
   fetch: customFetch,             // optional
   headers: { ... },               // optional static/dynamic headers
 })
 
 // Selective composition
-const minimal = base.extend(bank()).extend(tx())
-await minimal.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+const minimal = base.extend(tx()).extend(signer())
+await minimal.tx.send(msgs)
 
-// Batteries-included convenience factory (pre-extended with all v1 scopes)
+// With tx, signer and authz
 const client = createClient({ network: mainnet })
 ```
 
@@ -146,7 +104,7 @@ const client = createClient({ network: mainnet })
 - Accidental property/namespace collisions throw synchronously at extend time. There is no override, and an extension can't add methods to the namespace of another.
 - Internal handles (transports, sequence manager, extension registry, internal caches) live behind private symbols or module-scoped `WeakMap`s so they can never collide with scope names. `client.network` is public.
 - Every registered extension is recorded on the client. Calling `client.withSigner(signer)` returns a new signing client with **all previously registered extensions replayed** in order against the upgraded client.
-- Extensions declare distinct read-only and signing method sets: write methods are omitted from the type of a read-only client, so calling `readOnlyClient.bank.send(...)` is a compile-time error.
+- Extensions declare distinct read-only and signing method sets: write methods are omitted from the type of a read-only client, so calling `readOnlyClient.tx.send(...)` is a compile-time error.
 
 ### Extensions (`@injectivelabs/client/extension`)
 
@@ -218,102 +176,75 @@ export type ExtensionDefinition<Name extends string, State, Read extends object,
 ```
 
 - **One extension owns one namespace.** `client[name]` has the methods of `read` and, with a signer, also those of `write`, which win over reads of the same name.
-- **The context is a client context**, so every standalone action accepts it: `send(context, msgs)`, `execute(context, …)`, `fetchBalance(context, …)`.
+- **The context is a client context**, so every standalone action accepts it: `send(context, msgs)`, `listGrants(context, …)`.
 - **`state` is created once** when the extension is first attached, and shared with every client made from that one, including through `withSigner`. `read` and `write` can run several times, so they must not have side effects or hold state of their own. State of an account must be keyed by its address.
 - **A custom `url` never receives the `headers` of the client**, which may hold credentials. It uses the client's `fetch`, retries and deadline, and the headers of the call.
 - **`encodeProtoMsg`** builds an `EncodedMsg` from a generated `protobuf-ts` message type. EIP-712 V2 comes from its proto JSON (`useProtoFieldName`, `emitDefaultValues`), Amino from `aminoType`, and both can be replaced (`toProtoJson`, `toAmino`) for messages with `Any`, decimals, durations or timestamps. Empty `bytes` are `null`, as the chain writes them. Bytes that the chain writes as the JSON of a contract, such as the `msg` of `MsgExecuteContract`, can't be told from the type and need both overrides. The CosmWasm messages with a `msg` are refused with a `ValidationError` without them. V1 is refused unless the caller passes `eip712V1FieldTypes`.
 - **A write takes `IncludedTxOptions`** (root), waits for inclusion and resolves with a `TxReceipt`. A write that also offers `confirm: 'broadcast'` is generic over `StrictTxOptions<Options>` (root) instead, whose TSDoc has the example.
-- **`TxResult<Options>`** (root) is `BroadcastHandle` with `confirm: 'broadcast'`, `TxReceipt` without, and either for options that are not known. `send`, `execute`, `instantiate` and `migrate` return it for generic options, so a write that forwards them keeps the precision of the built-in scopes.
+- **`TxResult<Options>`** (root) is `BroadcastHandle` with `confirm: 'broadcast'`, `TxReceipt` without, and either for options that are not known. `send` returns it for generic options, so a write that forwards them keeps that precision.
 - **A message without the encoding that the signer needs** is rejected with a `ValidationError` before any request, and the error of a `MsgExec` names the inner message.
 - **`validateInput(schema, input)`** accepts any synchronous [Standard Schema](https://standardschema.dev) (Valibot, Zod, …) and throws the same `ValidationError` as the built-in actions, which use it too.
 - **Exported from the root for error unions:** `TxWriteError`, next to `makeErrorGuard`.
 - **The transaction router stays private.** `autosign` attaches it through an internal symbol. A second router throws at extend time, because scopes attached before and after it would route differently.
-- **Proof that the API is enough:** every scope and extension is attached with `defineExtension`, and `scripts/dist-consumer` runs one that only uses public imports against `dist`. `referral` is built the same way. The standalone actions behind the v1 scopes use internals, as do `autosign` (router) and `rfq` (WebSocket stream, off-chain signatures, and prepared transactions).
-- **Not in the toolkit yet:** building a `Paginated` or a `Subscription`. Third parties return their own async iterables until someone needs it.
+- **Proof that the API is enough:** every scope and extension is attached with `defineExtension`, and `scripts/dist-consumer` runs one that only uses public imports against `dist`. The standalone actions behind the built-in scopes use internals, as does `autosign` (router).
+- **Not in the toolkit yet:** building a `Paginated`. Third parties return their own async iterables until someone needs it.
 
 ### Standalone Actions & Scopes
 
-Every operation is implemented once as a standalone tree-shakeable function taking a minimal structural context:
+Every operation is a standalone function that takes a minimal structural context, and a scope binds it:
 
 ```ts
-// Standalone (smallest bundle)
-import { fetchBalance } from '@injectivelabs/client/actions/bank'
-const balance = await fetchBalance(base, { address: 'inj1...', denom: 'inj' }, { signal })
+import { listGranterGrants } from '@injectivelabs/client/actions/authz'
 
-// Scoped (ergonomic)
-const balance = await client.bank.fetchBalance({ address: 'inj1...', denom: 'inj' }, { signal })
+const grants = listGranterGrants(base, { granter: 'inj1...' })
+const sameGrants = client.authz.listGranterGrants({ granter: 'inj1...' })
 ```
 
-### `prepare*` & Atomic Multi-Message Batching
+- **`list*`** returns `Paginated<T>` (`AsyncIterable<Page<T>>` with `.firstPage()` and `.from(cursor)`). Cursors are opaque and hide the pagination keys of the chain.
+- **`fetch*`** returns one item, or a bounded collection.
+- **`prepare*`** builds an `EncodedMsg` without signing or sending it. Only this twin of a write takes the sender (`granter`, `grantee`); the write sends from the signer.
+- **Other verbs** (`send`, `grant`, `revoke`, `exec`) sign and broadcast.
 
-Requests describe the intent. `denom` is always explicit, the sender is the signer (only `prepare*` accepts `from`), and `multiSend` derives what the sender pays from its outputs:
+---
 
-```ts
-await client.bank.multiSend({
-  outputs: [
-    { to: 'inj1...', coins: [{ denom: 'inj', amount: '1' }] },
-    { to: 'inj1...', coins: [{ denom: 'inj', amount: '2.5' }] },
-  ],
-})
-```
+## 4. Messages
 
-Injective/Cosmos natively batches multiple messages into one atomic transaction. Every write action has a `prepare*` twin returning plain `EncodedMsg` (or `EncodedMsg[]`) rather than an async-generator workflow:
+The chain executes the messages of a transaction atomically. `tx.send`, `tx.simulate`, `authz.exec` and the `msgs` of `autosign` take a `MsgInput` or a list of them:
 
 ```ts
-const msg1 = await client.bank.prepareSend({ to: 'inj1...', amount: '10', denom: 'inj' })
-const msg2 = await client.staking.prepareDelegate({ validator: 'injvaloper1...', amount: '5' })
+import { MsgSend } from '@injectivelabs/sdk-ts'
 
-const estimate = await client.tx.simulate([msg1, msg2])
-const receipt = await client.tx.send([msg1, msg2], {
+const send = MsgSend.fromJSON({ srcInjectiveAddress, dstInjectiveAddress, amount })
+const grant = await client.authz.prepareGrant({ grantee, authorization })
+
+const estimate = await client.tx.simulate([send, grant])
+const receipt = await client.tx.send([send, grant], {
   onStatus: (event) => console.log(event.stage), // 'signing' | 'broadcast' | 'included'
 })
 ```
 
-Multi-transaction flows (such as autosign onboarding) expose discrete composable steps (`autosign.deriveKey()`, `autosign.grant()`) alongside a convenience method (`autosign.setup()`).
+`MsgInput` is `EncodedMsg | SdkMsgLike`:
+
+- **`EncodedMsg`** is the only form inside the package: a `typeUrl`, its bytes, and optional serializers and EIP-712 V1 metadata. It comes from `prepare*`, `encodeProtoMsg` or `fromSdkMsg`.
+- **`SdkMsgLike`** is the shape of the `Msg*` classes of `sdk-ts`, matched structurally, so there is no dependency on them. Only `toBinary()` and `toDirectSign()` are required. The JSON methods return `object`, because the interfaces of the generated classes are not assignable to a `Record`. `validateMsgBatch` turns them into `EncodedMsg`s with `fromSdkMsg` at every public boundary, and keeps all fields of those that already are.
+
+| Sign mode  | `EncodedMsg`               | From an `sdk-ts` message                                          |
+| ---------- | -------------------------- | ----------------------------------------------------------------- |
+| Direct     | `typeUrl`, `value`         | `toDirectSign().type`, `toBinary()`                               |
+| Amino      | `toAmino`                  | `toAmino()`                                                       |
+| EIP-712 V2 | `toProtoJson`              | `toEip712V2()`, else `toWeb3Gw()` or `toWeb3()`, with its `@type` |
+| EIP-712 V1 | `toEip712`, else `toAmino` | `toEip712()`, with the types of `toEip712Types()`                 |
+
+- **Serializers are lazy:** only the one of the sign mode in use runs. A message whose `toAmino()` throws can still be sent with Direct, or inside a `MsgExec` of a session.
+- **Amino and V1 differ:** the chain derives the V1 values in its own format, so `toEip712` is separate from `toAmino`, which Cosmos wallets sign. A message with `toEip712` needs no `toAmino` for V1, and one whose `toAmino()` throws can still be signed with V1. The V1 types come from `toEip712Types`, or else are inferred from the value and `eip712V1FieldTypes`, which names the types that the JSON can't tell.
+- **V1 is refused** with a `ValidationError` for a message with an `eip712V1UnsupportedReason`, which `fromSdkMsg` sets when its class has `eip712V1Supported = false`.
+- **Failures** of a serializer are `ValidationError`s with the `cause`. The encoding that the signer needs is tried before any request.
+
+**Numbers:** coins are strings in base units; account numbers, sequences, gas and heights are `bigint`. **Validation** happens at the public boundaries with Valibot, for the whole batch and the options, before any request.
 
 ---
 
-## 4. Scopes, Naming & High-Level Ergonomics
-
-### v1 Default Scopes
-
-| Scope         | Category                 | Responsibility                                                                                                                                                                                                        |
-| ------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bank`        | Chain                    | Balances, supply, denom metadata, transfers (`send`, `multiSend`)                                                                                                                                                     |
-| `staking`     | Chain                    | Validators, delegations, rewards/unbonding, `delegate`, `undelegate`, `redelegate`                                                                                                                                    |
-| `authz`       | Chain                    | Grants inspection (`listGranterGrants`, `listGranteeGrants`), `grant`, `revoke`, `exec`                                                                                                                               |
-| `feegrant`    | Chain                    | Fee allowances (`fetchAllowance`, `listAllowances`), `grant`, `revoke`                                                                                                                                                |
-| `wasm`        | Chain                    | Smart contract queries, contract info, `execute`, `instantiate`, `migrate`                                                                                                                                            |
-| `tx`          | Chain                    | `simulate`, `send`, `broadcastRaw`, `fetchTx`, `waitForTx`, `fetchAccount`                                                                                                                                            |
-| `spot`        | Workflow                 | Spot markets, orderbooks, trades, subaccount orders, `placeLimitOrder`, `placeMarketOrder`, `cancelOrder`, `batchUpdateOrders`, `subscribeOrderbook`, `subscribeTrades`                                               |
-| `derivatives` | Workflow                 | Perpetual & expiry markets, orderbooks, positions, funding, `placeLimitOrder`, `placeMarketOrder`, `cancelOrder`, `increaseMargin`, `decreaseMargin`, `batchUpdateOrders`, `subscribeOrderbook`, `subscribePositions` |
-| `portfolio`   | Workflow                 | Unified account balances, subaccounts and their balances, positions, `deposit`, `withdraw`, `transferBetweenSubaccounts`, `transferToSubaccount`, `subscribePortfolio`                                                |
-| `signer`      | Signer                   | `getAddress`, `signMessage`, `signTypedData` for what is not a transaction                                                                                                                                            |
-| `autosign`    | Extension (`./autosign`) | Session key derivation, encrypted vault, grant planning/setup/renewal/revocation, transparent `MsgExec` routing                                                                                                       |
-| `rfq`         | Extension (`./rfq`)      | RFQ trades, quote streams, TP/SL, setup of the RFQ contract                                                                                                                                                           |
-| `referral`    | Extension (`./referral`) | Referral codes                                                                                                                                                                                                        |
-
-### Verb Naming Rules
-
-- **`list*`** — Returns `Paginated<T>` (`AsyncIterable<Page<T>>` with `.firstPage()` and `.from(cursor)`). Opaque cursors wrap Cosmos pagination keys or indexer cursors and never leak raw `{ pagination: { nextKey } }` envelopes.
-- **`fetch*`** — Returns a direct item or bounded direct collection (no pagination abstraction), such as `fetchMarkets`, `fetchSubaccounts` and `fetchSubaccountBalances`, whose endpoints return everything at once.
-- **`subscribe*`** — Returns `Subscription<T>` (`AsyncIterable<T>` with `.close()`).
-- **Writes** — Intent verbs (`send`, `placeLimitOrder`, `cancelOrder`, `delegate`, `grant`, `revoke`, `execute`).
-- **`prepare*`** — Builds plain `EncodedMsg` / `EncodedMsg[]` without signing or broadcasting.
-
-### Units, Precision & Internal Metadata Cache
-
-- **Numeric types:** `string` for human-readable decimal amounts/prices/quantities; `bigint` for integers (account numbers, sequences, gas limits, block heights, raw chain base units). Never JS `number` for token amounts or sequences.
-- **Human-readable defaults:** Trading and bank actions accept human-readable decimal strings (e.g. `price: '25.5'`, `quantity: '10'`) and default `subaccountId` to the signer's subaccount index `0`.
-- **Internal metadata cache:** Market and token metadata required for decimal/tick scaling is cached strictly internally in a module-scoped `WeakMap` keyed by client — **no public cache or TTL configuration options** are exposed on the client. If an order submission encounters a tick-size or precision mismatch, the action refreshes market metadata once and retries the local build path. After the broadcast it only drops the metadata, and never sends again.
-- **Unknown markets:** Lists and streams leave out the items of markets that the server no longer describes; an order for one is rejected with a `ValidationError`.
-- **Zero-RPC bot bypass:** Orders may carry an explicit `market` (`{ minPriceTickSize, minQuantityTickSize }`) or `skipRounding: true` (send the human-readable price and quantity as they are) to skip metadata lookups entirely. `raw: true` is for coins only, where the amount is in base units already.
-- **Tick rounding:** Quantities and buy prices round down to the tick size, sell prices round up, so an order never goes past the limit of its caller. `strictTick: true` rejects instead of rounding.
-- **Validation:** Validate user inputs at public action boundaries with `valibot` (`validateInput`). Responses are transformed into clean domain objects without heavy runtime response validation.
-
----
-
-## 5. Networking, Transports & Streaming
+## 5. Networking & Transport
 
 ### `NetworkConfig`
 
@@ -346,18 +277,6 @@ Presets `mainnet`, `testnet`, and `devnet` ship out of the box, paired with `for
 - One shared `@protobuf-ts/grpcweb-transport` `RpcTransport` instance per endpoint per client, backed by standard `fetch` (injectable via client options).
 - Per-call `RequestOptions`: `{ signal?: AbortSignal; timeout?: number; retries?: number; headers?: Record<string, string> }`.
 - Retries apply to **reads only** (default 2 retries with exponential backoff + jitter on transient network/UNAVAILABLE/DEADLINE_EXCEEDED/429 errors). Writes/broadcasts always execute with `retries: 0`.
-
-### Unified Streaming (`Subscription<T>`)
-
-- All `subscribe*` actions return:
-
-```ts
-export type Subscription<T> = AsyncIterable<T> & {
-  close(): Promise<void>
-}
-```
-
-- Built-in reconnect with jittered backoff, heartbeat/liveness detection, abort-signal support, and properly forwarded `meta` headers (avoiding legacy `StreamV2` metadata bugs). Orderbooks buffer only the latest book by default. Built on gRPC-web server streaming. The bidirectional stream of `./rfq` uses a WebSocket (section 9).
 
 ---
 
@@ -401,15 +320,15 @@ export type DigestSigner = {
 export type Signer = CosmosDirectSigner | CosmosAminoSigner | Eip712Signer | DigestSigner
 ```
 
-Both Cosmos signers may also have `signArbitrary(chainId, address, data)` (ADR-36, base64). `TypedData` is `InjectiveTypedData` widened to any EIP-712 domain and message.
+Both Cosmos signers may also have `signArbitrary(chainId, address, data)` (ADR-36, base64). `TypedData` is `InjectiveTypedData` widened to any EIP-712 domain and message, with an optional `types.EIP712Domain`. The client always passes it to the signer.
 
-### Subpath Adapters & Injective EIP-712 Handling
+### Adapters & EIP-712
 
 - **`@injectivelabs/client/viem` (`fromViem`):** Structurally accepts a viem `WalletClient` or `LocalAccount` (works seamlessly with wagmi's `getWalletClient()` / `useWalletClient()`). Resolves the active address from `walletClient.account` first, falling back to `getAddresses()`. Translates wallet rejections into `UserRejectedError`.
 - **`@injectivelabs/client/cosmos` (`fromOfflineSigner`):** Structurally accepts CosmJS / Keplr / Leap `OfflineDirectSigner` or `OfflineAminoSigner`.
-- **`@injectivelabs/client/local` (`fromPrivateKey`):** Pure `@noble/curves` + `@noble/hashes` signer supporting `cosmos-direct` (default for chain & `x/feegrant`), `eip712`, and `digest`.
+- **`@injectivelabs/client/local` (`fromPrivateKey`):** A key held by the app, as `cosmos-direct` (default, works with `x/feegrant`), `eip712` or `digest`.
 - **`@injectivelabs/client/legacy-wallet` (`fromWalletStrategy`):** Bridges existing `@injectivelabs/wallet-core` `BaseWalletStrategy` instances for incremental app migration. `address` pins an account that the app has already listed, which hardware wallets need because each `getAddresses()` call of theirs returns the next page. An unknown wallet needs an explicit `type`.
-- **Explicit `EIP712Domain`:** Injective's V1 and V2 EIP-712 domains define `salt: "0"` typed as `string` (and V1 defines `verifyingContract: "cosmos"` as `string`). Every `InjectiveTypedData` payload explicitly includes `types.EIP712Domain` so viem/wagmi produce exact matching signatures.
+- **Explicit `EIP712Domain` in transactions:** Injective's V1 and V2 EIP-712 domains define `salt: "0"` typed as `string` (and V1 defines `verifyingContract: "cosmos"` as `string`). Every `InjectiveTypedData` payload explicitly includes `types.EIP712Domain` so viem/wagmi produce exact matching signatures.
 - **Default EIP-712 V2 & Pubkey Recovery:** EVM signers default to `SIGN_MODE_EIP712_V2`. When `getPubKey` is omitted, the client recovers the compressed secp256k1 pubkey from the EIP-712 signature and caches it internally per signer/address.
 
 ### Signing What Is Not a Transaction
@@ -420,9 +339,10 @@ const { signature } = await client.signer.signTypedData(typedData, { signWith: '
 ```
 
 - `signMessage` resolves with `{ type: 'eip191' | 'adr36', address, signature, pubKey }`: EIP-191 for `eip712` and `digest` signers, ADR-36 for Cosmos signers. An ADR-36 signature is verified with `pubKey` over the sign document. Wallets hash it with keccak256 or SHA-256, both are accepted, and a backend has to try both. Another account is an `AccountMismatchError`, and anything else a `SignerError`, such as the `personal_sign` or raw signatures of some legacy strategies. `signTypedData` resolves with `{ address, signature }`, and throws a `ValidationError` for Cosmos signers, which can't sign it.
+- **`types.EIP712Domain` is optional** in `signTypedData`, as in viem. When omitted, it is derived from the fields that `domain` has, in the standard order and with the standard types (`name`, `version`, `chainId` as `uint256`, `verifyingContract` as `address`, `salt` as `bytes32`), and is part of both what the wallet signs and what is verified. One that is given is used as it is, so a non-standard domain such as Injective's own has to spell it out.
 - `signWith` defaults to `wallet` here, unlike in transactions, because a signature of the session has another address. `session` needs a local session key, not its grants.
 - With `signWith: 'session'`, a message is always signed with EIP-191, even though the session signs transactions as `cosmos-direct`.
-- Payload formats of a product (logins, orders of a backend) belong to the app.
+- Payload formats of a product (such as logins) belong to the app.
 
 ### Accounts and Chains
 
@@ -455,12 +375,12 @@ build EncodedMsg[]
 
 Configured as a client default and overridable per call:
 
-| Mode            | Behavior                                                                                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `direct`        | Standard single-signer broadcast to chain gRPC; signer pays gas in INJ.                                                                                                                                                         |
-| `feeGrant`      | Single-signer broadcast with `fee.granter` set (`x/feegrant`). Supports either an explicit `granter` address or automatic web3-gateway provisioning (with optional `fallbackToDelegation`). Not for EIP-712 signers, see below. |
-| `feeDelegation` | Web3-gateway co-signing (2-signer Cosmos co-sign or EVM gateway prepare → sign → broadcast). What the gateway prepared must equal the request, see below.                                                                       |
-| `feePayer`      | Caller supplies an external fee-payer address with either a `coSign(context)` hook or a `feePayerSignature` made in advance (which also needs fixed gas and timeout height).                                                    |
+| Mode            | Behavior                                                                                                                                                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `direct`        | Standard single-signer broadcast to chain gRPC; signer pays gas in INJ.                                                                                                                                                                |
+| `feeGrant`      | Single-signer broadcast with `fee.granter` set (`x/feegrant`). Supports either an explicit `granter` address or automatic web3-gateway provisioning, both with an optional `fallbackToDelegation`. Not for EIP-712 signers, see below. |
+| `feeDelegation` | Web3-gateway co-signing (2-signer Cosmos co-sign or EVM gateway prepare → sign → broadcast). What the gateway prepared must equal the request, see below.                                                                              |
+| `feePayer`      | Caller supplies an external fee-payer address with either a `coSign(context)` hook or a `feePayerSignature` made in advance (which also needs fixed gas and timeout height).                                                           |
 
 ### Transaction Options
 
@@ -493,21 +413,21 @@ Configured as a client default and overridable per call:
 - **At the same time:** transactions of one account share a request. When it fails, those that joined it make their own.
 - **Rejected by the chain:** `sdk` 38 and 5, and `feegrant` 2, 3 and 7 at CheckTx. In a simulation the same codes count, but only when no message failed (`failed to execute message; message index: …` in the `rawLog`), because `sdk` 5 (insufficient funds) can come from the messages themselves. Without codes, only the texts of the `feegrant` errors and of `sdk` 38 count. Mainnet and devnet currently answer the simulation of a granter without an allowance with a bare HTTP 500 (`string field contains invalid UTF-8`), without code or text, so this case can't be recognized there. The cached grant is dropped, and its `revision` is reported with the next request (`rejectedFeeGrant`). The gateway doesn't replace a rejected grant until the allowance changes on chain.
 - **All fetching happens outside of the account lock.** Only the choice of the height is made inside, for each attempt. What got older than 10 seconds while waiting for the lock is fetched again inside. A sequence from a warm-up that started before the account was invalidated is discarded.
-- **Only automatic grants** have this lifecycle. With an explicit `granter`, the gateway isn't asked, there is no fallback, and a rejection stays a `ChainError`.
+- **Only automatic grants** have this lifecycle. With an explicit `granter`, the gateway isn't asked for one and nothing is cached. A rejection of its allowance is never a `FeeGrantError`: it is thrown as it is, a `ChainError` or, from a simulation without codes, a `GrpcTransportError`. With `fallbackToDelegation`, a network without a fee delegation gateway is a `ValidationError` before anything is simulated or signed.
 - **Hidden:** revisions, blockers, validity, granter and cache times are not public.
 
-**`FeeGrantError`** has a `reason`: `unavailable`, `accountNotFound`, `notCovered`, `spent` or `rejected`. With `fallbackToDelegation`, each of them sends with `feeDelegation` instead:
+**`FeeGrantError`** has a `reason`: `unavailable`, `accountNotFound`, `notCovered`, `spent` or `rejected`. With `fallbackToDelegation: true`, each of them sends with `feeDelegation` instead. So does the rejection of an explicit `granter`, and nothing else that fails:
 
-- Before anything is signed (provisioning and simulation), this applies to every signer.
+- Before anything is signed (provisioning of an automatic grant, and simulation), this applies to every signer.
 - After a rejection at CheckTx, it applies to the session key only, because another signer would be asked twice. **This is one of the two cases in which a transaction is sent again after transmission**, the other being the sequence resync. It is safe: the node definitively rejected the first one, which therefore never used its sequence. It never happens after an `AmbiguousBroadcastError`.
 - The second attempt starts after the account lock is released, since delegation also locks the fee payer. Both attempts share one resync.
-- An abort or a failed request after such a rejection never hides it: the `FeeGrantError` or the `SequenceMismatchError` is thrown.
+- An abort or a failed request after such a rejection never hides it: the `FeeGrantError`, the `ChainError` of an explicit `granter`, or the `SequenceMismatchError` is thrown.
 
 ### Confirmation Semantics
 
 - Default (`confirm: 'included'`): resolves with full `TxReceipt` after block inclusion.
-- Fast path (`confirm: 'broadcast'`): resolves immediately on mempool acceptance (CheckTx) with `{ txHash, waitForInclusion() }`, enabling rapid-fire pipelined trading.
-- Broadcasts never auto-retry after transmission, except for the two definite rejections described in this section. From then on `send`, `multiSend` and `broadcastRaw` raise an `AmbiguousBroadcastError` carrying `txHash` when known, for a lost response as well as for a failure or timeout while waiting for the block. `waitForTx` and `waitForInclusion()` keep `TimeoutError` / `GrpcTransportError`, because repeating a wait is safe.
+- Fast path (`confirm: 'broadcast'`): resolves immediately on mempool acceptance (CheckTx) with `{ txHash, waitForInclusion() }`, so that transactions can be pipelined.
+- Broadcasts never auto-retry after transmission, except for the two definite rejections described in this section. From then on every write raises an `AmbiguousBroadcastError` carrying `txHash` when known, for a lost response as well as for a failure or timeout while waiting for the block. `waitForTx` and `waitForInclusion()` keep `TimeoutError` / `GrpcTransportError`, because repeating a wait is safe.
 - Waiting polls through transient failures and stops only when aborted or when the node denies the request. A transaction that the node already has in its mempool (`sdk` code 19) counts as accepted.
 
 ### Built-In `SequenceManager`
@@ -522,19 +442,19 @@ Configured as a client default and overridable per call:
 
 ## 8. Autosign / One-Click Trading (`@injectivelabs/client/autosign`)
 
-Extracted and hardened from `true-current`'s production 1CT architecture as an optional `.extend(...)` module.
+An optional extension, `client.extend(autosign({ grants, ... }))`: a session key on the device that may send what the primary wallet granted it. `true-current` can move to it without its users losing their sessions.
 
 ### Capabilities
 
 1. **Key Derivation:**
    - **v1 (default, byte-compatible with `true-current`):** Primary wallet signs `"${product} session key v1 | ${network} | ${injectiveAddress}"` (Cosmos `signArbitrary` or EVM EIP-712 with configurable domain), then HKDF-SHA256 with the signature bytes as input key material, `salt = SHA256(payload)` and `info = "${payload}:deterministic autosign key v1:${index}"`, iterating `index` over `0..9` until a valid secp256k1 scalar is produced.
-     - `network` is part of both the signed payload and the vault key. It defaults to the `name` of the client's `NetworkConfig` and can be set with `autosign({ network })`, because `true-current` signs its own network names (e.g. `internal`, `testnetSentry`): an app that has to keep existing session keys passes the same string.
+     - `network` is part of both the signed payload and the vault key. It defaults to the `name` of the client's `NetworkConfig` and can be set with `autosign({ network })`, because `true-current` signs its own network names (e.g. `internal`, `testnetSentry`): an app that has to keep existing session keys passes the same string. So it does with `product` and `domainName`, which default to `injective` and `Injective`.
    - **v2 (opt-in):** Primary wallet signs `"${product} session key v2 | ${chainId} | ${origin} | ${injectiveAddress}"`, so that the key also depends on the Cosmos chain id and on the origin. The origin is what the app says it is: it separates keys and is shown to the user, but it does not stop another site from asking for the same text. The EIP-712 domain is only `{ name, version: '2' }`, without a `chainId`, so that wallets sign it whatever chain they are connected to.
    - **Ephemeral (opt-in):** Random in-memory or vaulted keypair for apps that do not want deterministic re-derivation.
    - A key is only derived from a signature of the expected account: the signer of the EIP-712 data is recovered, and the account of a Cosmos wallet is checked again after it signed. Anything else is a `SignerError`.
 2. **Pluggable `KeyVault`:**
    - Small async storage contract (`get`, `set`, `delete`, `clear`) keyed by `(product, network, primaryAddress)`.
-   - Built-in adapters: `memoryVault()` (Node/tests/ephemeral) and `indexedDbVault()` (browser AES-GCM encryption with non-extractable `CryptoKey`).
+   - `memoryVault()` is the default, and forgets the key with the page or the process. `indexedDbVault()` keeps it in the browser, encrypted with AES-GCM and a non-extractable `CryptoKey`: apps that want a session to survive a reload pass it.
    - A vault that can't be read throws an `AutosignVaultError`, and never answers that there is no key. `isCorrupt` tells that the entry itself is broken: only then does `setup()` derive the key again, and never an ephemeral one.
 3. **Grant Lifecycle:**
    - `autosign.status()` — checks local key availability and live on-chain grants (never returns empty grants silently on RPC failure).
@@ -557,7 +477,13 @@ Extracted and hardened from `true-current`'s production 1CT architecture as an o
 ```ts
 await client.autosign.setup({
   // Approved together with the grants, in one transaction.
-  msgs: ({ sessionAddress }) => client.rfq.prepareSetup({ sessionAddress, features: ['trade', 'tpSl'] }),
+  msgs: async ({ granter }) => [
+    await client.authz.prepareGrant({
+      granter,
+      grantee: contract,
+      authorization: { type: 'generic', msgTypeUrl: '/cosmos.bank.v1beta1.MsgSend' },
+    }),
+  ],
 })
 
 await client.autosign.warmUp()
@@ -566,12 +492,18 @@ const session = await client.autosign.getSessionSigner()
 const signature = await session.signMessage(`Sign in: ${nonce}`)
 ```
 
-- **Extra messages:** `setup()` and `grant()` take `msgs`, a list or a function of `{ granter, sessionAddress }` that runs once the key exists. They are sent with the missing grants in one transaction of the primary wallet, also when no grant is missing. `tx` is absent only when there is nothing to send at all. A list is checked before the wallet is asked for anything, and the result of a function once it ran. A `setup()` with `msgs` doesn't share the run of another call, which would drop them: it waits for that one and then starts its own.
+- **Extra messages:** `setup()`, `grant()` and `renew()` take `msgs`, a list or a function of `{ granter, sessionAddress }` that runs once the key exists. They are sent with the missing grants in one transaction of the primary wallet, also when no grant is missing. `tx` is absent only when there is nothing to send at all. A list is checked before the wallet is asked for anything, and the result of a function once it ran. A `setup()` with `msgs` doesn't share the run of another call, which would drop them: it waits for that one and then starts its own.
 - **Extra messages of a revocation:** `revoke()` takes `msgs` in the same form, for what the session may do apart from its grants. They follow the `MsgRevoke`s in one transaction of the primary wallet, and are sent also when no grant is left. When they can't be made, nothing is sent. The function gets the `sessionAddress` of the request, or else that of the local key. With neither, it is an `AutosignNotReadyError` that asks for the `sessionAddress`, before anything is sent.
 
 ```ts
 await client.autosign.revoke(undefined, {
-  msgs: ({ sessionAddress }) => client.rfq.prepareRevoke({ sessionAddress }),
+  msgs: async ({ granter }) => [
+    await client.authz.prepareRevoke({
+      granter,
+      grantee: contract,
+      msgTypeUrl: '/cosmos.bank.v1beta1.MsgSend',
+    }),
+  ],
 })
 ```
 
@@ -582,190 +514,7 @@ await client.autosign.revoke(undefined, {
 
 ---
 
-## 9. RFQ and TP/SL (`@injectivelabs/client/rfq`)
-
-An opt-in extension: `client.extend(rfq())`. There are three ways to trade against quotes of market makers:
-
-|                           | Server gateway                    | Client gateway                                              | SignSignSettle (experimental)          |
-| ------------------------- | --------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
-| API                       | `trade`                           | `openQuoteStream` → `requestQuotes` → `prepareAcceptQuotes` | `experimental_tradeSigned`             |
-| Contract call             | `accept_quote`                    | `accept_quote`                                              | `accept_signed_rfq`                    |
-| User signs                | The transaction, after the quotes | The transaction, after the quotes                           | One EIP-712 request, before the quotes |
-| Collects and picks quotes | Gateway                           | App                                                         | Gateway                                |
-| Builds the transaction    | Gateway                           | This package                                                | Executor                               |
-| Sends it                  | This package                      | This package                                                | Executor                               |
-| Pays the fee              | Gateway co-signs                  | The fee mode in use                                         | Executor                               |
-| `unfilledAction`          | Yes                               | Yes                                                         | No                                     |
-
-### Configuration
-
-`rfq(config?)` has endpoints and contracts per `chainId`, all of which can be overridden (`endpoints`, `contracts`), because devnet redeploys its contracts. Standalone actions take the same object as `options.config`:
-
-|                  | `injective-1`                                    | `injective-888`                                 | `injective-777`                              |
-| ---------------- | ------------------------------------------------ | ----------------------------------------------- | -------------------------------------------- |
-| RFQ contract     | `inj12stwq95jet57edcu4a65r48r46s9rzrs938n8k`     | `inj1qw7jk82hjvf79tnjykux6zacuh9gl0z0wl3ruk`    | `inj1j30wx6kjfsessdx5mlp32hqwklj48ufvxx6tyc` |
-| SigAuth registry | `inj143vxmkxvcn5tlsgxqd27kwm0zrfmkfw43w8p4e`     | `inj1rektxpyh40cz8qdcgstwgq89lhts6dy849pn6e`    | `inj14224lpaf6t2q3vhp5yndvx5rx2fqfzkn9w6y72` |
-| Gateway          | `https://rfq.gateway.grpc-web.injective.network` | `https://testnet.rfq.gateway.injective.network` | The indexer endpoint                         |
-| RFQ service      | `https://rfq.grpc-web.injective.network`         | `https://testnet.rfq.injective.network`         | The indexer endpoint                         |
-| Quote stream     | `wss://rfq.ws.injective.network`                 | `wss://testnet.rfq.ws.injective.network`        | The indexer endpoint                         |
-
-The protos are in `@injectivelabs/indexer-proto-ts-v2` already.
-
-### Who Signs
-
-Everything here follows `signWith` and `onIneligible` like any transaction: the session when autosign is ready and allowed to, else the primary wallet or an error. That includes the EIP-712 payloads of TP/SL and SignSignSettle. An app that never wants a surprising prompt sets `onIneligible: 'throw'`.
-
-|                       | Session            | `eip712` wallet | `cosmos-direct` wallet | `cosmos-amino` wallet |
-| --------------------- | ------------------ | --------------- | ---------------------- | --------------------- |
-| `trade`               | `PrepareAutoSign`  | `PrepareEip712` | `Prepare`              | `ValidationError`     |
-| `prepareAcceptQuotes` | Yes                | Yes             | Yes                    | Yes                   |
-| TP/SL, SignSignSettle | Needs a delegation | Yes             | `ValidationError`      | `ValidationError`     |
-
-### Setup
-
-The contract settles by moving the taker's funds and positions, so every trade needs grants **from the taker to the contract**, also without autosign. The session needs its own permissions on top.
-
-| Feature             | Taker → RFQ contract (authz)                                                        | Taker → session                                        |
-| ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `trade`             | `cosmos.bank.v1beta1.MsgSend`, `injective.exchange.v2.MsgPrivilegedExecuteContract` | `MsgExecuteContractCompat` (authz, through `autosign`) |
-| `orderbookFallback` | `injective.exchange.v2.MsgBatchUpdateOrders`                                        |                                                        |
-| `otherSubaccounts`  | `injective.exchange.v2.MsgWithdraw`                                                 |                                                        |
-| `tpSl`              | As `trade`                                                                          | As `trade` (to cancel), and SigAuth action 2           |
-| `signedTrade`       | As `trade`                                                                          | SigAuth action 4                                       |
-| `streamAuth`        |                                                                                     | SigAuth action 3                                       |
-
-- `fetchSetup({ trader, sessionAddress?, features })` resolves with `{ isReady, missing, expiresAt? }`.
-- `prepareSetup({ sessionAddress?, features })` returns the messages for what is missing or ends soon, or an empty list. Without a `sessionAddress` there are no delegations. Pass them to `autosign.setup({ msgs })`, or to `tx.send`.
-- `rfqSessionGrants` is what goes into `autosign({ grants })`.
-- `otherSubaccounts` is for every feature that trades from another subaccount than `0`. `setTpSl` and `experimental_tradeSigned` name it in `missing` when they need it.
-- `streamAuth` is opt-in: it lets the session prove whose stream it is. Nothing else needs it.
-- `prepareRevoke({ sessionAddress, trader? })` returns the messages that end every live SigAuth delegation of the account to that session, for the actions 2, 3 and 4, or an empty list. Without them, `autosign.revoke()` leaves the delegations as they are, and whoever has the session key can sign until they expire: pass it as `autosign.revoke(undefined, { msgs })`, or to `tx.send`.
-  - It doesn't need the session's key. A failed lookup throws, and never looks like there is nothing to revoke.
-  - It leaves the grants of the account to the RFQ contract, which are not about the session.
-  - The contract checks a delegation when it executes, so **TP/SL orders that the session signed no longer execute** after that. Set them again with the wallet.
-- Grants last 90 days and are renewed 30 days before their end, like those of autosign, with the same options.
-
-### Trading Through the Server Gateway
-
-```ts
-const result = await client.rfq.trade({
-  marketId: '0x...',
-  direction: 'long',
-  quantity: '10',
-  margin: '50',
-  worstPrice: '25.5',
-  unfilledAction: { type: 'limit', price: '25' }, // optional
-})
-
-result.filledQuantity // may be less than asked for
-```
-
-1. Validate the order. Either `margin` or `reduceOnly: true` is required (the contract takes a margin of `0` for the latter), and `worstPrice` always is.
-2. Inside the account lock: reserve the sequence, ask the gateway to prepare the transaction, **check it**, sign it, and send it with the two signatures. The gateway builds the sequence into the transaction, so the lock lasts for as long as it waits for quotes (`quotesWaitMs`, at most 5000).
-3. Wait for the block and read the fills from the `rfq-accept-quote` event.
-
-**The prepared transaction is never trusted.** Before signing, it has to be exactly what was asked for, or an `UnexpectedResponseError` is thrown:
-
-- One `MsgExecuteContractCompat` from the taker to the configured contract, without funds, or one `MsgExec` of the session around it.
-- An `accept_quote` with the market, direction, quantity, margin, worst price, unfilled action, subaccount and cid of the order.
-- The signer's own key, account number and sequence; a fee payer that is not the signer or the taker, and no fee granter.
-- The memo that was asked for, a timeout height, and nothing else in the body.
-- For EIP-712, the same checks on the typed data, plus its domain and chain id.
-
-The gateway may only decide the gas, the fee, the timeout height, the `rfq_id` and the quotes. The package takes those over, builds the transaction itself, and compares the bytes (or the hash of the typed data) with the prepared ones. So a field that nobody thought of fails the check too. A wallet that edits the transaction while signing is a `SignerError`, because the fee payer signed the original.
-
-`feeMode`, `gas`, `timeoutHeight` and `timeoutBlocks` are not options here, because the gateway decides them: passing one is a `ValidationError`.
-
-**No second trade.** The gateway never has the signature of the signer, so nothing it prepared can execute on its own. A definite sequence mismatch leads to one new preparation, like the resync of any transaction, and a wallet is asked again only then. When it was the sequence of the fee payer, the gateway is told the right one, and the new transaction uses the same sequence of the signer as the refused one. Everything unclear after the transaction was handed over is an `AmbiguousBroadcastError` with the hash, also when the fills of a transaction that succeeded can't be read.
-
-A gateway without quotes is a `NoQuotesError`, expired ones are a `QuotesExpiredError`, and any other refusal is an `RfqRefusedError`. So is a failed preparation whose text reads like a sequence mismatch: only the node's answer to a transaction changes the sequence of the account. Missing grants of the taker are not checked in advance: the transaction fails on chain with a `ChainError`.
-
-`trade` resolves with `{ txHash, rfqId, receipt, fills, filledQuantity, averagePrice, unfilledQuantity }`. **A transaction that succeeded can be a partial fill.** With an `unfilledAction`, `fallbackQuantity` is what the contract passed on to the orderbook, which doesn't prove that an order was placed. With `confirm: 'broadcast'`, `waitForInclusion()` resolves with that result.
-
-### Building Blocks of the Client Gateway
-
-```ts
-const stream = await client.rfq.openQuoteStream()
-const { rfqId, quotes } = await stream.requestQuotes(order)
-const picked = await pickQuotes(quotes) // up to the app: for how long, how many, which
-
-const msg = await client.rfq.prepareAcceptQuotes({ order, rfqId, quotes: picked })
-const receipt = await client.tx.send(msg, { gas: { limit: 3_000_000n }, timeoutBlocks: 30 })
-
-parseRfqFills(receipt)
-```
-
-- **`openQuoteStream`** connects the bidirectional `TakerStream` over a WebSocket (subprotocol `grpc-ws`). It can be opened early and serves any number of requests. `rfq({ webSocket })` is for runtimes without a global one, such as Node 20.
-- **Authentication:** the session signs the challenge of the server without asking, but only once it was authorized to (`streamAuth`), because the server refuses it otherwise. The primary wallet is only asked with `authenticate: true`, because authentication is optional. Without either, the stream is not authenticated. The delegation is only looked up when there is a session. When the wallet or the session signed with `authenticate: true` and the server doesn't accept it, that is an `RfqRefusedError`.
-- **`requestQuotes`** resolves once the server acknowledged the request. `quotes` is a `Subscription<RfqQuote>` that leaves out quotes of another request, market, direction or taker. `indicative: true` asks for prices that can't be accepted. The server gives those requests no `rfqId`, so their quotes are matched by market, direction and quantity: a price for another quantity never counts, and requests with the same terms share theirs. A price that the server already knew names the request with its `clientId`, is the whole answer, and ends that subscription.
-- **`prepareAcceptQuotes`** keeps the order of the quotes, which is the one the contract fills them in. It rejects an empty list, quotes that belong to another request, and indicative ones. It doesn't check expiry or how many quotes the contract takes: each quote has its `expiry`, and the contract skips those it can't fill.
-- **No reconnect.** When the connection drops, open requests end with a `StreamError`, because their quotes are lost.
-- **No defaults for collecting or picking quotes.** They are what a product competes with.
-
-### TP/SL
-
-An account has one pair of take-profit and stop-loss orders for each market, **whatever the subaccount**: the server takes one active order for each account, market and trigger type. It doesn't tell which subaccount an order is for, so `setTpSl` can't replace the pair of another one, and fails with a `TpSlIncompleteError`. Cancel that pair first, with its `subaccountNonce`. The contract can't cancel one of them, and **one execution, even a partial one, invalidates both**. The API shows that by replacing the whole pair:
-
-```ts
-await client.rfq.setTpSl({
-  marketId: '0x...',
-  positionDirection: 'long',
-  quantity: '10',
-  takeProfit: { triggerPrice: '30', worstPrice: '29', minFillQuantity: '1' },
-  stopLoss: { triggerPrice: '20', worstPrice: '18', minFillQuantity: '1' },
-})
-```
-
-- A side that is left out is removed. At least one is required: `cancelTpSl({ marketId })` removes both.
-- `worstPrice` and `minFillQuantity` have no default, because both decide how the user is protected: a high minimum may never fill, and a low one leaves a rest without protection.
-- `worstPrice` has to be within 20% of `triggerPrice`. The contract refuses prices further than that from the mark price, so the order could not execute when it triggers.
-- `expiresInMs` defaults to 90 days, or to the end of the grants or the delegation if that is sooner. A longer one than those last is an `RfqSetupRequiredError`. The most is 100 years.
-- Orders that expired while they were being signed are a `ValidationError`, before anything is cancelled.
-- `worstPrice` times `quantity` has to reach the minimum notional of the market. The app has to check that: loading the market here would add 11.6 KB gzip to the extension. The server only refuses such an order after the cancellation, which leaves the position without that side.
-
-`setTpSl` works in this order, so that rejecting a prompt keeps the old protection:
-
-1. Read `taker_intent_state`, the open orders of the market and the setup. Missing grants are an `RfqSetupRequiredError`.
-2. Sign both sides. When there is something to replace, sign them for the next lane version.
-3. Send `cancel_intent_lane`, if there is something to replace, and wait for the block. If the lane version is not the expected one, sign again.
-4. Submit both sides. The service learns about the cancellation with a delay, so `AlreadyExists` is retried for a few seconds.
-
-There is a moment without protection between 3 and 4. If a side can't be submitted, or signed again, or the outcome of the cancellation is unknown, the call throws a `TpSlIncompleteError`. Its `cause` is what went wrong, such as the `AmbiguousBroadcastError` with the `txHash`. Errors that prove that nothing was cancelled are thrown as they are.
-
-`placed`, `missing` and `uncertain` name each requested side exactly once. After a lost response, the open orders are listed before that side is submitted again. The last look is not bound to the `signal` of the caller, and takes about 3 seconds at most. A side is only `uncertain` when that look failed too: list the orders before setting it again.
-
-`cancelAllTpSl()` cancels in all markets. `listTpSl({ trader?, marketId?, status? })` returns `Paginated<TpSlOrder>`, and `subscribeTpSl({ trader?, marketId? })` returns their updates from the `TakerStream`. That stream does reconnect, since a list shows what was missed. The server can require a proof of whose stream it is: the session gives it once it has `streamAuth`, the wallet only with `authenticate: true`. The statuses are `pending`, `completed`, `failed`, `cancelled` and `expired`.
-
-### SignSignSettle (Experimental)
-
-`experimental_tradeSigned(order, options)` signs one `SignedRfqRequest` (schema version 2) and gives it to the executor. The prefix means that it can change in any release: contract v0.3.0 is recent, and the feature can be switched off in the contract.
-
-- The relayer, longest lifetime and accepted chains come from the gateway's configuration. Third parties can't settle these requests themselves.
-- `minFillQuantity` defaults to the whole quantity. `maxFeeRate` and `maxTakerFunds` set the caps of the contract, and leaving them out means no cap. For reduce-only orders, `maxTakerFunds` doesn't include the exchange fee.
-- `expiresInMs` defaults to 10 seconds, or less if the gateway allows less.
-- `clientId` makes the submission idempotent. The app can pass its own to find the settlement again after a reload, with `experimental_fetchSettlement({ clientId })` or `experimental_subscribeSettlement({ clientId })`. One that was used for another request is an `RfqRefusedError` with the code `ALREADY_EXISTS`, never the result of that other trade.
-- It resolves with the fills once settled. **A failed transaction is not final**, since the executor can try until the deadline. If the outcome is still unknown 15 seconds after the deadline, or it is aborted after the submission, it throws a `SettlementUncertainError` with the `clientId`.
-
-### Trying Something Else
-
-`isDefinitelyNotExecuted(error)` tells whether the app can try another mode, or the orderbook, without risking a second trade. It is for the errors of `trade`, of its handle and of `experimental_tradeSigned`, not for those of other calls, such as looking up a settlement. It is `true` for validation errors, rejected prompts, `NoQuotesError`, `QuotesExpiredError`, `RfqSetupRequiredError` (with `missing`), refusals of the server (`RfqRefusedError`), errors of autosign before anything was sent, a `FeeGrantError`, and transactions that failed on chain. It is `false` for an `AmbiguousBroadcastError`, a `SettlementUncertainError` and every error it doesn't know. That includes a `TimeoutError` or a `GrpcTransportError`: `trade` only throws one when the node took nothing, but `waitForInclusion()` throws the same classes for a transaction that was sent.
-
-Once a trade was sent, only the chain can tell that it didn't happen. So the only error of the handle for which it is `true` is the `ChainError` of a transaction that failed. An invalid option of `waitForInclusion()` is an `AmbiguousBroadcastError` with the `txHash` and the `ValidationError` as its `cause`, and a failed lookup is never a `ChainError`, whatever its text says. After submission, `experimental_tradeSigned` throws a `SettlementUncertainError` in the same cases.
-
----
-
-## 10. Referral (`@injectivelabs/client/referral`)
-
-`client.extend(referral())`, with the contract per `chainId` and an override like in `./rfq`: `inj1h0al4r880qqzkq8kwhrylzums336ggzhsdanyr` (`injective-1`), `inj13m90md73kyg90rmuluvjj7qcukeltrkdvs90jl` (`injective-888`), `inj14483x4pm76hwpzyvj56ccarl8kls3tdy7p8xfx` (`injective-777`).
-
-- `fetchReferral({ address })` and `fetchCode({ referrer })` query the contract, and resolve with `undefined` when there is none.
-- `applyCode({ code })` and `prepareApplyCode({ code })` execute `register_invitee`.
-- `signCreateCode({ code, expiresAt? })` signs the `CreateReferrerCode` typed data and resolves with `{ referrer, code, expiresAt, evmChainId, signature }`. It expires after 5 minutes by default and 10 at most. The primary wallet signs it, or the session with `signWith: 'session'`. **The app submits it** to the backend of the programme, so `tc-abacus-proto-ts-v2` is not a dependency. Codes are permanent.
-- Statistics, earnings and eligibility are up to the app and its backend.
-
----
-
-## 11. Ledger, Trezor and Privy
+## 9. Ledger, Trezor and Privy
 
 They become viem accounts, so that `fromViem` signs with them and any viem or wagmi code can use them. The app picks the vendor library, loads it when needed and passes it in.
 
@@ -803,7 +552,7 @@ derivationPaths.trezorBip32(index) // 44'/60'/0'/0/{index}
 - **Rejections** are `UserRejectedError`s with the `code` 4001, which wagmi and other viem code look for.
 - **Ledger** targets the Device Management Kit and its Ethereum signer. `hw-app-eth` is deprecated and not supported. Typed data is signed as such first. If that fails for any reason but a rejection, viem hashes it and the device signs the hashes, with the APDU `E0 0C 00 00`. The fallback of the vendor's library can't be used, because it recomputes the domain and fails on Injective's. The device needs blind signing enabled for it, and the error says so when it is not. When the hashes fail for another reason, such as a locked device, the first failure is thrown.
 - **Trezor** targets Connect 10. Both hashes are always passed: Model One signs nothing else, and Connect computes a wrong one for a `salt` of `'0'`. It signs legacy and EIP-1559 transactions. It is untested on a real device until QA.
-- **Privy** signs typed data as such, unless its service refuses Injective's domain. In that case the hash is signed with `secp256k1_sign` (see section 13), also when Privy signed the typed data of another domain than it was given. A rejection never gets there. Transactions are always signed as a hash, for any chain. Login, session and creation of wallets stay in the app.
+- **Privy** signs typed data as such, unless its service refuses Injective's domain. In that case the hash is signed with `secp256k1_sign` (see section 11), also when Privy signed the typed data of another domain than it was given. A rejection never gets there. Transactions are always signed as a hash, for any chain. Login, session and creation of wallets stay in the app.
 
 ### `@injectivelabs/client/wagmi`
 
@@ -830,13 +579,13 @@ What only a person can check is in [ACCOUNTS_CHECKLIST.md](./ACCOUNTS_CHECKLIST.
 
 ---
 
-## 12. Error Model
+## 10. Error Model
 
 - All thrown errors inherit from `InjectiveClientError` with standard ES `ErrorOptions` (`{ cause }`) and structured fields (`code`, `codespace`, `txHash`, `status`).
 - Core error classes:
   - `ValidationError` (Valibot input failure, carries flattened issue paths)
   - `SignerError` & `UserRejectedError`
-  - `TransportError` (`HttpTransportError`, `GrpcTransportError`, `StreamError`, `TimeoutError`)
+  - `TransportError` (`HttpTransportError`, `GrpcTransportError`, `TimeoutError`)
   - `ChainError` (on-chain CheckTx/DeliverTx failure with raw `codespace`, `code`, `rawLog`, `txHash`)
   - `SequenceMismatchError`
   - `UnexpectedResponseError` (the server answered with something the client does not support, e.g. a module account)
@@ -844,58 +593,27 @@ What only a person can check is in [ACCOUNTS_CHECKLIST.md](./ACCOUNTS_CHECKLIST.
   - `AutosignError` (`AutosignNotReadyError`, `AutosignIneligibleError`, `AutosignVaultError`)
   - `AccountMismatchError` & `WrongChainError` (both `SignerError`s), `MempoolFullError` (a `ChainError`)
   - `FeeGrantError` (with a `reason`)
-  - `RfqError` (`NoQuotesError`, `QuotesExpiredError`, `RfqRefusedError`, `RfqSetupRequiredError`, `TpSlIncompleteError`, `SettlementUncertainError`), exported from `./rfq`
 - **Paired error unions & runtime guards:** Every public action exports a deduplicated error type union and a same-named guard via `makeErrorGuard(...)`:
 
 ```ts
-export type FetchBalanceError = TimeoutError | ValidationError | GrpcTransportError
-export const FetchBalanceError = makeErrorGuard(TimeoutError, ValidationError, GrpcTransportError)
+export type ListGrantsError = TimeoutError | ValidationError | GrpcTransportError | UnexpectedResponseError
+export const ListGrantsError = makeErrorGuard(TimeoutError, ValidationError, GrpcTransportError, UnexpectedResponseError)
 ```
 
 - Every class has a literal `name`, so unions narrow with a `switch` and guards don't collapse to `never`. The writes share `TxWriteError` (`src/tx/errors.ts`), which includes `FeeGrantError`.
 
-- `packages/exceptions` (65 KB legacy error catalog) is excluded from core.
-
 ---
 
-## 13. Monorepo Integration & Phased Rollout
+## 11. Integration & Open Facts
 
-### Workspace & CI Integration
-
-- `packages/client` sits automatically inside pnpm's `packages/*` workspace glob and Turborepo pipeline.
-- Keep `"private": true` in `packages/client/package.json` until v1 is ready for npm release and npm OIDC trusted publishing is configured for `@injectivelabs/client` (prevents unintended publishes via `.github/workflows/publish.yaml`).
-- Wire `packages/client` aliases into `vitest.config.ts`, add client build/test/bundle-size checks to `.github/workflows/ci.yaml`, and add the root `AGENTS.md` pointer to `packages/client/AGENTS.md`.
-- Existing workspace packages remain 100% untouched.
+- `"private": true` stays in `package.json` until v1 is ready for npm and trusted publishing is configured, because `.github/workflows/publish.yaml` would publish it otherwise.
 - Until v1, apps in other repositories use a local link. It links `dist`, so run `build:watch` next to the app. The linked package resolves its own `viem` and `@wagmi/core`: apps that use `./accounts` or `./wagmi` should dedupe both in their bundler.
 - TypeScript consumers need `skipLibCheck`, because the declarations of `core-proto-ts-v2` have errors. The fix belongs to the proto generator.
 
-### Delivery Slices
+These facts are not confirmed yet, so don't rely on them:
 
-| Slice                                  | Scope                                                                                                                                                                                                                                                                                                                                                                           | Exit Criteria                                                                                                                                                                                                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Slice 1: Foundation + Proof**        | Scaffolding, `tsdown.config.ts`, Vitest/CI/bundle-size wiring, `createBaseClient`, immutable `.extend()`, `withSigner()`, `NetworkConfig` + `forkNetwork`, shared gRPC-web `RpcTransport`, `Paginated<T>`, `InjectiveClientError` + `makeErrorGuard`, `SequenceManager`, signers (`./viem`, `./cosmos`, `./local`), unified tx pipeline (all 4 fee modes), `bank` + `tx` scopes | End-to-end tests passing (unit + live/mocked integration), `type-check` & `lint` green, single-query & single-write bundle budgets met                                                                                                                                                        |
-| **Slice 2: Core Chain + Autosign**     | `authz`, `feegrant`, `staking`, `wasm` scopes; `@injectivelabs/client/autosign` extension (v1-compatible HKDF derivation verified against `true-current` test vectors, `memoryVault`, `indexedDbVault`, grant diff/setup/renew/revoke, grant-derived `MsgExec` routing)                                                                                                         | All chain scopes + autosign unit/integration tests passing, byte-identical v1 key derivation proof                                                                                                                                                                                            |
-| **Slice 3: Trading, Streams & Bridge** | `spot`, `derivatives`, `portfolio` scopes (human-readable defaults, internal `WeakMap` metadata cache + tick-mismatch auto-refetch, raw/explicit-market bypass, default subaccount `0`), unified async-iterable `Subscription<T>` streams, batteries-included `createClient`, `./legacy-wallet` (`fromWalletStrategy`) bridge                                                   | Full v1 scope coverage, stream reconnect/metadata tests, full-client ≤ 195 KB gzip budget met, ready for incremental adoption in `true-current`                                                                                                                                               |
-| **Slice 4: Foundations**               | `./extension` toolkit and all scopes moved to `defineExtension`, `client.network`, `signer` scope, `signWith`, `timeoutBlocks`, `endpoints.broadcast`, pinned accounts, wrong-chain and signature checks, `feeGrant` rejected for EIP-712, contract failures as `ChainError`, `MempoolFullError`, a Vitest config of the package                                                | An extension with a read, a write from a generated message, and state type-checks and runs against `dist` with public imports only; type tests for read-only and signing clients; budgets unchanged                                                                                           |
-| **Slice 5: Autosign & Fees**           | Fee grant lifecycle and `FeeGrantError`, fallback after a rejected grant, `warmUp`, `getSessionSigner`, `msgs` in `setup` and `grant`                                                                                                                                                                                                                                           | A session record written by `true-current` can be read and derives the same key; request counts of cold and warm transactions are asserted; mainnet run: setup, sponsored order, cancellation, margin, withdrawal                                                                             |
-| **Slice 6: RFQ & Referral**            | `./rfq` (server gateway, client gateway, TP/SL, experimental SignSignSettle) and `./referral`                                                                                                                                                                                                                                                                                   | Tampered gateway answers are rejected for each check of section 9; mainnet run: setup in one transaction, a trade through both gateways, TP/SL set, replaced and cancelled, each with the session and with the primary wallet; SignSignSettle where it is enabled, without blocking the slice |
-| **Slice 7: Accounts**                  | `./accounts`, `./wagmi`, optional peers                                                                                                                                                                                                                                                                                                                                         | Mocked devices sign V1 and V2 payloads that the client verifies; manual checklist on a real Ledger and a real Privy account: list, connect, reload, sign a transaction, a large batch, typed data of another chain, an EVM transaction, reject                                                |
-
-Slice 7 only needs slice 4, so it can go in parallel with 5 and 6. With 4 to 6, `true-current` can drop `MsgBroadcaster`, `Msg*` and `PrivateKey`, using `./legacy-wallet` for the primary wallet. With 7, it can drop `@injectivelabs/wallet-*` and the bridge.
-
-**Mainnet runs** are opt-in scripts with a key from the environment and small amounts. They never run in CI, print what they are about to send, and close or cancel what they opened. They are in `scripts/mainnet`, and send only with `--send`.
-
-**Trezor** is tested by QA later. Until then it is documented as untested, and it doesn't block slice 7.
-
-### To Be Checked While Building
-
-Facts, not decisions. Each can change a detail of the slice it belongs to.
-
-| Fact                                                                                                                                                 | Slice | If it is otherwise                                                                             |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------- |
-| Message types and limits of the gateway's fee grants in production (from its source: two types, 24 hours, 0.0352 INJ, reused down to 4.4M gas)       | 5     | Adjust the list of types. The gateway can return a grant that is too small for a big RFQ trade |
-| The gateways accept transactions of a primary wallet (`Prepare`, `PrepareEip712`). _The gateway's source does; the mainnet run has to confirm it_    | 6     | Leave primary wallets out of `trade` until they do                                             |
-| The service accepts TP/SL and SignSignSettle signed by a primary wallet. The contract does. _Its source does too; the mainnet run has to confirm it_ | 6     | Require the session for them                                                                   |
-| The signed RFQ methods are served over gRPC-web. `true-current` uses their HTTP twins. _Checked on mainnet and testnet: they are_                    | 6     | Use HTTP                                                                                       |
-| Other origins may call the gateways, and get their fees paid. _Checked: any origin may call them. Whether fees are paid is still open_               | 6     | Document who can use `./rfq`                                                                   |
-| Privy's `eth_signTypedData_v4` accepts Injective's domain. A comment in the legacy package says that it may not                                      | 7     | Sign the hash                                                                                  |
+| Fact                                                                                                                       | If it is otherwise               |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| The gateway's fee grants in production: two message types, 24 hours, 0.0352 INJ, reused down to 4.4M gas (from its source) | Adjust the list of message types |
+| Privy's `eth_signTypedData_v4` accepts Injective's domain. A comment in the legacy package says that it may not            | The hash is signed, as it is now |
+| Trezor signs on a real device. Only mocks were used so far                                                                 | Fix `./accounts`                 |

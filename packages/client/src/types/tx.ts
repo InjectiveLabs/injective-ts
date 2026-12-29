@@ -26,9 +26,11 @@ export type FeeGrantFeeMode = {
    */
   readonly granter?: string
   /**
-   * Sends with `feeDelegation` instead of throwing a `FeeGrantError`. Once the
+   * Sends with `feeDelegation` when the allowance can't pay: instead of throwing
+   * a `FeeGrantError`, or with a `granter`, the `ChainError` or
+   * `GrpcTransportError` of a chain that rejects its allowance. Once the
    * transaction is signed, only an `autosign` session does so, because a wallet
-   * would have to sign again. Has no effect with a `granter`. Defaults to
+   * would have to sign again. Needs a network with fee delegation. Defaults to
    * `false`.
    */
   readonly fallbackToDelegation?: boolean
@@ -219,9 +221,13 @@ export type BroadcastHandle = {
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 
-type NoOtherKeys<Given, Known> = {
-  readonly [Key in Exclude<KeyOfUnion<Given>, KeyOfUnion<Known>>]?: never
-}
+/**
+ * Not a mapped type of its own: with `Options extends StrictTxOptions<Options>`,
+ * TypeScript calls its key circular, depending on the file it checks first.
+ */
+type NoOtherKeys<Given, Known> = Partial<
+  Readonly<Record<Exclude<KeyOfUnion<Given>, KeyOfUnion<Known>>, never>>
+>
 
 type OptionOf<Options, Name extends string> = NonNullable<
   Options[Name & keyof Options]

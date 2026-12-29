@@ -26,6 +26,7 @@ import {
   sendTransaction,
 } from '@wagmi/core'
 import { catchError } from '../actions/testing.js'
+import { encodeTransfer } from '../client/testing.js'
 import { PRIMARY, createNode } from '../client/fakeNode.js'
 import {
   STORED,
@@ -166,7 +167,7 @@ describe('the connectors', () => {
       await createClient({
         ...node.options,
         signer: fromViem(wallet),
-      }).bank.send({ to: PRIMARY, denom: 'inj', amount: '1' })
+      }).tx.send(encodeTransfer({ from: PRIMARY, to: PRIMARY }))
     }
 
     expect(await connect(config, { connector })).toEqual({

@@ -1,7 +1,6 @@
 import { throwIfAborted } from './async.js'
 import { TxStage } from '../types/index.js'
 import { buildTxRaw } from '../encoding/tx.js'
-import { prepareGrantedFee } from './feeGrants.js'
 import { countInvalidation } from './chainCache.js'
 import { submitOnce, submitTxBytes } from './broadcast.js'
 import { fetchAccountInfo, DEFAULT_GAS_PRICE } from './gas.js'
@@ -9,6 +8,11 @@ import { signCosmosTx, signEip712Tx, signTypedData } from './signing.js'
 import { injectiveToEth, normalizeAddress } from '../encoding/address.js'
 import { toPayerInfo, resolvePayer, validateFeeMode } from './fee-mode.js'
 import { emit, createContent, requireGateway, reserveSequence } from './run.js'
+import {
+  isGrantRejection,
+  prepareGrantedFee,
+  prepareExplicitGranterFee,
+} from './feeGrants.js'
 import {
   findStale,
   resolveFee,
@@ -420,8 +424,15 @@ const submitGranted = async (
   account: CosmosAccount,
   feeMode: FeeGrantFeeMode,
 ): Promise<Submission> => {
+  const { granter, fallbackToDelegation } = feeMode
+
+  if (granter && fallbackToDelegation) {
+    requireGateway(run)
+  }
+
   const canDelegate = (error: unknown): boolean =>
-    feeMode.fallbackToDelegation === true && error instanceof FeeGrantError
+    fallbackToDelegation === true &&
+    (error instanceof FeeGrantError || isGrantRejection(error))
 
   const delegate = async (): Promise<Submission> => {
     throwIfAborted(run.request.signal)
@@ -436,7 +447,9 @@ const submitGranted = async (
   let granted: GrantedFee
 
   try {
-    granted = await prepareGrantedFee(run, feeMode)
+    granted = await (granter
+      ? prepareExplicitGranterFee(run, normalizeAddress(granter))
+      : prepareGrantedFee(run, feeMode))
   } catch (error) {
     if (!canDelegate(error)) {
       throw error
@@ -475,9 +488,9 @@ export const submitTransaction = async (
   }
 
   const { account } = run
-  const { granter } = feeMode
+  const { granter, fallbackToDelegation } = feeMode
 
-  return granter || account.type === 'eip712'
+  return (granter && !fallbackToDelegation) || account.type === 'eip712'
     ? {
         txHash: await submitPaid(run, {
           type: 'direct',

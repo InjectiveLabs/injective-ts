@@ -51,41 +51,13 @@ export default defineConfig({
         __dirname,
         'packages/client/src/actions/authz/index.ts',
       ),
-      '@injectivelabs/client/actions/bank': join(
-        __dirname,
-        'packages/client/src/actions/bank/index.ts',
-      ),
-      '@injectivelabs/client/actions/derivatives': join(
-        __dirname,
-        'packages/client/src/actions/derivatives/index.ts',
-      ),
-      '@injectivelabs/client/actions/feegrant': join(
-        __dirname,
-        'packages/client/src/actions/feegrant/index.ts',
-      ),
-      '@injectivelabs/client/actions/portfolio': join(
-        __dirname,
-        'packages/client/src/actions/portfolio/index.ts',
-      ),
       '@injectivelabs/client/actions/signer': join(
         __dirname,
         'packages/client/src/actions/signer/index.ts',
       ),
-      '@injectivelabs/client/actions/spot': join(
-        __dirname,
-        'packages/client/src/actions/spot/index.ts',
-      ),
-      '@injectivelabs/client/actions/staking': join(
-        __dirname,
-        'packages/client/src/actions/staking/index.ts',
-      ),
       '@injectivelabs/client/actions/tx': join(
         __dirname,
         'packages/client/src/actions/tx/index.ts',
-      ),
-      '@injectivelabs/client/actions/wasm': join(
-        __dirname,
-        'packages/client/src/actions/wasm/index.ts',
       ),
       '@injectivelabs/client/actions': join(
         __dirname,
@@ -106,14 +78,6 @@ export default defineConfig({
       '@injectivelabs/client/wagmi': join(
         __dirname,
         'packages/client/src/wagmi/index.ts',
-      ),
-      '@injectivelabs/client/referral': join(
-        __dirname,
-        'packages/client/src/referral/index.ts',
-      ),
-      '@injectivelabs/client/rfq': join(
-        __dirname,
-        'packages/client/src/rfq/index.ts',
       ),
       '@injectivelabs/client/encoding': join(
         __dirname,

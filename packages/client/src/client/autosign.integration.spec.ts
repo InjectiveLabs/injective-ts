@@ -1,18 +1,13 @@
 import { bech32 } from '@scure/base'
+import { tx, authz } from '@injectivelabs/client/actions'
 import { it, vi, expect, describe, afterEach } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { ethToInjective } from '@injectivelabs/client/encoding'
+import { encodeProtoMsg } from '@injectivelabs/client/extension'
 import { autosign, memoryVault } from '@injectivelabs/client/autosign'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
-import {
-  tx,
-  bank,
-  wasm,
-  authz,
-  staking,
-  feegrant,
-} from '@injectivelabs/client/actions'
+import { MsgGrantAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
 import {
   forkNetwork,
@@ -21,6 +16,7 @@ import {
   AutosignNotReadyError,
   AutosignIneligibleError,
 } from '@injectivelabs/client'
+import { encodeTransfer } from './testing.js'
 import {
   HEIGHT,
   PRIMARY,
@@ -49,7 +45,30 @@ const VALIDATOR = bech32.encode(
   bech32.toWords(new Uint8Array(20).fill(2)),
 )
 
-const TRANSFER = { to: RECIPIENT, amount: '1.5', denom: 'inj' }
+const TRANSFER = encodeTransfer({ from: PRIMARY, to: RECIPIENT })
+const DELEGATION = encodeProtoMsg({
+  type: MsgDelegate,
+  message: {
+    delegatorAddress: PRIMARY,
+    validatorAddress: VALIDATOR,
+    amount: { denom: 'inj', amount: '2' },
+  },
+})
+const SWAP = encodeProtoMsg({
+  type: MsgExecuteContractCompat,
+  message: {
+    funds: '0',
+    sender: PRIMARY,
+    contract: CONTRACT,
+    msg: '{"swap":{}}',
+  },
+})
+
+const encodeAllowance = (grantee: string) =>
+  encodeProtoMsg({
+    type: MsgGrantAllowance,
+    message: { grantee, granter: PRIMARY },
+  })
 
 const GRANTS: AutosignOptions['grants'] = [
   { authorization: { type: 'generic', msgTypeUrl: MSG_SEND } },
@@ -73,11 +92,7 @@ const connect = (
 ) =>
   createBaseClient(options)
     .extend(tx())
-    .extend(bank())
     .extend(authz())
-    .extend(feegrant())
-    .extend(staking())
-    .extend(wasm())
     .extend(autosign({ grants: GRANTS, ...autosignOptions }))
 
 describe('the chain scopes with autosign', () => {
@@ -112,16 +127,13 @@ describe('the chain scopes with autosign', () => {
       GRANTS.map(({ authorization }) => authorization),
     )
 
-    await client.feegrant.grant({
-      grantee: sessionAddress,
-      allowance: { type: 'basic' },
-    })
+    await client.tx.send(encodeAllowance(sessionAddress))
 
     expect(toTypeUrls(node.last().msgs)).toEqual([GRANT_ALLOWANCE])
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
     expect(primary.signTypedData).toHaveBeenCalledTimes(3)
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
 
     const sent = decodeExec(node.last())
 
@@ -130,10 +142,10 @@ describe('the chain scopes with autosign', () => {
     expect(MsgSend.fromBinary(sent.msgs[0]!.value)).toEqual({
       fromAddress: PRIMARY,
       toAddress: RECIPIENT,
-      amount: [{ denom: 'inj', amount: '1500000000000000000' }],
+      amount: [{ denom: 'inj', amount: '1' }],
     })
 
-    await client.wasm.execute({ contract: CONTRACT, msg: { swap: {} } })
+    await client.tx.send(SWAP)
 
     const executed = decodeExec(node.last())
 
@@ -156,13 +168,13 @@ describe('the chain scopes with autosign', () => {
 
     expect(primary.signTypedData).toHaveBeenCalledTimes(3)
 
-    await client.staking.delegate({ validator: VALIDATOR, amount: '2' })
+    await client.tx.send(DELEGATION)
 
     expect(toTypeUrls(node.last().msgs)).toEqual([MSG_DELEGATE])
     expect(MsgDelegate.fromBinary(node.last().msgs[0]!.value)).toEqual({
       delegatorAddress: PRIMARY,
       validatorAddress: VALIDATOR,
-      amount: { denom: 'inj', amount: '2000000000000000000' },
+      amount: { denom: 'inj', amount: '2' },
     })
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
     expect(primary.signTypedData).toHaveBeenCalledTimes(4)
@@ -178,7 +190,7 @@ describe('the chain scopes with autosign', () => {
       needsSetup: true,
     })
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
 
     expect(toTypeUrls(node.last().msgs)).toEqual([MSG_SEND])
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
@@ -197,7 +209,7 @@ describe('the chain scopes with autosign', () => {
     expect(node.accepted).toHaveLength(1)
     expect(node.grants.size).toBe(2)
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
 
     expect(toTypeUrls(node.last().msgs)).toEqual([MSG_SEND])
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
@@ -205,7 +217,7 @@ describe('the chain scopes with autosign', () => {
     expect(await client.autosign.setup()).toEqual({ sessionAddress })
     expect(node.accepted).toHaveLength(2)
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
 
     expect(decodeExec(node.last()).grantee).toBe(sessionAddress)
     expect(isSignedDirectly(node.last())).toBe(true)
@@ -218,8 +230,8 @@ describe('the chain scopes with autosign', () => {
     }).withSigner(fromPrivateKey(PRIVATE_KEY))
     const { sessionAddress } = await client.autosign.setup()
 
-    await client.bank.send(TRANSFER)
-    await client.staking.delegate({ validator: VALIDATOR, amount: 1n })
+    await client.tx.send(TRANSFER)
+    await client.tx.send(DELEGATION)
 
     expect(node.accepted.map(({ signedBy }) => signedBy)).toEqual([
       PRIMARY,
@@ -239,17 +251,14 @@ describe('signWith', () => {
     }).withSigner(primary.wallet)
     const { sessionAddress } = await client.autosign.setup()
 
-    await client.feegrant.grant({
-      grantee: sessionAddress,
-      allowance: { type: 'basic' },
-    })
-    await client.bank.send(TRANSFER, { signWith: 'wallet' })
+    await client.tx.send(encodeAllowance(sessionAddress))
+    await client.tx.send(TRANSFER, { signWith: 'wallet' })
 
     expect(toTypeUrls(node.last().msgs)).toEqual([MSG_SEND])
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
     expect(node.last().feeGranter).toBe('')
 
-    await client.bank.send(TRANSFER, { signWith: 'session' })
+    await client.tx.send(TRANSFER, { signWith: 'session' })
 
     expect(decodeExec(node.last()).grantee).toBe(sessionAddress)
     expect(isSignedDirectly(node.last())).toBe(true)
@@ -260,16 +269,14 @@ describe('signWith', () => {
     const node = createNode()
     const primary = createWallet()
     const client = connect(node).withSigner(primary.wallet)
-    const delegation = { validator: VALIDATOR, amount: '2' }
-    const msg = await client.staking.prepareDelegate(delegation)
     const catchError = (promise: Promise<unknown>): Promise<unknown> =>
       promise.then(
         () => expect.unreachable('Expected a rejection'),
         (error: unknown) => error,
       )
     const attempt = () => [
-      client.staking.delegate(delegation, { signWith: 'session' }),
-      client.tx.simulate(msg, { signWith: 'session' }),
+      client.tx.send(DELEGATION, { signWith: 'session' }),
+      client.tx.simulate(DELEGATION, { signWith: 'session' }),
     ]
 
     for (const error of await Promise.all(attempt().map(catchError))) {
@@ -297,10 +304,7 @@ describe('signWith', () => {
       primary.wallet,
     )
 
-    await client.staking.delegate(
-      { validator: VALIDATOR, amount: '2' },
-      { signWith: 'wallet' },
-    )
+    await client.tx.send(DELEGATION, { signWith: 'wallet' })
 
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
   })
@@ -456,22 +460,22 @@ describe('the requests of a transaction', () => {
   it('are five when it is cold, and two after that', async () => {
     const { node, client, countCalls } = await prepare()
 
-    expect(
-      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
-    ).toEqual([
-      'BroadcastTx',
-      'GetEipBaseFee',
-      'GranterGrants',
-      'PrepareTxPrerequisites',
-      'Simulate',
-    ])
+    expect(await countCalls(() => client.tx.send(TRANSFER, BROADCAST))).toEqual(
+      [
+        'BroadcastTx',
+        'GetEipBaseFee',
+        'GranterGrants',
+        'PrepareTxPrerequisites',
+        'Simulate',
+      ],
+    )
     expect(node.last().feeGranter).toBe(SPONSOR)
-    expect(
-      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
-    ).toEqual(['BroadcastTx', 'Simulate'])
-    expect(
-      await countCalls(() => client.bank.send(TRANSFER, FIXED_GAS)),
-    ).toEqual(['BroadcastTx'])
+    expect(await countCalls(() => client.tx.send(TRANSFER, BROADCAST))).toEqual(
+      ['BroadcastTx', 'Simulate'],
+    )
+    expect(await countCalls(() => client.tx.send(TRANSFER, FIXED_GAS))).toEqual(
+      ['BroadcastTx'],
+    )
   })
 
   it('are two after a warm-up, and one with a fixed gas limit', async () => {
@@ -482,16 +486,16 @@ describe('the requests of a transaction', () => {
       'GranterGrants',
       'PrepareTxPrerequisites',
     ])
-    expect(
-      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
-    ).toEqual(['BroadcastTx', 'Simulate'])
+    expect(await countCalls(() => client.tx.send(TRANSFER, BROADCAST))).toEqual(
+      ['BroadcastTx', 'Simulate'],
+    )
 
     vi.setSystemTime(Date.now() + 60_000)
     await client.autosign.warmUp()
 
-    expect(
-      await countCalls(() => client.bank.send(TRANSFER, FIXED_GAS)),
-    ).toEqual(['BroadcastTx'])
+    expect(await countCalls(() => client.tx.send(TRANSFER, FIXED_GAS))).toEqual(
+      ['BroadcastTx'],
+    )
     expect(node.last().feeGranter).toBe(SPONSOR)
     expect(isSignedDirectly(node.last())).toBe(true)
   })
@@ -499,10 +503,10 @@ describe('the requests of a transaction', () => {
   it('do not read the grants again after a simulation', async () => {
     const { client, countCalls } = await prepare()
 
-    await client.tx.simulate(await client.bank.prepareSend(TRANSFER))
+    await client.tx.simulate(TRANSFER)
 
     expect(
-      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
+      await countCalls(() => client.tx.send(TRANSFER, BROADCAST)),
     ).not.toContain('GranterGrants')
   })
 })

@@ -37,9 +37,7 @@ import {
 } from './time.js'
 import {
   buildTxRaw,
-  parseUnits,
   buildTxBody,
-  formatUnits,
   buildSignDoc,
   isEvmAddress,
   buildAuthInfo,
@@ -56,7 +54,6 @@ import {
   serializeStdSignDoc,
   buildEip712V1TypedData,
   buildEip712V2TypedData,
-  normalizeDecimalString,
   recoverTypedDataPubKey,
   computeDirectSignDigest,
   pubKeyToInjectiveAddress,
@@ -165,58 +162,6 @@ describe('addresses', () => {
     expect(isEvmAddress(address)).toBe(false)
     expect(isInjectiveAddress(address)).toBe(false)
     expect(() => normalizeAddress(address)).toThrow(ValidationError)
-  })
-})
-
-describe('decimals', () => {
-  it.each([
-    ['1.5', 18, 1500000000000000000n],
-    ['0.000000000000000001', 18, 1n],
-    [
-      '123456789012345678901234567890.123456',
-      6,
-      123456789012345678901234567890123456n,
-    ],
-    ['-1.5', 1, -15n],
-    ['.5', 1, 5n],
-    ['1.500', 1, 15n],
-    ['007', 0, 7n],
-    ['0', 0, 0n],
-  ])('parses %s with %i decimals', (value, decimals, expected) => {
-    expect(parseUnits(value, decimals)).toBe(expected)
-  })
-
-  it.each(['', '.', '-', '1e18', '1,5', ' 1', '0x1', 'NaN', '1.2.3'])(
-    'rejects %j',
-    (value) => {
-      expect(() => parseUnits(value, 18)).toThrow(ValidationError)
-      expect(() => normalizeDecimalString(value)).toThrow(ValidationError)
-    },
-  )
-
-  it('only loses digits when asked to', () => {
-    expect(() => parseUnits('1.25', 1)).toThrow(ValidationError)
-    expect(parseUnits('1.25', 1, { rounding: 'down' })).toBe(12n)
-    expect(parseUnits('1.21', 1, { rounding: 'up' })).toBe(13n)
-    expect(parseUnits('1.25', 1, { rounding: 'half-up' })).toBe(13n)
-    expect(parseUnits('1.249', 1, { rounding: 'half-up' })).toBe(12n)
-    expect(parseUnits('-1.25', 1, { rounding: 'half-up' })).toBe(-13n)
-    expect(parseUnits('0.9', 0, { rounding: 'half-up' })).toBe(1n)
-  })
-
-  it('formats units', () => {
-    expect(formatUnits(1500000000000000000n, 18)).toBe('1.5')
-    expect(formatUnits(1n, 18)).toBe('0.000000000000000001')
-    expect(formatUnits(-15n, 1)).toBe('-1.5')
-    expect(formatUnits(100n, 0)).toBe('100')
-    expect(formatUnits(0n, 18)).toBe('0')
-    expect(() => formatUnits(1n, 1.5)).toThrow(ValidationError)
-  })
-
-  it('normalizes decimal strings', () => {
-    expect(normalizeDecimalString('+01.50')).toBe('1.5')
-    expect(normalizeDecimalString('-0.00')).toBe('0')
-    expect(normalizeDecimalString('.5')).toBe('0.5')
   })
 })
 

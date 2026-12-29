@@ -1,14 +1,34 @@
+import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import { encodeProtoMsg } from '../encoding/encodeProtoMsg.js'
 import type { IMessageType } from '@protobuf-ts/runtime'
 import type { MethodInfo, ServiceInfo } from '@protobuf-ts/runtime-rpc'
+import type { EncodedMsg } from '../types/index.js'
 import type { RpcHandler } from '../actions/testing.js'
 
 export type RpcHandlers = Record<string, RpcHandler>
 
-export type StreamHandler = (
-  request: any,
-  send: (message: object) => void,
-  signal: AbortSignal | null | undefined,
-) => void
+/** A message that every kind of signer can sign, of an account to another. */
+export const encodeTransfer = ({
+  to,
+  from,
+  amount = '1',
+  denom = 'inj',
+}: {
+  readonly to: string
+  readonly from: string
+  readonly amount?: string
+  readonly denom?: string
+}): EncodedMsg =>
+  encodeProtoMsg({
+    type: MsgSend,
+    eip712V1FieldTypes: {},
+    aminoType: 'cosmos-sdk/MsgSend',
+    message: {
+      toAddress: to,
+      fromAddress: from,
+      amount: [{ denom, amount }],
+    },
+  })
 
 class StatusError extends Error {
   readonly status: number
@@ -64,10 +84,8 @@ export const createGrpcWebFetch = ({
   endpoint,
   handlers,
   services,
-  streams = {},
 }: {
   readonly endpoint: string
-  readonly streams?: Record<string, StreamHandler>
   readonly handlers: RpcHandlers
   readonly services: readonly ServiceInfo[]
   readonly onCall?: (method: string, headers: Headers) => void
@@ -95,28 +113,6 @@ export const createGrpcWebFetch = ({
     )
   }
 
-  const openStream = (
-    { I, O }: MethodInfo,
-    handler: StreamHandler,
-    { body, signal }: RequestInit,
-  ): Response =>
-    new Response(
-      new ReadableStream({
-        start: (controller) => {
-          signal?.addEventListener('abort', () =>
-            controller.error(signal.reason),
-          )
-          handler(
-            readRequest(I, String(body)),
-            (message) =>
-              controller.enqueue(frame(0, O.toBinary(O.create(message)))),
-            signal,
-          )
-        },
-      }),
-      { headers: HEADERS },
-    )
-
   return async (input, init = {}) => {
     const { origin, pathname } = new URL(String(input))
 
@@ -125,13 +121,6 @@ export const createGrpcWebFetch = ({
     }
 
     onCall?.(pathname.split('/').at(-1)!, new Headers(init.headers))
-
-    const streamed = methods.get(pathname)
-    const stream = streamed && streams[streamed.name]
-
-    if (stream) {
-      return openStream(streamed, stream, init)
-    }
 
     try {
       const message = await answer(pathname, String(init.body))

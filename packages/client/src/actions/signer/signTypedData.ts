@@ -11,6 +11,7 @@ import type {
   Hex,
   TypedData,
   InjectiveAddress,
+  Eip712TypedDataField,
   SigningClientContext,
 } from '../../types/index.js'
 
@@ -31,10 +32,24 @@ const createTypedDataSchema = () =>
     domain: createRecordSchema(),
     message: createRecordSchema(),
     types: v.objectWithRest(
-      { EIP712Domain: createFieldsSchema() },
+      { EIP712Domain: v.optional(createFieldsSchema()) },
       createFieldsSchema(),
     ),
   })
+
+/** In the order of EIP-712, which is part of the hash. */
+const DOMAIN_FIELDS: readonly Eip712TypedDataField[] = [
+  { name: 'name', type: 'string' },
+  { name: 'version', type: 'string' },
+  { name: 'chainId', type: 'uint256' },
+  { name: 'verifyingContract', type: 'address' },
+  { name: 'salt', type: 'bytes32' },
+]
+
+const deriveDomainFields = (
+  domain: TypedData['domain'],
+): readonly Eip712TypedDataField[] =>
+  DOMAIN_FIELDS.filter(({ name }) => domain[name] != null)
 
 export type SignTypedDataError = SignError
 
@@ -65,8 +80,10 @@ const toJsonRecord = (value: object): Record<string, unknown> =>
 
 /**
  * Signs EIP-712 typed data that is not a transaction, of any domain and chain.
- * `types` must include `EIP712Domain`. Nothing is sent. Cosmos signers can't sign
- * it, which is a `ValidationError`, but their session can.
+ * Without `types.EIP712Domain`, it is derived from the standard fields of
+ * `domain`. Pass it when the domain has other fields, types or another order.
+ * Nothing is sent. Cosmos signers can't sign it, which is a `ValidationError`, but
+ * their session can.
  *
  * A signature of another account than the signer's is an `AccountMismatchError`,
  * also when a smart account made it.
@@ -76,10 +93,7 @@ const toJsonRecord = (value: object): Record<string, unknown> =>
  * const { address, signature } = await signTypedData(client, {
  *   primaryType: 'Login',
  *   domain: { name: 'My App' },
- *   types: {
- *     Login: [{ name: 'nonce', type: 'uint256' }],
- *     EIP712Domain: [{ name: 'name', type: 'string' }],
- *   },
+ *   types: { Login: [{ name: 'nonce', type: 'uint256' }] },
  *   message: { nonce: 1n },
  * })
  * ```
@@ -99,7 +113,10 @@ export const signTypedData = async (
   assertSignOptions(options)
 
   const payload: TypedData = {
-    types,
+    types: {
+      ...types,
+      EIP712Domain: types.EIP712Domain ?? deriveDomainFields(domain),
+    },
     primaryType,
     domain: toJsonRecord(domain),
     message: toJsonRecord(message),

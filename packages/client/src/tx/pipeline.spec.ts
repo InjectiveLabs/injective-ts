@@ -1449,6 +1449,98 @@ describe('fee grants', () => {
       BroadcastCosmosTx: () => ({ txHash: 'ab'.repeat(32) }),
     })
 
+  const execMsg = (): EncodedMsg => ({
+    value: new Uint8Array(),
+    typeUrl: '/cosmos.authz.v1beta1.MsgExec',
+  })
+  const grantOf = (overrides: object = {}) => ({
+    feeGrant: {
+      revision: 'a',
+      granterAddress: GRANTER.address,
+      granteeAddress: USER.address,
+      expiresAtMs: String(Date.now() + 3_600_000),
+      allowedMessages: ['/cosmos.authz.v1beta1.MsgExec'],
+      ...overrides,
+    },
+  })
+  const limitedTo = (amount: bigint) => ({
+    spendLimit: { denom: 'inj', amount: amount.toString() },
+  })
+
+  const createSponsored = ({
+    signer = directSigner(),
+    chain = createChain(),
+    isSession = false,
+  }: {
+    readonly chain?: Chain
+    readonly signer?: Signer
+    readonly isSession?: boolean
+  } = {}) => {
+    const answer = { current: grantOf() as object }
+    const gateway = createTransport({
+      PrepareTxPrerequisites: () => ({
+        schemaVersion: '1',
+        ...answer.current,
+      }),
+      GetFeePayer: () => ({
+        feePayerPubKey: { key: bytesToHex(PAYER.pubKey) },
+      }),
+      BroadcastCosmosTx: () => ({ txHash: 'ab'.repeat(32) }),
+    })
+    const { [CLIENT_INTERNAL]: internals } = createContext(
+      chain,
+      signer,
+      gateway.transport,
+    )
+    const context: TxContext = {
+      [CLIENT_INTERNAL]: {
+        ...internals,
+        txRouter: async (route) => ({ ...route, isSession }),
+      },
+    }
+    const send = (
+      feeMode: Partial<FeeGrantFeeMode> = {},
+      options: ExecuteTxOptions = FIXED,
+      msgs = [execMsg()],
+    ) =>
+      executeTransaction(context, msgs, {
+        ...options,
+        confirm: 'broadcast',
+        feeMode: { type: 'feeGrant', ...feeMode },
+      })
+
+    return {
+      send,
+      chain,
+      answer,
+      gateway,
+      context,
+      asked: () => gateway.count('PrepareTxPrerequisites'),
+      delegated: () => gateway.count('BroadcastCosmosTx'),
+      failGateway: () => {
+        gateway.handlers.PrepareTxPrerequisites = () => {
+          throw new RpcError('down', 'INVALID_ARGUMENT')
+        }
+      },
+      rejectNext: (codespace: string, code: number) => {
+        const { BroadcastTx } = chain.handlers
+
+        chain.handlers.BroadcastTx = ({ txBytes }) => {
+          chain.handlers.BroadcastTx = BroadcastTx!
+
+          return {
+            txResponse: {
+              code,
+              codespace,
+              rawLog: 'rejected',
+              txhash: computeTxHash(txBytes),
+            },
+          }
+        }
+      },
+    }
+  }
+
   it('uses the given granter', async () => {
     const chain = createChain()
     const feeMode = { type: 'feeGrant', granter: GRANTER.address } as const
@@ -1461,6 +1553,151 @@ describe('fee grants', () => {
     expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
   })
 
+  describe('with a granter', () => {
+    const FALLBACK = {
+      granter: GRANTER.address,
+      fallbackToDelegation: true,
+    } as const
+
+    it.each([
+      ['sdk', 38],
+      ['feegrant', 2],
+    ] as const)(
+      'has a session send once more, with delegation, after %s %i',
+      async (codespace, code) => {
+        const signer = directSigner()
+        const { send, asked, chain, gateway, rejectNext, delegated } =
+          createSponsored({ signer, isSession: true })
+
+        rejectNext(codespace, code)
+
+        const { txHash } = await send(FALLBACK)
+
+        expect(txHash).toBe('AB'.repeat(32))
+        expect(
+          feeOf(decodeTx(chain.find('BroadcastTx').txBytes)),
+        ).toMatchObject({ payer: '', granter: GRANTER.address })
+        expect(
+          feeOf(decodeTx(gateway.find('BroadcastCosmosTx').tx)),
+        ).toMatchObject({ granter: '', payer: PAYER.address })
+        expect(signer.signDirect).toHaveBeenCalledTimes(2)
+        expect(chain.count('BroadcastTx')).toBe(1)
+        expect(delegated()).toBe(1)
+        expect(asked()).toBe(0)
+      },
+    )
+
+    it('sends nothing more when the grant pays', async () => {
+      const { send, chain, delegated } = createSponsored({ isSession: true })
+
+      await send(FALLBACK)
+
+      expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
+      expect(delegated()).toBe(0)
+    })
+
+    it.each([false, undefined])(
+      'throws the rejection when `fallbackToDelegation` is %s',
+      async (fallbackToDelegation) => {
+        const { send, chain, delegated, rejectNext } = createSponsored({
+          isSession: true,
+        })
+
+        rejectNext('sdk', 38)
+
+        expect(
+          await catchError(send({ ...FALLBACK, fallbackToDelegation })),
+        ).toMatchObject({ code: 38, codespace: 'sdk', name: 'ChainError' })
+        expect(chain.count('BroadcastTx')).toBe(1)
+        expect(delegated()).toBe(0)
+      },
+    )
+
+    it('never delegates what the node rejected for another reason', async () => {
+      const { send, chain, delegated, rejectNext } = createSponsored({
+        isSession: true,
+      })
+
+      rejectNext('sdk', 11)
+
+      expect(await catchError(send(FALLBACK))).toMatchObject({
+        code: 11,
+        name: 'ChainError',
+      })
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(0)
+    })
+
+    it('never sends again what may have been sent', async () => {
+      const { send, chain, delegated } = createSponsored({ isSession: true })
+
+      chain.handlers.BroadcastTx = () => {
+        throw new RpcError('fee limit exceeded', 'UNAVAILABLE')
+      }
+
+      expect(await catchError(send(FALLBACK))).toBeInstanceOf(
+        AmbiguousBroadcastError,
+      )
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(0)
+    })
+
+    it('does not ask a wallet to sign twice', async () => {
+      const signer = directSigner()
+      const { send, delegated, rejectNext } = createSponsored({ signer })
+
+      rejectNext('sdk', 38)
+
+      expect(await catchError(send(FALLBACK))).toMatchObject({
+        code: 38,
+        codespace: 'sdk',
+        name: 'ChainError',
+      })
+      expect(signer.signDirect).toHaveBeenCalledOnce()
+      expect(delegated()).toBe(0)
+    })
+
+    it('has a wallet delegate when the simulation rejects the grant', async () => {
+      const signer = directSigner()
+      const { send, chain, delegated } = createSponsored({ signer })
+
+      chain.handlers.Simulate = ({ txBytes }) => {
+        if (decodeTx(txBytes).authInfo.fee?.granter) {
+          throw new RpcError(
+            encodeURIComponent('fee-grant not found: not found'),
+            'UNKNOWN',
+          )
+        }
+
+        return { gasInfo: { gasUsed: GAS_USED } }
+      }
+
+      await catchError(send({ granter: GRANTER.address }, {}))
+      expect(delegated()).toBe(0)
+
+      await send(FALLBACK, {})
+      expect(signer.signDirect).toHaveBeenCalledOnce()
+      expect(chain.count('BroadcastTx')).toBe(0)
+      expect(delegated()).toBe(1)
+    })
+
+    it('needs a gateway to fall back to, before anything is signed', async () => {
+      const chain = createChain()
+      const signer = directSigner()
+
+      expect(
+        await catchError(
+          executeTransaction(createContext(chain, signer), MSGS, {
+            ...FIXED,
+            feeMode: { type: 'feeGrant', ...FALLBACK },
+          }),
+        ),
+      ).toBeInstanceOf(ValidationError)
+      expect(signer.signDirect).not.toHaveBeenCalled()
+      expect(chain.count('BroadcastTx')).toBe(0)
+    })
+  })
+
   describe('without a granter', () => {
     const FEE = 200_000n
     const REJECTIONS = [
@@ -1470,98 +1707,6 @@ describe('fee grants', () => {
       ['feegrant', 3],
       ['feegrant', 7],
     ] as const
-
-    const execMsg = (): EncodedMsg => ({
-      value: new Uint8Array(),
-      typeUrl: '/cosmos.authz.v1beta1.MsgExec',
-    })
-    const grantOf = (overrides: object = {}) => ({
-      feeGrant: {
-        revision: 'a',
-        granterAddress: GRANTER.address,
-        granteeAddress: USER.address,
-        expiresAtMs: String(Date.now() + 3_600_000),
-        allowedMessages: ['/cosmos.authz.v1beta1.MsgExec'],
-        ...overrides,
-      },
-    })
-    const limitedTo = (amount: bigint) => ({
-      spendLimit: { denom: 'inj', amount: amount.toString() },
-    })
-
-    const createSponsored = ({
-      signer = directSigner(),
-      chain = createChain(),
-      isSession = false,
-    }: {
-      readonly chain?: Chain
-      readonly signer?: Signer
-      readonly isSession?: boolean
-    } = {}) => {
-      const answer = { current: grantOf() as object }
-      const gateway = createTransport({
-        PrepareTxPrerequisites: () => ({
-          schemaVersion: '1',
-          ...answer.current,
-        }),
-        GetFeePayer: () => ({
-          feePayerPubKey: { key: bytesToHex(PAYER.pubKey) },
-        }),
-        BroadcastCosmosTx: () => ({ txHash: 'ab'.repeat(32) }),
-      })
-      const { [CLIENT_INTERNAL]: internals } = createContext(
-        chain,
-        signer,
-        gateway.transport,
-      )
-      const context: TxContext = {
-        [CLIENT_INTERNAL]: {
-          ...internals,
-          txRouter: async (route) => ({ ...route, isSession }),
-        },
-      }
-      const send = (
-        feeMode: Partial<FeeGrantFeeMode> = {},
-        options: ExecuteTxOptions = FIXED,
-        msgs = [execMsg()],
-      ) =>
-        executeTransaction(context, msgs, {
-          ...options,
-          confirm: 'broadcast',
-          feeMode: { type: 'feeGrant', ...feeMode },
-        })
-
-      return {
-        send,
-        chain,
-        answer,
-        gateway,
-        context,
-        asked: () => gateway.count('PrepareTxPrerequisites'),
-        delegated: () => gateway.count('BroadcastCosmosTx'),
-        failGateway: () => {
-          gateway.handlers.PrepareTxPrerequisites = () => {
-            throw new RpcError('down', 'INVALID_ARGUMENT')
-          }
-        },
-        rejectNext: (codespace: string, code: number) => {
-          const { BroadcastTx } = chain.handlers
-
-          chain.handlers.BroadcastTx = ({ txBytes }) => {
-            chain.handlers.BroadcastTx = BroadcastTx!
-
-            return {
-              txResponse: {
-                code,
-                codespace,
-                rawLog: 'rejected',
-                txhash: computeTxHash(txBytes),
-              },
-            }
-          }
-        },
-      }
-    }
 
     it('waits until the gateway created one', async () => {
       const { send, chain, answer, gateway } = createSponsored()

@@ -1,8 +1,8 @@
 import { keccak_256 } from '@noble/hashes/sha3'
 import { concatBytes, utf8ToBytes } from '@noble/hashes/utils'
 import { hexToBytes } from './hex.js'
+import { toAminoMsg } from './amino.js'
 import { isRecord } from './isRecord.js'
-import { toAminoMsgs } from './amino.js'
 import { stringifyGoJson } from './json.js'
 import { invalid } from '../errors/index.js'
 import { recoverPubKey } from './signature.js'
@@ -144,8 +144,15 @@ const cannotInfer = (name: string): ValidationError =>
     `The EIP-712 V1 type of "${name}" can't be inferred. Pass msgTypes or use V2`,
   )
 
-const isSameShape = (a: Eip712Types, b: Eip712Types): boolean =>
-  JSON.stringify(a) === JSON.stringify(b)
+/** The order of the types does not matter, unlike that of their fields. */
+const isSameShape = (a: Eip712Types, b: Eip712Types): boolean => {
+  const names = Object.keys(a)
+
+  return (
+    names.length === Object.keys(b).length &&
+    names.every((name) => JSON.stringify(a[name]) === JSON.stringify(b[name]))
+  )
+}
 
 const inferV1Types = (
   value: Record<string, unknown>,
@@ -198,14 +205,29 @@ const inferV1Types = (
   return { [typeName]: fields, ...nestedTypes }
 }
 
-const inferV1MsgTypes = (
-  msgs: readonly EncodedMsg[],
-  aminoMsgs: readonly AminoMsg[],
-): Eip712Types => {
-  const [types = { MsgValue: [] }, ...otherTypes] = aminoMsgs.map(
-    ({ value }, index) =>
-      inferV1Types(value, 'MsgValue', msgs[index]?.eip712V1FieldTypes),
-  )
+export const toEip712V1Msg = (msg: EncodedMsg, path = ''): AminoMsg =>
+  msg.toEip712?.() ?? toAminoMsg(msg, path)
+
+export const toV1MsgTypes = (msgs: readonly EncodedMsg[]): Eip712Types => {
+  const [types = { MsgValue: [] }, ...otherTypes] = msgs.map((msg, index) => {
+    if (msg.toEip712Types) {
+      try {
+        return msg.toEip712Types()
+      } catch (error) {
+        throw invalid(
+          `msgs.${index}`,
+          error instanceof Error ? error.message : String(error),
+          error,
+        )
+      }
+    }
+
+    return inferV1Types(
+      toEip712V1Msg(msg, `msgs.${index}`).value,
+      'MsgValue',
+      msg.eip712V1FieldTypes,
+    )
+  })
 
   otherTypes.forEach((other, index) => {
     if (!isSameShape(other, types)) {
@@ -217,6 +239,50 @@ const inferV1MsgTypes = (
   })
 
   return types
+}
+
+const NESTED_VALUE = 'TypeMsgsValue'
+
+/**
+ * The V1 types of a `MsgExec`. The chain names the types of a nested message by
+ * the path of their field, e.g. `TypeOrder` is `TypeMsgsValueOrder` there.
+ */
+export const toExecV1Types = (msgs: readonly EncodedMsg[]): Eip712Types => {
+  const types = toV1MsgTypes(msgs)
+  const rename = (name: string): string =>
+    name === 'MsgValue'
+      ? NESTED_VALUE
+      : `${NESTED_VALUE}${name.replace(/^Type/, '')}`
+  const renameField = ({
+    name,
+    type,
+  }: Eip712TypedDataField): Eip712TypedDataField => {
+    const element = elementType(type)
+
+    return {
+      name,
+      type: types[element]
+        ? `${rename(element)}${type.slice(element.length)}`
+        : type,
+    }
+  }
+
+  return {
+    MsgValue: [
+      { name: 'grantee', type: 'string' },
+      { name: 'msgs', type: 'TypeMsgs[]' },
+    ],
+    TypeMsgs: [
+      { name: 'type', type: 'string' },
+      { name: 'value', type: NESTED_VALUE },
+    ],
+    ...Object.fromEntries(
+      Object.entries(types).map(([name, fields]) => [
+        rename(name),
+        fields.map(renameField),
+      ]),
+    ),
+  }
 }
 
 export const assertEip712V1Support = (msgs: readonly EncodedMsg[]): void => {
@@ -255,7 +321,9 @@ export const buildEip712V1TypedData = ({
 
   assertEip712V1Support(msgs)
 
-  const aminoMsgs = toAminoMsgs(msgs)
+  const aminoMsgs = msgs.map((msg, index) =>
+    toEip712V1Msg(msg, `msgs.${index}`),
+  )
 
   return {
     types: {
@@ -282,7 +350,7 @@ export const buildEip712V1TypedData = ({
         { name: 'type', type: 'string' },
         { name: 'value', type: 'MsgValue' },
       ],
-      ...(msgTypes ?? inferV1MsgTypes(msgs, aminoMsgs)),
+      ...(msgTypes ?? toV1MsgTypes(msgs)),
     },
     primaryType: 'Tx',
     domain: {

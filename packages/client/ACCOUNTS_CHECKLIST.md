@@ -19,7 +19,7 @@ Do every signature with `eip712Version` `v2`, and step 4 with `v1` as well.
 1. **List** (not Privy): read two pages of each kind of `derivationPaths`. The addresses are those that Ledger Live or Trezor Suite shows.
 2. **Connect** one of the second page. The app shows its address and chain.
 3. **Reload** and `reconnect()`. The account is back, without a prompt, a popup or a request to the device, which may be unplugged. For Privy, wait until its session is restored.
-4. **Transaction:** send 0.001 INJ with `client.bank.send`. It is in the explorer.
+4. **Transaction:** send 0.001 INJ with `client.tx.send` and a `MsgSend` of `@injectivelabs/sdk-ts`. It is in the explorer.
 5. **Large batch:** send 20 messages with `client.tx.send`. It is in the explorer.
 6. **Typed data of another chain:** sign an ERC-20 permit of the other chain with `client.signer.signTypedData`. It resolves without switching the chain.
 7. **Message:** `client.signer.signMessage({ message: 'Größe' })` resolves.
@@ -40,5 +40,5 @@ Do every signature with `eip712Version` `v2`, and step 4 with `v1` as well.
 
 ## Only for Privy
 
-1. In step 4, look at the requests to Privy. Note whether it accepts the domain of Injective in `eth_signTypedData_v4`, for `v1` and `v2`, or whether `secp256k1_sign` follows. If it does, note how many prompts the user sees, and update section 13 of [SPEC.md](./SPEC.md).
+1. In step 4, look at the requests to Privy. Note whether it accepts the domain of Injective in `eth_signTypedData_v4`, for `v1` and `v2`, or whether `secp256k1_sign` follows. If it does, note how many prompts the user sees, and update section 11 of [SPEC.md](./SPEC.md).
 2. Sign out, or switch to another user, and sign: it fails, and a reload doesn't restore the account.

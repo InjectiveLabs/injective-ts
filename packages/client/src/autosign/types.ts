@@ -1,4 +1,5 @@
 import type { KeyVault } from './vault.js'
+import type { TxMsgs } from '../actions/tx/index.js'
 import type { AutosignDerivation } from './derivation.js'
 import type { AuthzGrant } from '../actions/authz/index.js'
 import type {
@@ -79,10 +80,8 @@ export type AutosignMsgsContext = {
 
 /** Messages, or what makes them once there is a session key. */
 export type AutosignMsgs =
-  | readonly EncodedMsg[]
-  | ((
-      context: AutosignMsgsContext,
-    ) => readonly EncodedMsg[] | Promise<readonly EncodedMsg[]>)
+  | TxMsgs
+  | ((context: AutosignMsgsContext) => TxMsgs | Promise<TxMsgs>)
 
 export type AutosignGrantOptions = AutosignTxOptions & {
   /**
@@ -117,7 +116,8 @@ export type SessionSigner = {
    */
   signMessage(message: string | Uint8Array): Promise<Hex>
   /**
-   * Signs EIP-712 typed data, whose `types` must include `EIP712Domain`.
+   * Signs EIP-712 typed data. Without `types.EIP712Domain`, it is derived from the
+   * standard fields of `domain`.
    *
    * @throws `SessionSignError`
    */
@@ -355,13 +355,12 @@ export type AutosignWriteActions = {
    * @example
    * ```ts
    * await client.autosign.setup({
-   *   msgs: async ({ granter, sessionAddress }) => [
-   *     await client.feegrant.prepareGrant({
+   *   msgs: ({ granter, sessionAddress }) =>
+   *     MsgGrantAllowance.fromJSON({
    *       granter,
    *       grantee: sessionAddress,
-   *       allowance: { type: 'basic' },
+   *       allowance: { spendLimit: [] },
    *     }),
-   *   ],
    * })
    * ```
    *
@@ -378,8 +377,8 @@ export type AutosignWriteActions = {
   setup(options?: AutosignGrantOptions): Promise<AutosignSetup>
   /**
    * Grants again what ends soon, in one transaction that the primary wallet
-   * signs. Resolves with nothing when nothing does. What is not granted at all
-   * takes `grant` or `setup`.
+   * signs, along with `options.msgs`. Resolves with nothing when there is nothing
+   * to send. What is not granted at all takes `grant` or `setup`.
    *
    * @example
    * ```ts
@@ -393,15 +392,15 @@ export type AutosignWriteActions = {
    * @throws `RenewError`
    */
   renew(
-    options?: AutosignTxOptions & { readonly confirm?: 'included' },
+    options?: AutosignGrantOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt | undefined>
   /** Resolves with a handle once the node accepted the transaction. */
   renew(
-    options: AutosignTxOptions & { readonly confirm: 'broadcast' },
+    options: AutosignGrantOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle | undefined>
   /** Resolves with what `options.confirm` asks for. */
   renew(
-    options?: AutosignTxOptions,
+    options?: AutosignGrantOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined>
   /**
    * Takes back everything that the session was granted, also what the options no
@@ -426,8 +425,8 @@ export type AutosignWriteActions = {
    * @example
    * ```ts
    * await client.autosign.revoke(undefined, {
-   *   msgs: ({ sessionAddress }) =>
-   *     client.rfq.prepareRevoke({ sessionAddress }),
+   *   msgs: ({ granter, sessionAddress }) =>
+   *     MsgRevokeAllowance.fromJSON({ granter, grantee: sessionAddress }),
    * })
    * ```
    *

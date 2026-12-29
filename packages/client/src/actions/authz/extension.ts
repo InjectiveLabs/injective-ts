@@ -247,11 +247,9 @@ export type AuthzWriteActions = {
    *
    * @example
    * ```ts
-   * const msg = await client.bank.prepareSend({
-   *   from: 'inj1...',
-   *   to: 'inj1...',
-   *   amount: '1.5',
-   *   denom: 'inj',
+   * const msg = encodeProtoMsg({
+   *   type: MsgSend,
+   *   message: { fromAddress, toAddress, amount: [{ denom, amount: '1' }] },
    * })
    * const { txHash } = await client.authz.exec({ msgs: msg })
    * ```

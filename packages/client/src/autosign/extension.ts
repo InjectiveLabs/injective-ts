@@ -43,6 +43,7 @@ import {
 import type { GrantReason } from './grants.js'
 import type { AutosignState } from './state.js'
 import type { AutosignConfig } from './config.js'
+import type { TxMsgs } from '../actions/tx/index.js'
 import type { Session, AutosignReader } from './reader.js'
 import type {
   AutosignDerivation,
@@ -104,11 +105,17 @@ const bindReadActions = (reader: AutosignReader): AutosignReadActions => ({
 
 type MsgsTxOptions = ExecuteTxOptions & { readonly msgs?: AutosignMsgs }
 
+type ExtraMsgs =
+  | readonly EncodedMsg[]
+  | Extract<AutosignMsgs, (...args: never[]) => unknown>
+
+type EncodedMsgsTxOptions = ExecuteTxOptions & { readonly msgs?: ExtraMsgs }
+
 type GrantTarget = {
   readonly primaryAddress: InjectiveAddress
   readonly sessionAddress: InjectiveAddress
   readonly reasons: readonly GrantReason[]
-  readonly extra?: AutosignMsgs
+  readonly extra?: ExtraMsgs
 }
 
 const isDeterministic = (
@@ -116,10 +123,8 @@ const isDeterministic = (
 ): derivation is DeterministicAutosignDerivation =>
   derivation.version !== 'ephemeral'
 
-const validateExtraMsgs = (
-  msgs: readonly EncodedMsg[],
-): readonly EncodedMsg[] =>
-  Array.isArray(msgs) && msgs.length === 0 ? msgs : validateMsgBatch(msgs)
+const validateExtraMsgs = (msgs: TxMsgs): readonly EncodedMsg[] =>
+  Array.isArray(msgs) && msgs.length === 0 ? [] : validateMsgBatch(msgs)
 
 const isHandle = (tx: TxReceipt | BroadcastHandle): tx is BroadcastHandle =>
   'waitForInclusion' in tx
@@ -187,19 +192,24 @@ const bindWriteActions = (
     return address
   }
 
-  const assertExtraMsgs = (msgs: AutosignMsgs = []): void => {
-    if (typeof msgs !== 'function') {
-      const { signer } = primary
-      const type = signer.type === 'eip712' ? 'eip712' : 'cosmos'
-
-      assertSignable(
-        { type, signMode: getSignMode(signer) },
-        validateExtraMsgs(msgs),
-      )
+  const encodeExtraMsgs = (msgs?: AutosignMsgs): ExtraMsgs | undefined => {
+    if (msgs === undefined || typeof msgs === 'function') {
+      return msgs
     }
+
+    const { signer } = primary
+    const type = signer.type === 'eip712' ? 'eip712' : 'cosmos'
+    const encoded = validateExtraMsgs(msgs)
+
+    assertSignable({ type, signMode: getSignMode(signer) }, encoded)
+
+    return encoded
   }
 
-  const assertPayable = ({ msgs = [], feeMode }: MsgsTxOptions): void => {
+  const assertPayable = ({
+    msgs = [],
+    feeMode,
+  }: EncodedMsgsTxOptions): void => {
     const mode = feeMode ?? primary[CLIENT_INTERNAL].feeMode
     const mustPay =
       !isDeterministic(derivation) ||
@@ -286,10 +296,10 @@ const bindWriteActions = (
   }
 
   const resolveExtraMsgs = async (
-    msgs: AutosignMsgs = [],
+    msgs: ExtraMsgs = [],
     context: AutosignMsgsContext,
   ): Promise<readonly EncodedMsg[]> =>
-    validateExtraMsgs(typeof msgs === 'function' ? await msgs(context) : msgs)
+    typeof msgs === 'function' ? validateExtraMsgs(await msgs(context)) : msgs
 
   const sendGrants = async (
     { extra, reasons, primaryAddress, sessionAddress }: GrantTarget,
@@ -317,10 +327,9 @@ const bindWriteActions = (
 
   const grantLocalSession = async (
     reasons: readonly GrantReason[],
-    { msgs: extra, ...options }: MsgsTxOptions = {},
+    { msgs, ...options }: MsgsTxOptions = {},
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
-    assertExtraMsgs(extra)
-
+    const extra = encodeExtraMsgs(msgs)
     const primaryAddress = await resolveSender(options)
     const { address } = await reader.requireSession(primaryAddress)
 
@@ -332,7 +341,7 @@ const bindWriteActions = (
 
   const runSetup = async (
     primaryAddress: InjectiveAddress,
-    { msgs: extra, ...options }: MsgsTxOptions = {},
+    { msgs: extra, ...options }: EncodedMsgsTxOptions = {},
   ): Promise<AutosignSetup> => {
     const session = await findUsableSession(primaryAddress)
 
@@ -358,7 +367,7 @@ const bindWriteActions = (
 
   const startSetup = (
     primaryAddress: InjectiveAddress,
-    options?: MsgsTxOptions,
+    options?: EncodedMsgsTxOptions,
   ): Promise<AutosignSetup> => {
     const result = runSetup(primaryAddress, options).finally(() =>
       setupRuns.delete(primaryAddress),
@@ -399,7 +408,7 @@ const bindWriteActions = (
 
   const queueSetup = async (
     primaryAddress: InjectiveAddress,
-    options: MsgsTxOptions,
+    options: EncodedMsgsTxOptions,
   ): Promise<AutosignSetup> => {
     const { signal } = options
     let running = setupRuns.get(primaryAddress)
@@ -415,13 +424,13 @@ const bindWriteActions = (
   }
 
   const setup = async (options: MsgsTxOptions = {}): Promise<AutosignSetup> => {
-    assertExtraMsgs(options.msgs)
+    const { msgs, ...txOptions } = options
+    const extra = encodeExtraMsgs(msgs)
+    const primaryAddress = await resolveSender(txOptions)
 
-    const primaryAddress = await resolveSender(options)
-
-    return options.msgs
-      ? queueSetup(primaryAddress, options)
-      : shareSetup(primaryAddress, options)
+    return extra
+      ? queueSetup(primaryAddress, { ...txOptions, msgs: extra })
+      : shareSetup(primaryAddress, txOptions)
   }
 
   const runWarmUp = async (
@@ -467,7 +476,7 @@ const bindWriteActions = (
 
   const requireRevoked = async (
     granter: InjectiveAddress,
-    msgs?: AutosignMsgs,
+    msgs?: ExtraMsgs,
   ): Promise<InjectiveAddress> => {
     if (!msgs) {
       return (await reader.requireSession(granter)).address
@@ -486,12 +495,10 @@ const bindWriteActions = (
 
   const revoke = async (
     request: AutosignRevokeRequest = {},
-    { msgs: extra, ...options }: MsgsTxOptions = {},
+    { msgs, ...options }: MsgsTxOptions = {},
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
     const input = validateInput(createRevokeRequestSchema(), request)
-
-    assertExtraMsgs(extra)
-
+    const extra = encodeExtraMsgs(msgs)
     const granter = await resolveSender(options)
     const sessionAddress =
       input.sessionAddress ?? (await requireRevoked(granter, extra))
@@ -522,7 +529,7 @@ const bindWriteActions = (
     ): Promise<any> => revoke(request, options),
     grant: (options?: MsgsTxOptions): Promise<any> =>
       grantLocalSession(['missing', 'expiring'], options),
-    renew: (options?: ExecuteTxOptions): Promise<any> =>
+    renew: (options?: MsgsTxOptions): Promise<any> =>
       grantLocalSession(['expiring'], options),
     getSessionAddress: async (primaryAddress?: string) =>
       readActions.getSessionAddress(primaryAddress ?? (await resolvePrimary())),
@@ -573,13 +580,13 @@ const bindWriteActions = (
 /**
  * Adds `client.autosign`, and lets a session key on this device sign the
  * transactions that the primary wallet granted it, without asking the wallet
- * again. Everything else about the client stays the same: `client.bank.send`
- * still sends from the primary wallet.
+ * again. Everything else about the client stays the same: messages are still sent
+ * from the primary wallet.
  *
  * @example
  * ```ts
  * const client = createBaseClient({ signer })
- *   .extend(bank())
+ *   .extend(tx())
  *   .extend(
  *     autosign({
  *       vault: indexedDbVault(),
@@ -596,7 +603,7 @@ const bindWriteActions = (
  *   )
  *
  * await client.autosign.setup()
- * await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+ * await client.tx.send(msg)
  * ```
  *
  * @throws `ValidationError` when the options are invalid

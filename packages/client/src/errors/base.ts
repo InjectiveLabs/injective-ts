@@ -75,7 +75,6 @@ type SignerErrorName =
   | 'AccountMismatchError'
 
 type TransportErrorName =
-  | 'StreamError'
   | 'TimeoutError'
   | 'TransportError'
   | 'GrpcTransportError'
@@ -189,11 +188,6 @@ export class HttpTransportError extends TransportError {
 /** The call failed with a gRPC status, kept in `code`. */
 export class GrpcTransportError extends TransportError {
   override readonly name = 'GrpcTransportError' as const
-}
-
-/** A subscription ended unexpectedly. */
-export class StreamError extends TransportError {
-  override readonly name = 'StreamError' as const
 }
 
 /** The request exceeded its deadline. */

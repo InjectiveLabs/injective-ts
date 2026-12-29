@@ -5,6 +5,7 @@ import { validateMsgBatch } from '../tx/schemas.js'
 import { encodeMsg, toProtoAny } from '../encodeMsg.js'
 import { resolveSignerAddress } from '../../tx/signerAddress.js'
 import { createAddressSchema } from '../../encoding/addressSchema.js'
+import { toExecV1Types, toEip712V1Msg } from '../../encoding/eip712.js'
 import {
   SignerError,
   validateInput,
@@ -20,6 +21,8 @@ import type {
   RequestOptions,
   PrepareContext,
 } from '../../types/index.js'
+
+const AMINO_TYPE = 'cosmos-sdk/MsgExec'
 
 export type ExecRequest = {
   /**
@@ -86,11 +89,20 @@ export const prepareExec = async (
     query.grantee ??
     (await resolveSignerAddress(context, 'grantee', options?.signal))
 
-  return encodeMsg({
+  const msg = encodeMsg({
     parts,
     typeUrl: MSG_EXEC,
-    aminoType: 'cosmos-sdk/MsgExec',
+    aminoType: AMINO_TYPE,
     value: MsgExec.toBinary({ grantee, msgs: parts.map(toProtoAny) }),
     toFields: ({ nest }) => ({ grantee, msgs: parts.map(nest) }),
   })
+
+  return {
+    ...msg,
+    toEip712: () => ({
+      type: AMINO_TYPE,
+      value: { grantee, msgs: parts.map((part) => toEip712V1Msg(part)) },
+    }),
+    toEip712Types: () => toExecV1Types(parts),
+  }
 }

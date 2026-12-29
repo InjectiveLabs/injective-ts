@@ -258,13 +258,10 @@ export const createGrpcTransport = (
 
       return call
     },
-    serverStreaming: (method, input, rpcOptions) => {
-      const { guard, callOptions } = guardCall(rpcOptions)
-      const call = transport.serverStreaming(method, input, callOptions)
-
-      call.status.then(guard.dispose, guard.dispose)
-
-      return call
+    serverStreaming: (method) => {
+      throw new Error(
+        `Server streaming is not supported: ${method.service.typeName}/${method.name}`,
+      )
     },
     duplex: (method) => transport.duplex(method),
     clientStreaming: (method) => transport.clientStreaming(method),

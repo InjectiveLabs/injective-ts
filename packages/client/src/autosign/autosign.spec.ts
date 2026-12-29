@@ -1,17 +1,22 @@
+import { utf8ToBytes } from '@noble/hashes/utils'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { verifyMessage, verifyTypedData } from 'viem'
 import { it, vi, expect, describe, expectTypeOf } from 'vitest'
-import { MsgRevoke } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
+import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import { MsgExecuteContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
 import {
   TxRaw,
   TxBody,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
+import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
+import {
+  MsgExec,
+  MsgRevoke,
+} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { GenericAuthorization as GenericAuthorizationPb } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
-import { tx } from '../actions/tx/index.js'
-import { bank } from '../actions/bank/index.js'
-import { wasm } from '../actions/wasm/index.js'
 import { bytesToHex } from '../encoding/hex.js'
+import { tx, send } from '../actions/tx/index.js'
 import { authz } from '../actions/authz/index.js'
 import { createGrantCache } from './grantCache.js'
 import { toSessionAddress } from './derivation.js'
@@ -19,8 +24,8 @@ import { fromPrivateKey } from '../signers/local.js'
 import { mainnet, testnet } from '../types/index.js'
 import { hashTypedData } from '../encoding/eip712.js'
 import { createBaseClient } from '../client/index.js'
-import { prepareSend } from '../actions/bank/index.js'
-import { prepareExecute } from '../actions/wasm/index.js'
+import { defineExtension } from '../extension/index.js'
+import { encodeProtoMsg } from '../encoding/encodeProtoMsg.js'
 import { createAuthzChain, createFakeIndexedDb } from './testing.js'
 import { FIXED_TX, catchError, createTestChain } from '../actions/testing.js'
 import {
@@ -62,6 +67,7 @@ import type {
   Signer,
   TxReceipt,
   EncodedMsg,
+  SdkMsgLike,
   BroadcastHandle,
   InjectiveTypedData,
 } from '../types/index.js'
@@ -123,11 +129,54 @@ const calls = (remaining: bigint): ContractGrantLimit => ({
 
 const SEND_GRANTS: AutosignGrantSpec[] = [{ authorization: generic(MSG_SEND) }]
 
-const TRANSFER = { to: RECIPIENT, amount: 5n, denom: 'inj' }
+const encodeSend = (fromAddress: string = PRIMARY): EncodedMsg =>
+  encodeProtoMsg({
+    type: MsgSend,
+    eip712V1FieldTypes: {},
+    aminoType: 'cosmos-sdk/MsgSend',
+    message: {
+      fromAddress,
+      toAddress: RECIPIENT,
+      amount: [{ denom: 'inj', amount: '5' }],
+    },
+  })
 
-const SEND_MSG = await prepareSend(createTestChain().reader, {
-  ...TRANSFER,
-  from: PRIMARY,
+const SEND_MSG = encodeSend()
+
+const encodeExecute = (
+  msg: object,
+  { inj = 0n, isCompat = true, contract = CONTRACT } = {},
+): EncodedMsg => {
+  const json = JSON.stringify(msg)
+  const execution = { contract, sender: PRIMARY }
+
+  return isCompat
+    ? encodeProtoMsg({
+        type: MsgExecuteContractCompat,
+        message: {
+          ...execution,
+          msg: json,
+          funds: inj > 0n ? `${inj}inj` : '0',
+        },
+      })
+    : encodeProtoMsg({
+        type: MsgExecuteContract,
+        message: {
+          ...execution,
+          msg: utf8ToBytes(json),
+          funds: inj > 0n ? [{ denom: 'inj', amount: inj.toString() }] : [],
+        },
+      })
+}
+
+const toSdkMsg = ({ value, typeUrl }: EncodedMsg): SdkMsgLike => ({
+  toBinary: () => value,
+  toWeb3Gw: () => ({ from: PRIMARY }),
+  toDirectSign: () => ({ type: typeUrl, message: {} }),
+  // Only throws for a way of signing that the session does not use.
+  toAmino: () => {
+    throw new Error('Not supported')
+  },
 })
 
 const daysFromNow = (days: number): Date => new Date(NOW + days * DAY_MS)
@@ -1122,25 +1171,23 @@ it.each<[string, unknown]>([
 })
 
 describe('checkMsgsEligibility', () => {
-  const { reader } = createTestChain()
   const send = SEND_MSG
-  const execute = (
-    msg: object,
-    { inj = 0n, isCompat = true, contract = CONTRACT } = {},
-  ) =>
-    prepareExecute(reader, {
-      msg,
-      contract,
-      sender: PRIMARY,
-      compat: isCompat,
-      funds: inj > 0n ? [{ denom: 'inj', amount: inj }] : [],
-    })
   const check = (msgs: readonly EncodedMsg[], ...grants: AuthzGrant[]) =>
     checkMsgsEligibility(msgs, grants, SESSION, NOW).eligible
 
+  it('takes one message, also of sdk-ts', () => {
+    const grants = [liveGrant(generic(MSG_SEND))]
+
+    for (const msg of [send, toSdkMsg(send)]) {
+      expect(checkMsgsEligibility(msg, grants, SESSION, NOW)).toEqual({
+        eligible: true,
+      })
+    }
+  })
+
   it('takes an active grant of the session for every message', async () => {
     const grant = liveGrant(generic(MSG_SEND))
-    const swap = await execute({ swap: {} })
+    const swap = encodeExecute({ swap: {} })
 
     expect(check([send, send], grant)).toBe(true)
     expect(check([send])).toBe(false)
@@ -1183,11 +1230,11 @@ describe('checkMsgsEligibility', () => {
         callsRemaining: 2n,
         amounts,
       } as const
-      const swap = await execute({ swap: {} }, { isCompat })
-      const paid = await execute({ swap: {} }, { isCompat, inj: 3n })
-      const other = await execute({ claim: {} }, { isCompat })
-      const both = await execute({ swap: {}, claim: {} }, { isCompat })
-      const elsewhere = await execute(
+      const swap = encodeExecute({ swap: {} }, { isCompat })
+      const paid = encodeExecute({ swap: {} }, { isCompat, inj: 3n })
+      const other = encodeExecute({ claim: {} }, { isCompat })
+      const both = encodeExecute({ swap: {}, claim: {} }, { isCompat })
+      const elsewhere = encodeExecute(
         { swap: {} },
         { isCompat, contract: RFQ_CONTRACT },
       )
@@ -1218,6 +1265,16 @@ describe('checkMsgsEligibility', () => {
   )
 })
 
+/** Another scope that sends. */
+const sends = () =>
+  defineExtension({
+    name: 'sends',
+    read: () => ({}),
+    write: (context) => ({
+      send: (msg: EncodedMsg) => send(context, msg, FIXED_TX),
+    }),
+  })
+
 const createClient = (
   chain: ReturnType<typeof createAuthzChain>,
   options: Partial<AutosignOptions> = {},
@@ -1228,8 +1285,7 @@ const createClient = (
     network: testnet,
     transports: chain.transports,
   })
-    .extend(bank())
-    .extend(wasm())
+    .extend(tx())
     .extend(authz())
     .extend(autosign({ now: () => NOW, grants: SEND_GRANTS, ...options }))
 
@@ -1357,7 +1413,7 @@ describe('lifecycle', () => {
       () => client.autosign.planGrants(),
       () => client.autosign.grant(),
       () => client.autosign.revoke(),
-      () => client.bank.send(TRANSFER, FIXED_TX),
+      () => client.tx.send(SEND_MSG, FIXED_TX),
     ]) {
       await expect(run()).rejects.toThrow(GrpcTransportError)
     }
@@ -1584,7 +1640,7 @@ describe('setup at the same time', () => {
       const setups = await Promise.all([
         client.autosign.setup(GRANT_TX),
         client.autosign.setup(GRANT_TX),
-        client.extend(tx()).autosign.setup(GRANT_TX),
+        client.extend(sends()).autosign.setup(GRANT_TX),
       ])
       const { sessionAddress } = setups[0]
 
@@ -1734,6 +1790,27 @@ describe('msgs', () => {
     })
     expect(typeUrlsOf(chain)).toEqual([[MSG_GRANT, MSG_SEND]])
     expect(chain.sent[0]?.signedBy).toBe(PRIMARY)
+  })
+
+  it('can be messages of sdk-ts in every call that takes them', async () => {
+    const chain = createAuthzChain()
+    const client = createClient(chain)
+    const msgs = toSdkMsg(extra)
+
+    await client.autosign.setup({ ...GRANT_TX, msgs })
+    await client.autosign.setup({ ...GRANT_TX, msgs: async () => [msgs] })
+    await client.autosign.grant({ ...GRANT_TX, msgs: [msgs, extra] })
+    await client.autosign.renew({ ...GRANT_TX, msgs })
+    await client.autosign.revoke({}, { ...GRANT_TX, msgs: () => msgs })
+
+    expect(typeUrlsOf(chain)).toEqual([
+      [MSG_GRANT, MSG_SEND],
+      [MSG_SEND],
+      [MSG_SEND, MSG_SEND],
+      [MSG_SEND],
+      [MSG_REVOKE, MSG_SEND],
+    ])
+    expect(chain.sent.every(({ signedBy }) => signedBy === PRIMARY)).toBe(true)
   })
 
   it('are sent too when no grant is missing', async () => {
@@ -2120,7 +2197,7 @@ describe('warmUp', () => {
 
     isDown = false
     chain.calls.length = 0
-    await client.bank.send(TRANSFER, { confirm: 'broadcast' })
+    await client.tx.send(SEND_MSG, { confirm: 'broadcast' })
 
     expect(chain.methods()).toEqual(
       expect.arrayContaining([
@@ -2207,12 +2284,12 @@ describe('vault failures', () => {
     const chain = createAuthzChain()
     const vault = { ...memoryVault(), get }
 
-    await createClient(chain, { vault }).bank.send(TRANSFER, FIXED_TX)
+    await createClient(chain, { vault }).tx.send(SEND_MSG, FIXED_TX)
     expect(chain.sent.map(({ signedBy }) => signedBy)).toEqual([PRIMARY])
 
     await expect(
-      createClient(chain, { vault, onIneligible: 'throw' }).bank.send(
-        TRANSFER,
+      createClient(chain, { vault, onIneligible: 'throw' }).tx.send(
+        SEND_MSG,
         FIXED_TX,
       ),
     ).rejects.toThrow(AutosignVaultError)
@@ -2227,7 +2304,7 @@ describe('routing', () => {
       signer: evmSigner,
       network: testnet,
       transports: chain.transports,
-    }).extend(bank())
+    }).extend(tx())
     const client = original
       .extend(
         autosign({
@@ -2235,12 +2312,12 @@ describe('routing', () => {
           grants: [...SEND_GRANTS, { authorization: generic(EXECUTE_COMPAT) }],
         }),
       )
-      .extend(wasm())
+      .extend(sends())
     const { sessionAddress } = await client.autosign.setup(GRANT_TX)
 
-    await client.bank.send(TRANSFER, FIXED_TX)
-    await client.wasm.execute({ contract: CONTRACT, msg: { a: {} } }, FIXED_TX)
-    await original.bank.send(TRANSFER, FIXED_TX)
+    await client.tx.send(SEND_MSG, FIXED_TX)
+    await client.sends.send(encodeExecute({ a: {} }))
+    await original.tx.send(SEND_MSG, FIXED_TX)
 
     expect(chain.sent.map(({ signedBy }) => signedBy)).toEqual([
       PRIMARY,
@@ -2250,10 +2327,31 @@ describe('routing', () => {
     ])
   })
 
+  it('has the session send messages of sdk-ts in a MsgExec', async () => {
+    const chain = createAuthzChain()
+    const client = createClient(chain)
+    const { sessionAddress } = await client.autosign.setup(GRANT_TX)
+
+    await client.tx.send([toSdkMsg(SEND_MSG), SEND_MSG], FIXED_TX)
+
+    const { body } = chain.accepted.at(-1)!
+    const [msg] = body.messages
+
+    expect(chain.sent.at(-1)?.signedBy).toBe(sessionAddress)
+    expect(body.messages.map(({ typeUrl }) => typeUrl)).toEqual([MSG_EXEC])
+    expect(MsgExec.fromBinary(msg!.value)).toEqual({
+      grantee: sessionAddress,
+      msgs: [SEND_MSG, SEND_MSG].map(({ typeUrl, value }) => ({
+        typeUrl,
+        value,
+      })),
+    })
+  })
+
   it('simulates as the session too', async () => {
     const chain = createAuthzChain()
-    const client = createClient(chain).extend(tx())
-    const msg = await client.bank.prepareSend(TRANSFER)
+    const client = createClient(chain)
+    const msg = SEND_MSG
 
     await client.autosign.setup(GRANT_TX)
     await client.tx.simulate([msg, msg])
@@ -2279,12 +2377,12 @@ describe('routing', () => {
       grants: [{ authorization: generic(MSG_DELEGATE) }],
     })
 
-    await expect(client.bank.send(TRANSFER, FIXED_TX)).rejects.toThrow(
+    await expect(client.tx.send(SEND_MSG, FIXED_TX)).rejects.toThrow(
       AutosignNotReadyError,
     )
     await client.autosign.setup(GRANT_TX)
 
-    const error = await catchError(() => client.bank.send(TRANSFER, FIXED_TX))
+    const error = await catchError(() => client.tx.send(SEND_MSG, FIXED_TX))
 
     expect(error).toBeInstanceOf(AutosignIneligibleError)
     expect(String(error)).toContain(MSG_SEND)
@@ -2310,12 +2408,12 @@ describe('routing', () => {
     const strict = createClient(chain, { vault, onIneligible: 'throw' }, signer)
 
     await fallback.autosign.setup(GRANT_TX)
-    await fallback.bank.send(TRANSFER, { ...FIXED_TX, feeMode })
+    await fallback.tx.send(SEND_MSG, { ...FIXED_TX, feeMode })
 
     expect(coSign).toHaveBeenCalledTimes(1)
     expect(chain.sent.at(-1)?.signedBy).toBe(PRIMARY)
     await expect(
-      strict.bank.send(TRANSFER, { ...FIXED_TX, feeMode: FEE_PAYER_MODE }),
+      strict.tx.send(SEND_MSG, { ...FIXED_TX, feeMode: FEE_PAYER_MODE }),
     ).rejects.toThrow(AutosignIneligibleError)
   })
 
@@ -2326,8 +2424,8 @@ describe('routing', () => {
     })
 
     await client.autosign.setup(GRANT_TX)
-    await client.bank.send(TRANSFER, FIXED_TX)
-    await client.bank.send(TRANSFER, {
+    await client.tx.send(SEND_MSG, FIXED_TX)
+    await client.tx.send(SEND_MSG, {
       ...FIXED_TX,
       feeMode: { type: 'direct' },
     })
@@ -2342,19 +2440,19 @@ describe('routing', () => {
       transports: chain.transports,
     })
       .extend(autosign({ now: () => NOW, grants: SEND_GRANTS }))
-      .extend(bank())
+      .extend(tx())
     const first = readOnly.withSigner(evmSigner)
     const { sessionAddress } = await first.autosign.setup(GRANT_TX)
     const second = first.withSigner(otherEvmSigner)
 
     expect(await second.autosign.getSessionAddress()).toBeUndefined()
-    await second.bank.send(TRANSFER, FIXED_TX)
+    await second.tx.send(encodeSend(OTHER_PRIMARY), FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(OTHER_PRIMARY)
 
     const other = await second.autosign.setup(GRANT_TX)
 
     expect(chain.sent.at(-1)?.signedBy).toBe(OTHER_PRIMARY)
-    await second.bank.send(TRANSFER, FIXED_TX)
+    await second.tx.send(encodeSend(OTHER_PRIMARY), FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(other.sessionAddress)
     expect(other.sessionAddress).not.toBe(sessionAddress)
     expect(await readOnly.autosign.getSessionAddress(PRIMARY)).toBe(
@@ -2388,11 +2486,11 @@ describe('state', () => {
     const { sessionAddress } = await client.autosign.setup(GRANT_TX)
     const other = client.withSigner(evmSigner)
 
-    await other.bank.send(TRANSFER, FIXED_TX)
+    await other.tx.send(SEND_MSG, FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(sessionAddress)
 
     await client.autosign.revoke({}, GRANT_TX)
-    await other.bank.send(TRANSFER, FIXED_TX)
+    await other.tx.send(SEND_MSG, FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(PRIMARY)
   })
 })
@@ -2406,7 +2504,7 @@ describe('cached grants', () => {
     const chain = createAuthzChain()
     const client = createClient(chain, { now: () => now })
     const { sessionAddress } = await client.autosign.setup(GRANT_TX)
-    const send = () => client.bank.send(TRANSFER, FIXED_TX)
+    const send = () => client.tx.send(SEND_MSG, FIXED_TX)
     const readsOf = async (run: () => Promise<unknown>) => {
       const before = chain.countGrantReads()
 
@@ -2418,7 +2516,7 @@ describe('cached grants', () => {
     expect(await readsOf(send)).toBe(1)
     expect(await readsOf(send)).toBe(0)
 
-    await client.wasm.execute({ contract: CONTRACT, msg: { a: {} } }, FIXED_TX)
+    await client.tx.send(encodeExecute({ a: {} }), FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(PRIMARY)
     expect(await readsOf(send)).toBe(0)
 
@@ -2431,9 +2529,7 @@ describe('cached grants', () => {
       authorization: generic(EXECUTE_COMPAT),
     })
     expect(
-      await readsOf(() =>
-        client.wasm.execute({ contract: CONTRACT, msg: { a: {} } }, FIXED_TX),
-      ),
+      await readsOf(() => client.tx.send(encodeExecute({ a: {} }), FIXED_TX)),
     ).toBe(1)
     expect(chain.sent.at(-1)?.signedBy).toBe(sessionAddress)
   })
@@ -2448,7 +2544,7 @@ describe('cached grants', () => {
     await client.autosign.setup(GRANT_TX)
 
     for (const msg of [{ a: {} }, { b: {} }, { c: {} }]) {
-      await client.wasm.execute({ contract: CONTRACT, msg }, FIXED_TX)
+      await client.tx.send(encodeExecute(msg), FIXED_TX)
       reads.push(chain.countGrantReads())
     }
 
@@ -2460,11 +2556,11 @@ describe('cached grants', () => {
     const client = createClient(chain)
     const { sessionAddress } = await client.autosign.setup(GRANT_TX)
 
-    await client.bank.send(TRANSFER, FIXED_TX)
+    await client.tx.send(SEND_MSG, FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(sessionAddress)
 
     await client.autosign.revoke({}, GRANT_TX)
-    await client.bank.send(TRANSFER, FIXED_TX)
+    await client.tx.send(SEND_MSG, FIXED_TX)
     expect(chain.sent.at(-1)?.signedBy).toBe(PRIMARY)
   })
 
@@ -2521,7 +2617,7 @@ describe('cached grants', () => {
   it('are read again after transactions at the same time', async () => {
     const chain = createAuthzChain()
     const client = createClient(chain)
-    const send = () => client.bank.send(TRANSFER, FIXED_TX)
+    const send = () => client.tx.send(SEND_MSG, FIXED_TX)
 
     await client.autosign.setup(GRANT_TX)
     await Promise.all([send(), send()])
@@ -2550,7 +2646,7 @@ describe('cached grants', () => {
       },
     })
     const client = createClient(chain)
-    const send = () => client.bank.send(TRANSFER, FIXED_TX)
+    const send = () => client.tx.send(SEND_MSG, FIXED_TX)
 
     await client.autosign.setup(GRANT_TX)
     await send()
@@ -2584,7 +2680,7 @@ describe('cached grants', () => {
       })
 
       const send = async () => {
-        await client.bank.send(TRANSFER, BROADCAST)
+        await client.tx.send(SEND_MSG, BROADCAST)
 
         return chain.sent.at(-1)?.signedBy
       }

@@ -393,7 +393,9 @@ const acquireGrant = async (
   return grant
 }
 
-const isGrantRejection = (error: unknown): error is InjectiveClientError => {
+export const isGrantRejection = (
+  error: unknown,
+): error is InjectiveClientError => {
   if (
     !(error instanceof ChainError || error instanceof GrpcTransportError) ||
     MESSAGE_FAILURE.test(error.message)
@@ -521,6 +523,17 @@ export const prepareGrantedFee = async (
     },
   }
 }
+
+/** The same for the caller's own `granter`, about which there is nothing to track. */
+export const prepareExplicitGranterFee = async (
+  run: TxRun,
+  granter: string,
+): Promise<GrantedFee> => ({
+  fee: await resolveFee(run, { granter }),
+  onAccepted: () => {},
+  onIncluded: () => {},
+  onFailed: (error) => error,
+})
 
 export const warmUpGrant = async (
   run: TxRun,

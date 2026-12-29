@@ -33,6 +33,7 @@ import {
   AccountMismatchError,
   AutosignNotReadyError,
 } from '@injectivelabs/client'
+import { encodeTransfer } from './testing.js'
 import { catchError } from '../actions/testing.js'
 import {
   PRIMARY,
@@ -49,7 +50,7 @@ const VIEM_ACCOUNT = privateKeyToAccount(`0x${PRIVATE_KEY}`)
 const OTHER_VIEM_ACCOUNT = privateKeyToAccount(`0x${OTHER_KEY}`)
 const { address: OTHER } = await fromPrivateKey(OTHER_KEY).getAccount()
 
-const TRANSFER = { to: OTHER, amount: '1', denom: 'inj' }
+const TRANSFER = encodeTransfer({ from: PRIMARY, to: OTHER })
 const MISMATCH = {
   actualAddress: OTHER,
   expectedAddress: PRIMARY,
@@ -465,12 +466,12 @@ describe('the account of the wallet', () => {
         fromViem(wallet.walletClient, { address }),
       )
 
-      await client.bank.send(TRANSFER)
+      await client.tx.send(TRANSFER)
       wallet.prompts.length = 0
       wallet.switchTo(OTHER_VIEM_ACCOUNT)
 
       for (const run of [
-        () => client.bank.send(TRANSFER),
+        () => client.tx.send(TRANSFER),
         () => client.signer.signMessage({ message: 'Sign in' }),
         () => client.signer.signTypedData(LOGIN),
       ]) {
@@ -519,7 +520,7 @@ describe('the account of the wallet', () => {
     const { node, client } = connect(signer)
 
     for (const run of [
-      () => client.bank.send(TRANSFER),
+      () => client.tx.send(TRANSFER),
       () => client.signer.signMessage({ message: 'Sign in' }),
     ]) {
       expect(await catchError(run)).toMatchObject(MISMATCH)
@@ -547,14 +548,14 @@ describe('the account of the wallet', () => {
       fromOfflineSigner(wallet, { address: VIEM_ACCOUNT.address }),
     )
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
     expect(node.last().signedBy).toBe(PRIMARY)
 
     accounts.pop()
     signDirect.mockClear()
 
     for (const run of [
-      () => client.bank.send(TRANSFER),
+      () => client.tx.send(TRANSFER),
       () => client.signer.signMessage({ message: 'Sign in' }),
     ]) {
       expect(await catchError(run)).toMatchObject(MISMATCH)
@@ -615,7 +616,7 @@ describe('the chain of the wallet', () => {
       createBrowserWallet(),
     ).autosign.setup()
 
-    await createSigningClient(wrongWallet).bank.send(TRANSFER)
+    await createSigningClient(wrongWallet).tx.send(TRANSFER)
 
     expect(node.last().signedBy).toBe(sessionAddress)
     expect(wrongWallet.prompts).toEqual([])
@@ -638,7 +639,7 @@ describe('the chain of the wallet', () => {
     const signTypedDataSpy = vi.spyOn(signer, 'signTypedData')
     const { node, client } = connect(signer)
 
-    await client.bank.send(TRANSFER)
+    await client.tx.send(TRANSFER)
 
     expect(signTypedDataSpy.mock.lastCall![0].domain.chainId).toBe(EVM_CHAIN_ID)
     expect(

@@ -27,41 +27,13 @@
       "types": "./dist/actions/authz/index.d.ts",
       "import": "./dist/actions/authz/index.js"
     },
-    "./actions/bank": {
-      "types": "./dist/actions/bank/index.d.ts",
-      "import": "./dist/actions/bank/index.js"
-    },
-    "./actions/derivatives": {
-      "types": "./dist/actions/derivatives/index.d.ts",
-      "import": "./dist/actions/derivatives/index.js"
-    },
-    "./actions/feegrant": {
-      "types": "./dist/actions/feegrant/index.d.ts",
-      "import": "./dist/actions/feegrant/index.js"
-    },
-    "./actions/portfolio": {
-      "types": "./dist/actions/portfolio/index.d.ts",
-      "import": "./dist/actions/portfolio/index.js"
-    },
     "./actions/signer": {
       "types": "./dist/actions/signer/index.d.ts",
       "import": "./dist/actions/signer/index.js"
     },
-    "./actions/spot": {
-      "types": "./dist/actions/spot/index.d.ts",
-      "import": "./dist/actions/spot/index.js"
-    },
-    "./actions/staking": {
-      "types": "./dist/actions/staking/index.d.ts",
-      "import": "./dist/actions/staking/index.js"
-    },
     "./actions/tx": {
       "types": "./dist/actions/tx/index.d.ts",
       "import": "./dist/actions/tx/index.js"
-    },
-    "./actions/wasm": {
-      "types": "./dist/actions/wasm/index.d.ts",
-      "import": "./dist/actions/wasm/index.js"
     },
     "./autosign": {
       "types": "./dist/autosign/index.d.ts",
@@ -70,14 +42,6 @@
     "./extension": {
       "types": "./dist/extension/index.d.ts",
       "import": "./dist/extension/index.js"
-    },
-    "./referral": {
-      "types": "./dist/referral/index.d.ts",
-      "import": "./dist/referral/index.js"
-    },
-    "./rfq": {
-      "types": "./dist/rfq/index.d.ts",
-      "import": "./dist/rfq/index.js"
     },
     "./viem": {
       "types": "./dist/viem.d.ts",

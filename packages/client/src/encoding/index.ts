@@ -1,19 +1,13 @@
 export { bytesToHex, hexToBytes } from './hex.js'
+export { isSdkMsg, fromSdkMsg } from './sdkMsg.js'
 export type { StdSignDocParams } from './amino.js'
-export type { ParseUnitsOptions } from './decimal.js'
-export type { DerivativeMarginParams } from './trading.js'
+export type { MsgInput, SdkMsgLike } from '../types/index.js'
 export type { Eip712TxParams, Eip712V1TxParams } from './eip712.js'
 export {
   buildStdSignDoc,
   serializeStdSignDoc,
   computeAminoSignDigest,
 } from './amino.js'
-export {
-  parseUnits,
-  formatUnits,
-  RoundingMode,
-  normalizeDecimalString,
-} from './decimal.js'
 export {
   hashTypedData,
   buildEip712V1TypedData,
@@ -29,14 +23,6 @@ export type {
   AuthInfoParams,
   Web3ExtensionParams,
 } from './tx.js'
-export {
-  getSubaccountId,
-  isSubaccountId,
-  isDefaultSubaccountId,
-  getSubaccountOwner,
-  getSubaccountNonce,
-  assertSubaccountOwnedBy,
-} from './subaccount.js'
 export {
   isEvmAddress,
   ethToInjective,
@@ -58,17 +44,3 @@ export {
   encodeWeb3Extension,
   computeDirectSignDigest,
 } from './tx.js'
-export {
-  OrderType,
-  toV2DecWire,
-  toV2DecProtoJson,
-  roundUpToTick,
-  roundDownToTick,
-  assertTickMultiple,
-  calculateDerivativeMargin,
-  spotChainPriceToHuman,
-  spotChainQuantityToHuman,
-  derivativeChainPriceToHuman,
-  chainQuoteToHuman,
-  isTickSizeMismatchError,
-} from './trading.js'

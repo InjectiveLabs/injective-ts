@@ -77,11 +77,11 @@ export type InjectiveTypedData = {
 }
 
 /**
- * Any EIP-712 payload. `types` includes `EIP712Domain`, which says what fields
- * `domain` has.
+ * Any EIP-712 payload. `types.EIP712Domain` says what fields `domain` has. When
+ * omitted, `signTypedData` derives it from the standard fields of `domain`.
  */
 export type TypedData = {
-  readonly types: TypedDataTypes
+  readonly types: Eip712Types
   readonly primaryType: string
   readonly domain: Readonly<Record<string, unknown>>
   readonly message: Readonly<Record<string, unknown>>
@@ -141,6 +141,7 @@ export type Eip712Signer = {
    * transactions are for the network's `evmChainId`, without asking for a chain.
    */
   readonly signsForAnyChain?: boolean
+  /** The client always passes `types.EIP712Domain`. */
   signTypedData(payload: TypedData): Promise<Hex>
   /** Signs a text or bytes that are not a transaction (EIP-191). */
   signMessage?(message: string | Uint8Array): Promise<Hex>

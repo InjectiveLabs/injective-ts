@@ -16,6 +16,7 @@ import {
   readTrezorAccounts,
 } from '@injectivelabs/client/accounts'
 import { catchError } from '../actions/testing.js'
+import { encodeTransfer } from '../client/testing.js'
 import { PRIMARY, createNode } from '../client/fakeNode.js'
 import {
   PATH,
@@ -30,11 +31,10 @@ import {
 } from './testing.js'
 import type { LocalAccount, TransactionSerializable } from 'viem'
 
-const TRANSFER = {
-  amount: '1',
-  denom: 'inj',
+const TRANSFER = encodeTransfer({
+  from: PRIMARY,
   to: 'inj1rfjz7r3u8t65teavh5utquj3kwvsj983f4596g',
-}
+})
 const PERMIT = {
   primaryType: 'Permit',
   domain: {
@@ -119,8 +119,8 @@ describe.each(WALLETS)('%s', (_, createWallet) => {
         signer: fromViem(account, { eip712Version }),
       })
 
-      await client.bank.send(TRANSFER)
-      await client.bank.send(TRANSFER)
+      await client.tx.send(TRANSFER)
+      await client.tx.send(TRANSFER)
 
       expect(node.accepted.map(({ signedBy }) => signedBy)).toEqual([
         PRIMARY,

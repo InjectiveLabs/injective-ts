@@ -1,11 +1,13 @@
 import { inspect } from 'node:util'
 import { it, vi, expect, describe, expectTypeOf } from 'vitest'
+import { MarketsRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb'
+import { InjectiveSpotExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_spot_exchange_rpc_pb.client'
+import { encodeTransfer } from './testing.js'
 import { fromPrivateKey } from '../signers/local.js'
 import { ethToInjective } from '../encoding/index.js'
 import { createTestChain } from '../actions/testing.js'
-import { fetchMarkets } from '../actions/spot/index.js'
 import { defineExtension } from '../extension/index.js'
-import { send, fetchBalance } from '../actions/bank/index.js'
+import { send, fetchAccount } from '../actions/tx/index.js'
 import { isSigningClient, createBaseClient } from './index.js'
 import { TimeoutError, ValidationError } from '../errors/index.js'
 import { testnet, forkNetwork, CLIENT_INTERNAL } from '../types/index.js'
@@ -35,6 +37,19 @@ const chain = () =>
     read: ({ network }) => ({ fetchChainId: () => network.chainId }),
   })
 
+const markets = () =>
+  defineExtension({
+    name: 'markets',
+    read: ({ query }) => ({
+      fetchMarkets: () =>
+        query(
+          InjectiveSpotExchangeRPCClient,
+          (service, call) => service.markets(MarketsRequest.create(), call),
+          { endpoint: 'indexer' },
+        ),
+    }),
+  })
+
 const bank = () =>
   defineExtension({
     name: 'bank',
@@ -53,7 +68,7 @@ const router = (name: string) =>
   })
 
 const RECIPIENT = ethToInjective(`0x${'11'.repeat(20)}`)
-const BALANCE = { address: RECIPIENT, denom: 'inj' }
+const ACCOUNT = { address: RECIPIENT }
 
 const createSilentFetch = () =>
   vi.fn<typeof globalThis.fetch>(() => new Promise(() => undefined))
@@ -94,19 +109,17 @@ describe('createBaseClient', () => {
       network: forkNetwork(testnet, { endpoints: { grpc: 'http://chain' } }),
     })
 
-    await expect(fetchBalance(client, BALANCE)).rejects.toThrow(TimeoutError)
+    await expect(fetchAccount(client, ACCOUNT)).rejects.toThrow(TimeoutError)
 
     const [url, init] = fetch.mock.calls[0]!
 
-    expect(String(url)).toMatch(/^http:\/\/chain\/cosmos\.bank/)
+    expect(String(url)).toMatch(/^http:\/\/chain\/cosmos\.auth/)
     expect(new Headers(init?.headers).get('x-app')).toBe('spec')
   })
 
   it('replaces only the given transports', async () => {
     const fetch = createSilentFetch()
-    const { reader } = createTestChain({
-      Balance: () => ({ balance: { denom: 'inj', amount: '25' } }),
-    })
+    const { reader } = createTestChain()
     const client = createBaseClient({
       fetch,
       retries: 0,
@@ -115,17 +128,20 @@ describe('createBaseClient', () => {
       network: forkNetwork(testnet, {
         endpoints: { indexer: 'http://indexer' },
       }),
-    })
+    }).extend(markets())
 
-    expect(await fetchBalance(client, BALANCE)).toMatchObject({ amount: 25n })
+    expect(await fetchAccount(client, ACCOUNT)).toMatchObject({
+      accountNumber: 7n,
+    })
     expect(fetch).not.toHaveBeenCalled()
 
-    await expect(fetchMarkets(client)).rejects.toThrow(TimeoutError)
+    await expect(client.markets.fetchMarkets()).rejects.toThrow(TimeoutError)
     expect(String(fetch.mock.calls[0]![0])).toMatch(/^http:\/\/indexer\//)
   })
 
   it('has no fees delegated when the network has no gateway', async () => {
     const { reader, accepted } = createTestChain()
+    const { address } = await signer.getAccount()
     const client = createBaseClient({
       feeMode: { type: 'feeDelegation' },
       transports: { grpc: reader[CLIENT_INTERNAL].transports.grpc },
@@ -133,7 +149,7 @@ describe('createBaseClient', () => {
     }).withSigner(signer)
 
     await expect(
-      send(client, { to: RECIPIENT, amount: 1n, denom: 'inj' }),
+      send(client, encodeTransfer({ from: address, to: RECIPIENT })),
     ).rejects.toThrow(ValidationError)
     expect(accepted).toEqual([])
   })

@@ -51,8 +51,10 @@ export type SignerWriteActions = {
   ): Promise<SignedMessage>
   /**
    * Signs EIP-712 typed data that is not a transaction, of any domain and chain.
-   * `types` must include `EIP712Domain`. Nothing is sent. Cosmos signers can't
-   * sign it, which is a `ValidationError`, but their session can.
+   * Without `types.EIP712Domain`, it is derived from the standard fields of
+   * `domain`. Pass it when the domain has other fields, types or another order.
+   * Nothing is sent. Cosmos signers can't sign it, which is a `ValidationError`,
+   * but their session can.
    *
    * A signature of another account than the signer's is an
    * `AccountMismatchError`, also when a smart account made it.

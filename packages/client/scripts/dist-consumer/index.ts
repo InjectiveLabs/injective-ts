@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { UnaryCall } from '@protobuf-ts/runtime-rpc'
-import { createClient } from '@injectivelabs/client'
 import { send } from '@injectivelabs/client/actions/tx'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { computeTxHash } from '@injectivelabs/client/encoding'
+import { createClient, createBaseClient } from '@injectivelabs/client'
+import { tx, authz, signer as signerScope } from '@injectivelabs/client/actions'
 import {
   encodeProtoMsg,
   defineExtension,
@@ -77,6 +78,7 @@ const ANSWERS: Record<string, (request: any) => object> = {
 
     return { txResponse: { code: 0, txhash: computeTxHash(txBytes) } }
   },
+  GranterGrants: () => ({ grants: [] }),
   GetTx: ({ hash }) => ({ txResponse: { code: 0, height: 42n, txhash: hash } }),
 }
 
@@ -129,3 +131,23 @@ assert.equal(height, 42n)
 assert.equal(txHash, computeTxHash(sent[0]!))
 assert.equal(msg?.typeUrl, '/injective.tokenfactory.v1beta1.MsgCreateDenom')
 assert.equal(MsgCreateDenom.fromBinary(msg.value).sender, address)
+
+assert.equal(await client.signer.getAddress(), address)
+assert.equal((await client.tx.fetchAccount({ address })).sequence, 5n)
+
+const base = createBaseClient({ signer, transports: { grpc } })
+  .extend(tx())
+  .extend(authz())
+  .extend(signerScope())
+const grants = await base.authz
+  .listGranterGrants({ granter: address })
+  .firstPage()
+const grant = await base.authz.prepareGrant({
+  grantee: `0x${'11'.repeat(20)}`,
+  authorization: { type: 'generic', msgTypeUrl: msg.typeUrl },
+})
+
+assert.deepEqual(grants.items, [])
+assert.equal(grant.typeUrl, '/cosmos.authz.v1beta1.MsgGrant')
+assert.equal(await base.signer.getAddress(), address)
+assert.equal((await base.tx.fetchAccount({ address })).accountNumber, 7n)

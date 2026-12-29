@@ -1,16 +1,5 @@
+import { tx, authz, signer } from '../actions/index.js'
 import { createBaseClient } from './createBaseClient.js'
-import {
-  tx,
-  bank,
-  spot,
-  wasm,
-  authz,
-  signer,
-  staking,
-  feegrant,
-  portfolio,
-  derivatives,
-} from '../actions/index.js'
 import type { BaseClient, SigningBaseClient } from '../types/index.js'
 import type {
   CreateBaseClientOptions,
@@ -19,48 +8,18 @@ import type {
 } from './createBaseClient.js'
 import type {
   TxScope,
-  BankScope,
-  SpotScope,
-  WasmScope,
   AuthzScope,
   SignerScope,
-  StakingScope,
-  FeegrantScope,
   TxSigningScope,
-  PortfolioScope,
-  BankSigningScope,
-  SpotSigningScope,
-  WasmSigningScope,
-  DerivativesScope,
   AuthzSigningScope,
   SignerSigningScope,
-  StakingSigningScope,
-  FeegrantSigningScope,
-  PortfolioSigningScope,
-  DerivativesSigningScope,
 } from '../actions/index.js'
 
-type ClientScopes = BankScope &
-  StakingScope &
-  AuthzScope &
-  FeegrantScope &
-  WasmScope &
-  TxScope &
-  SignerScope &
-  SpotScope &
-  DerivativesScope &
-  PortfolioScope
+type ClientScopes = TxScope & SignerScope & AuthzScope
 
-type ClientSigningScopes = BankSigningScope &
-  StakingSigningScope &
-  AuthzSigningScope &
-  FeegrantSigningScope &
-  WasmSigningScope &
-  TxSigningScope &
+type ClientSigningScopes = TxSigningScope &
   SignerSigningScope &
-  SpotSigningScope &
-  DerivativesSigningScope &
-  PortfolioSigningScope
+  AuthzSigningScope
 
 /** A client with every scope, that can only read until it has a signer. */
 export type Client = BaseClient<ClientScopes, ClientSigningScopes>
@@ -69,15 +28,14 @@ export type Client = BaseClient<ClientScopes, ClientSigningScopes>
 export type SigningClient = SigningBaseClient<ClientScopes, ClientSigningScopes>
 
 /**
- * Creates a client with every scope: `bank`, `staking`, `authz`, `feegrant`,
- * `wasm`, `tx`, `signer`, `spot`, `derivatives` and `portfolio`. It can only read
+ * Creates a client with every scope: `tx`, `signer` and `authz`. It can only read
  * until `withSigner` gives it a signer. For the smallest bundle, use
  * `createBaseClient` and attach only the scopes you need.
  *
  * @example
  * ```ts
  * const client = createClient()
- * const markets = await client.spot.fetchMarkets()
+ * const { sequence } = await client.tx.fetchAccount({ address: 'inj1...' })
  * ```
  *
  * @example
@@ -88,16 +46,15 @@ export type SigningClient = SigningBaseClient<ClientScopes, ClientSigningScopes>
  */
 export function createClient(options?: CreateReadOnlyBaseClientOptions): Client
 /**
- * Creates a client with a signer and every scope: `bank`, `staking`, `authz`,
- * `feegrant`, `wasm`, `tx`, `signer`, `spot`, `derivatives` and `portfolio`, with
- * their write methods. For the smallest bundle, use `createBaseClient` and attach
- * only the scopes you need.
+ * Creates a client with a signer and every scope: `tx`, `signer` and `authz`,
+ * with their write methods. For the smallest bundle, use `createBaseClient` and
+ * attach only the scopes you need.
  *
  * @example
  * ```ts
  * const client = createClient({ signer })
  *
- * await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+ * await client.tx.send(msg)
  * ```
  */
 export function createClient(
@@ -112,7 +69,7 @@ export function createClient(
  * const client = createClient({ signer: wallet?.signer })
  *
  * if (isSigningClient(client)) {
- *   await client.bank.send({ to: 'inj1...', amount: '1.5', denom: 'inj' })
+ *   await client.tx.send(msg)
  * }
  * ```
  */
@@ -124,15 +81,5 @@ export function createClient(
 ): Client | SigningClient {
   const client: BaseClient = createBaseClient(options)
 
-  return client
-    .extend(bank())
-    .extend(staking())
-    .extend(authz())
-    .extend(feegrant())
-    .extend(wasm())
-    .extend(tx())
-    .extend(signer())
-    .extend(spot())
-    .extend(derivatives())
-    .extend(portfolio())
+  return client.extend(tx()).extend(signer()).extend(authz())
 }

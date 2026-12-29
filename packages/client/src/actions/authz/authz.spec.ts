@@ -1,5 +1,6 @@
 import { it, expect, describe } from 'vitest'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
+import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { SendAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/authz_pb'
 import { GenericAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import {
@@ -12,7 +13,7 @@ import {
   ContractExecutionAuthorization,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/authz_pb'
 import { toProtoAny } from '../encodeMsg.js'
-import { prepareSend } from '../bank/index.js'
+import { encodeProtoMsg } from '../../encoding/encodeProtoMsg.js'
 import { ethToInjective, injectiveToEth } from '../../encoding/index.js'
 import { signer, FIXED_TX, catchError, createTestChain } from '../testing.js'
 import {
@@ -42,7 +43,7 @@ import {
   GrantAuthorizationError,
   RevokeAuthorizationError,
 } from './index.js'
-import type { Signer, EncodedMsg } from '../../types/index.js'
+import type { Signer, EncodedMsg, SdkMsgLike } from '../../types/index.js'
 import type {
   AuthorizationInput,
   ContractGrantLimit,
@@ -101,12 +102,16 @@ const encodeGrant = async (authorization: AuthorizationInput) => {
   return MsgGrant.fromBinary(msg.value).grant!
 }
 
-const sendFrom = (from: string): Promise<EncodedMsg> =>
-  prepareSend(createTestChain().reader, {
-    from,
-    to: GRANTEE,
-    amount: 5n,
-    denom: 'inj',
+const sendFrom = (from: string): EncodedMsg =>
+  encodeProtoMsg({
+    type: MsgSend,
+    eip712V1FieldTypes: {},
+    aminoType: 'cosmos-sdk/MsgSend',
+    message: {
+      fromAddress: from,
+      toAddress: GRANTEE,
+      amount: [{ denom: 'inj', amount: '5' }],
+    },
   })
 
 const collect = async <T>(pages: AsyncIterable<{ items: readonly T[] }>) => {
@@ -705,10 +710,8 @@ describe('prepareExec', () => {
   const { reader } = createTestChain()
 
   it('nests every message, for every way of signing', async () => {
-    const [first, second] = await Promise.all([
-      sendFrom(GRANTER),
-      sendFrom(CONTRACT),
-    ])
+    const first = sendFrom(GRANTER)
+    const second = sendFrom(CONTRACT)
     const msg = await prepareExec(reader, {
       grantee: injectiveToEth(GRANTEE),
       msgs: [first, second],
@@ -734,7 +737,7 @@ describe('prepareExec', () => {
   })
 
   it('only has the encodings that every message has', async () => {
-    const send = await sendFrom(GRANTER)
+    const send = sendFrom(GRANTER)
     const { toAmino: _toAmino, ...withoutAmino } = send
     const { toProtoJson: _toProtoJson, ...withoutProtoJson } = send
     const prepare = (msg: EncodedMsg) =>
@@ -750,7 +753,7 @@ describe('prepareExec', () => {
   })
 
   it('passes on why EIP-712 V1 does not support a message', async () => {
-    const send = await sendFrom(GRANTER)
+    const send = sendFrom(GRANTER)
     const eip712V1UnsupportedReason = 'it has integer fields'
     const msg = await prepareExec(reader, {
       grantee: GRANTEE,
@@ -760,6 +763,61 @@ describe('prepareExec', () => {
     expect(msg.eip712V1UnsupportedReason).toBe(
       `${send.typeUrl}: ${eip712V1UnsupportedReason}`,
     )
+  })
+})
+
+describe('messages of sdk-ts', () => {
+  const inner = sendFrom(GRANTER)
+  const sdkMsg: SdkMsgLike = {
+    toBinary: () => inner.value,
+    toAmino: () => ({ type: 'a', value: { price: '1.5' } }),
+    toEip712: () => ({ type: 'a', value: { price: '15' } }),
+    toEip712V2: () => ({ price: '1.50' }),
+    toDirectSign: () => ({ type: MSG_SEND, message: {} }),
+  }
+
+  it('are nested by prepareExec with every encoding', async () => {
+    const msg = await prepareExec(createTestChain().reader, {
+      msgs: sdkMsg,
+      grantee: GRANTEE,
+    })
+
+    expect(MsgExec.fromBinary(msg.value).msgs).toEqual([toProtoAny(inner)])
+    expect(msg.toProtoJson!().msgs).toEqual([
+      { '@type': MSG_SEND, price: '1.50' },
+    ])
+    expect(msg.toAmino!().value.msgs).toEqual([sdkMsg.toAmino!()])
+    expect(msg.toEip712!().value.msgs).toEqual([sdkMsg.toEip712!()])
+  })
+
+  it('are sent by exec, along with encoded ones', async () => {
+    const chain = createTestChain()
+    const scope = chain.signingClient.extend(authz()).authz
+
+    await scope.exec({ msgs: [sdkMsg, inner] }, FIXED_TX)
+
+    const [msg] = chain.accepted[0]!.body.messages
+
+    expect(MsgExec.fromBinary(msg!.value).msgs).toEqual([
+      toProtoAny(inner),
+      toProtoAny(inner),
+    ])
+  })
+
+  it('keep the V1 types of their fields when nested', async () => {
+    const typed: EncodedMsg = {
+      ...inner,
+      eip712V1FieldTypes: { height: 'int64' },
+      toAmino: () => ({ type: 'a', value: { height: '1' } }),
+    }
+    const msg = await prepareExec(createTestChain().reader, {
+      msgs: typed,
+      grantee: GRANTEE,
+    })
+
+    expect(msg.toEip712Types!().TypeMsgsValue).toEqual([
+      { name: 'height', type: 'int64' },
+    ])
   })
 })
 
@@ -776,7 +834,7 @@ describe('writes', () => {
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
     const authorized = { grantee: GRANTEE, authorization: GENERIC }
     const revoked = { grantee: GRANTEE, msgTypeUrl: MSG_SEND }
-    const msgs = await sendFrom(GRANTER)
+    const msgs = sendFrom(GRANTER)
     const handles = [
       await scope.grant(authorized, options),
       await scope.revoke(revoked, options),
@@ -830,7 +888,7 @@ describe('writes', () => {
 
   it('rejects another grantee and no messages when executing', async () => {
     const { calls, connect } = createTestChain()
-    const request = { msgs: await sendFrom(GRANTER), grantee: GRANTEE }
+    const request = { msgs: sendFrom(GRANTER), grantee: GRANTEE }
     const errors = [
       await catchError(() => exec(connect(unusable), request)),
       await catchError(() => exec(connect(unusable), { msgs: [] })),

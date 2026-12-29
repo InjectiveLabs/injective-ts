@@ -3,6 +3,7 @@ import { MsgExecuteContract } from '@injectivelabs/core-proto-ts-v2/generated/co
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
 import { normalizeAddress } from '../encoding/address.js'
 import { toAmountCoins } from '../actions/amountCoins.js'
+import { validateMsgBatch } from '../actions/tx/schemas.js'
 import {
   toExpiry,
   isGrantFor,
@@ -10,6 +11,7 @@ import {
   EXECUTE_CONTRACT_COMPAT,
 } from './grants.js'
 import type { EncodedMsg } from '../types/index.js'
+import type { TxMsgs } from '../actions/tx/index.js'
 import type {
   AmountCoin,
   AuthzGrant,
@@ -321,13 +323,18 @@ export const spendGrants = (
  *   console.log(result.reason)
  * }
  * ```
+ * @throws `ValidationError` if any message is invalid.
  */
 export const checkMsgsEligibility = (
-  msgs: readonly EncodedMsg[],
+  msgs: TxMsgs,
   activeGrants: readonly AuthzGrant[],
   sessionAddress: string,
   /** In milliseconds since the epoch. */
   now: number = Date.now(),
 ): AutosignEligibility =>
-  spendGrants(msgs, activeGrants, normalizeAddress(sessionAddress), now)
-    .eligibility
+  spendGrants(
+    Array.isArray(msgs) && msgs.length === 0 ? [] : validateMsgBatch(msgs),
+    activeGrants,
+    normalizeAddress(sessionAddress),
+    now,
+  ).eligibility

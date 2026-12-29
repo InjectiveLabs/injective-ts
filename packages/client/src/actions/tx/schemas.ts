@@ -1,9 +1,13 @@
 import * as v from 'valibot'
 import { validateInput } from '../../errors/index.js'
-import type { EncodedMsg } from '../../types/index.js'
+import { toEncodedMsgs } from '../../encoding/sdkMsg.js'
+import type { MsgInput, EncodedMsg } from '../../types/index.js'
 
-/** One message, or several that succeed or fail together. */
-export type TxMsgs = EncodedMsg | readonly EncodedMsg[]
+/**
+ * One message, or several that succeed or fail together: encoded ones, those of
+ * `@injectivelabs/sdk-ts`, or both.
+ */
+export type TxMsgs = MsgInput | readonly MsgInput[]
 
 export const createTxHashSchema = () =>
   v.pipe(
@@ -23,18 +27,23 @@ const createMsgsSchema = () =>
           ),
           value: v.instance(Uint8Array),
           toAmino: v.optional(v.function()),
+          toEip712: v.optional(v.function()),
           toProtoJson: v.optional(v.function()),
+          toEip712Types: v.optional(v.function()),
+          eip712V1UnsupportedReason: v.optional(v.string()),
+          eip712V1FieldTypes: v.optional(v.record(v.string(), v.string())),
         }),
       ),
       v.nonEmpty('A transaction needs at least one message'),
     ),
   })
 
-const isBatch = (msgs: TxMsgs): msgs is readonly EncodedMsg[] =>
-  Array.isArray(msgs)
-
+/**
+ * Encodes the messages of `sdk-ts` among them. Validates a copy and returns the
+ * messages themselves, so that they keep every optional encoding.
+ */
 export const validateMsgBatch = (msgs: TxMsgs): readonly EncodedMsg[] => {
-  const batch = isBatch(msgs) ? msgs : [msgs]
+  const batch = toEncodedMsgs(msgs)
 
   validateInput(createMsgsSchema(), { msgs: batch })
 

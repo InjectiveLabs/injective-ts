@@ -4,11 +4,11 @@ import { resolveAccount } from './signing.js'
 import { getChainCache } from './chainCache.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { abortable, throwIfAborted } from './async.js'
-import { assertEip712V1Support } from '../encoding/eip712.js'
 import { notify, resolveTxOptions } from '../transport/index.js'
 import { createSequenceStore, createSequenceManager } from './sequence.js'
 import {
   assertAminoEncoding,
+  assertEip712V1Encoding,
   assertProtoJsonEncoding,
 } from '../encoding/assertEncodings.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
@@ -105,11 +105,10 @@ export const assertSignable = (
   }
 
   if (signMode === 'aminoJson') {
-    if (type === 'eip712') {
-      assertEip712V1Support(msgs)
-    }
+    const assertEncoding =
+      type === 'eip712' ? assertEip712V1Encoding : assertAminoEncoding
 
-    assertAminoEncoding(msgs)
+    assertEncoding(msgs)
   }
 }
 

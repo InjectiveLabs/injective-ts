@@ -1,7 +1,7 @@
 import { it, vi, expect, describe } from 'vitest'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { fromViem } from '@injectivelabs/client/viem'
-import { bank } from '@injectivelabs/client/actions/bank'
+import { authz } from '@injectivelabs/client/actions/authz'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { WireType, BinaryWriter } from '@protobuf-ts/runtime'
 import { fromOfflineSigner } from '@injectivelabs/client/cosmos'
@@ -9,8 +9,8 @@ import { tx, fetchTx, SimulateError } from '@injectivelabs/client/actions/tx'
 import { Any } from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
-import { Query as BankQuery } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/query_pb'
 import { Query as AuthQuery } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/query_pb'
+import { Query as AuthzQuery } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/query_pb'
 import { PubKey } from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import { Query as TxFeesQuery } from '@injectivelabs/core-proto-ts-v2/generated/injective/txfees/v1beta1/query_pb'
 import {
@@ -44,7 +44,12 @@ import {
 } from '@injectivelabs/client'
 import { createSequenceManager } from '../tx/sequence.js'
 import { createGrpcTransport } from '../transport/index.js'
-import { fail, invalidateText, createGrpcWebFetch } from './testing.js'
+import {
+  fail,
+  encodeTransfer,
+  invalidateText,
+  createGrpcWebFetch,
+} from './testing.js'
 import type { ViemWalletTypedDataParameters } from '@injectivelabs/client/viem'
 import type {
   TxStatusEvent,
@@ -62,13 +67,14 @@ const NETWORK = forkNetwork(testnet, {
   endpoints: { indexer: 'https://indexer.test' },
 })
 
-const SERVICES = [BankQuery, AuthQuery, TxService, TxFeesQuery, BlockService]
+const SERVICES = [AuthzQuery, AuthQuery, TxService, TxFeesQuery, BlockService]
 
 let nodes = 0
 
 const signer = fromPrivateKey(PRIVATE_KEY)
 const evmSigner = fromPrivateKey(PRIVATE_KEY, { mode: 'eip712' })
 const { pubKey: PUB_KEY, address: SENDER } = await signer.getAccount()
+const TRANSFER = encodeTransfer({ from: SENDER, to: RECIPIENT })
 
 const decodeTx = (txBytes: Uint8Array) => {
   const { bodyBytes, authInfoBytes, signatures } = TxRaw.fromBinary(txBytes)
@@ -98,7 +104,6 @@ const createNode = (overrides: RpcHandlers = {}) => {
   const endpoint = `https://chain-${++nodes}.test`
 
   const handlers: RpcHandlers = {
-    Balance: ({ denom }) => ({ balance: { denom, amount: '25' } }),
     GetEipBaseFee: () => ({
       baseFee: { baseFee: `160000000${'0'.repeat(18)}` },
     }),
@@ -149,7 +154,7 @@ const createNode = (overrides: RpcHandlers = {}) => {
         ...options,
         signer: undefined,
       })
-        .extend(bank())
+        .extend(authz())
         .extend(tx()),
   }
 }
@@ -173,14 +178,16 @@ describe('a client with a private key', () => {
     const readOnly = connect()
     const client = readOnly.withSigner(signer)
 
-    expect(
-      await readOnly.bank.fetchBalance({ address: SENDER, denom: 'inj' }),
-    ).toEqual({ denom: 'inj', amount: 25n })
+    expect(await readOnly.tx.fetchAccount({ address: SENDER })).toMatchObject({
+      sequence: 0n,
+      accountNumber: ACCOUNT_NUMBER,
+    })
 
-    const msgs = await Promise.all([
-      client.bank.prepareSend({ to: RECIPIENT, amount: '1.5', denom: 'inj' }),
-      client.bank.prepareSend({ to: RECIPIENT, amount: 2n, denom: 'peggy' }),
-    ])
+    const transfer = { from: SENDER, to: RECIPIENT }
+    const msgs = [
+      encodeTransfer({ ...transfer, amount: '15' }),
+      encodeTransfer({ ...transfer, amount: '2', denom: 'peggy' }),
+    ]
     const { fee, gasLimit } = await client.tx.simulate(msgs)
 
     expect(gasLimit).toBe(120_000n)
@@ -200,7 +207,7 @@ describe('a client with a private key', () => {
       {
         fromAddress: SENDER,
         toAddress: RECIPIENT,
-        amount: [{ denom: 'inj', amount: '1500000000000000000' }],
+        amount: [{ denom: 'inj', amount: '15' }],
       },
       {
         fromAddress: SENDER,
@@ -229,11 +236,10 @@ describe('several clients of one account', () => {
   it('counts sequences together when they use the same endpoint', async () => {
     const { count, connect, accepted } = createNode()
     const [first, second] = [connect(), connect({ timeout: 5_000 })]
-    const request = { to: RECIPIENT, amount: 1n, denom: 'inj' }
 
     await Promise.all(
       [first, second, first, second].map((client) =>
-        client.withSigner(signer).bank.send(request),
+        client.withSigner(signer).tx.send(TRANSFER),
       ),
     )
 
@@ -282,11 +288,10 @@ describe('a separate endpoint for transactions', () => {
         )
         .withSigner(signer)
       const plainClient = node.connect().withSigner(signer)
-      const request = { to: RECIPIENT, amount: 1n, denom: 'inj' }
 
-      await relayedClient.bank.send(request)
-      await plainClient.bank.send(request)
-      await relayedClient.bank.send(request)
+      await relayedClient.tx.send(TRANSFER)
+      await plainClient.tx.send(TRANSFER)
+      await relayedClient.tx.send(TRANSFER)
 
       expect(node.accepted.map(({ sequence }) => sequence)).toEqual([
         0n,
@@ -322,7 +327,6 @@ describe('a separate endpoint for transactions', () => {
 
 describe('a transaction that the chain does not take', () => {
   const UNKNOWN = 2
-  const REQUEST = { to: RECIPIENT, amount: 1n, denom: 'inj' }
   const SIMULATED_GAS = "With gas wanted: '150000000' and gas used: '96878'"
 
   // Both as mainnet sent them, without padding.
@@ -342,10 +346,9 @@ describe('a transaction that the chain does not take', () => {
       ),
     })
     const client = connect().withSigner(signer)
-    const msg = await client.bank.prepareSend(REQUEST)
     const errors: unknown[] = [
-      await client.tx.simulate(msg).catch((error: unknown) => error),
-      await client.bank.send(REQUEST).catch((error: unknown) => error),
+      await client.tx.simulate(TRANSFER).catch((error: unknown) => error),
+      await client.tx.send(TRANSFER).catch((error: unknown) => error),
     ]
 
     expect(count('BroadcastTx')).toBe(0)
@@ -458,7 +461,7 @@ describe('a transaction that the chain does not take', () => {
       })
       const error = await connect()
         .withSigner(signer)
-        .bank.send(REQUEST)
+        .tx.send(TRANSFER)
         .catch((reason: unknown) => reason)
 
       expect(error).toBeInstanceOf(ChainError)
@@ -478,7 +481,7 @@ describe('a transaction that the chain does not take', () => {
           ),
       })
       const client = connect().withSigner(signer)
-      const { txHash, waitForInclusion } = await client.bank.send(REQUEST, {
+      const { txHash, waitForInclusion } = await client.tx.send(TRANSFER, {
         confirm: 'broadcast',
       })
       const error = await waitForInclusion({
@@ -506,8 +509,8 @@ describe('a transaction that the chain does not take', () => {
       },
     })
     const client = connect().withSigner(signer)
-    const error = await client.bank
-      .send(REQUEST)
+    const error = await client.tx
+      .send(TRANSFER)
       .catch((reason: unknown) => reason)
 
     expect(error).toBeInstanceOf(MempoolFullError)
@@ -516,7 +519,7 @@ describe('a transaction that the chain does not take', () => {
     expect(error).toMatchObject({ code: 20, codespace: 'sdk' })
     expect(count('BroadcastTx')).toBe(1)
 
-    await client.bank.send(REQUEST)
+    await client.tx.send(TRANSFER)
 
     expect(sequences).toEqual([0n, 0n])
     expect(count('Account')).toBe(1)
@@ -527,42 +530,19 @@ describe('signWith without autosign', () => {
   it('has the wallet sign, and no session', async () => {
     const { calls, connect, accepted } = createNode()
     const client = connect().withSigner(signer)
-    const request = { to: RECIPIENT, amount: 1n, denom: 'inj' }
-    const msg = await client.bank.prepareSend(request)
 
     for (const run of [
-      () => client.bank.send(request, { signWith: 'session' }),
-      () => client.tx.simulate(msg, { signWith: 'session' }),
+      () => client.tx.send(TRANSFER, { signWith: 'session' }),
+      () => client.tx.simulate(TRANSFER, { signWith: 'session' }),
     ]) {
       await expect(run()).rejects.toThrow(ValidationError)
     }
 
     expect(calls).toEqual([])
 
-    await client.bank.send(request, { signWith: 'wallet' })
+    await client.tx.send(TRANSFER, { signWith: 'wallet' })
 
     expect(isSignedDirectly(accepted[0]!)).toBe(true)
-  })
-})
-
-describe('a client made from another one', () => {
-  it('knows the decimals that the other one looked up', async () => {
-    const { count, connect } = createNode({
-      DenomMetadata: () => ({
-        metadata: {
-          base: 'peggy',
-          display: 'usdt',
-          denomUnits: [{ denom: 'usdt', exponent: 6 }],
-        },
-      }),
-    })
-    const readOnly = connect()
-    const request = { to: RECIPIENT, amount: '1', denom: 'peggy' }
-
-    await readOnly.bank.prepareSend({ ...request, from: SENDER })
-    await readOnly.withSigner(signer).bank.prepareSend(request)
-
-    expect(count('DenomMetadata')).toBe(1)
   })
 })
 
@@ -582,10 +562,9 @@ describe('a client with a wallet', () => {
         chain: { id: NETWORK.evmChainId },
       }),
     )
-    const request = { to: RECIPIENT, amount: '0.5', denom: 'inj' }
 
-    const first = await client.bank.send(request)
-    const second = await client.bank.send(request, { confirm: 'broadcast' })
+    const first = await client.tx.send(TRANSFER)
+    const second = await client.tx.send(TRANSFER, { confirm: 'broadcast' })
 
     expect(signTypedData).toHaveBeenCalledTimes(2)
     expect(signTypedData.mock.calls[0]![0].domain.chainId).toBe(
@@ -600,9 +579,7 @@ describe('a client with a wallet', () => {
       expect(pubKeyToInjectiveAddress(pubKey)).toBe(SENDER)
       expect(signMode).toBe(128)
       expect(extensionOptions).toHaveLength(1)
-      expect(msgs[0]!.amount).toEqual([
-        { denom: 'inj', amount: '500000000000000000' },
-      ])
+      expect(msgs[0]!.amount).toEqual([{ denom: 'inj', amount: '1' }])
     }
 
     expect(await second.waitForInclusion()).toMatchObject({ height: HEIGHT })
@@ -619,7 +596,7 @@ describe('a client with a wallet', () => {
       }),
     )
 
-    await client.bank.send({ to: RECIPIENT, amount: 1n, denom: 'inj' })
+    await client.tx.send(TRANSFER)
 
     expect(accepted).toHaveLength(1)
     expect(isSignedDirectly(accepted[0]!)).toBe(true)
@@ -633,11 +610,11 @@ describe('client options', () => {
     const client = connect({
       headers: async () => ({ authorization: `token-${++token}` }),
     })
-    const request = { address: SENDER, denom: 'inj' }
+    const request = { address: SENDER }
 
-    await client.bank.fetchBalance(request)
-    await client.bank.fetchBalance(request)
-    await client.bank.fetchBalance(request, {
+    await client.tx.fetchAccount(request)
+    await client.tx.fetchAccount(request)
+    await client.tx.fetchAccount(request, {
       headers: { authorization: 'mine' },
     })
 
@@ -656,7 +633,7 @@ describe('client options', () => {
     }))
     const client = connect({ sequenceManager }).withSigner(signer)
 
-    await client.bank.send({ to: RECIPIENT, amount: 1n, denom: 'inj' })
+    await client.tx.send(TRANSFER)
 
     expect(isSignedDirectly(accepted[0]!)).toBe(true)
     expect(count('Account')).toBe(0)
@@ -669,34 +646,22 @@ describe('client options', () => {
     (client: ReadOnlyClient, retries?: number) => Promise<unknown>,
   ])[] = [
     [
-      'Balance',
-      ({ bank: { fetchBalance } }, retries) =>
-        fetchBalance({ address: SENDER, denom: 'inj' }, { retries }),
+      'Grants',
+      ({ authz: { listGrants } }, retries) =>
+        listGrants(
+          { granter: SENDER, grantee: RECIPIENT },
+          { retries },
+        ).firstPage(),
     ],
     [
-      'AllBalances',
-      ({ bank: { listBalances } }, retries) =>
-        listBalances({ address: SENDER }, { retries }).firstPage(),
+      'GranterGrants',
+      ({ authz: { listGranterGrants } }, retries) =>
+        listGranterGrants({ granter: SENDER }, { retries }).firstPage(),
     ],
     [
-      'SupplyOf',
-      ({ bank: { fetchSupplyOf } }, retries) =>
-        fetchSupplyOf({ denom: 'inj' }, { retries }),
-    ],
-    [
-      'TotalSupply',
-      ({ bank: { listTotalSupply } }, retries) =>
-        listTotalSupply({}, { retries }).firstPage(),
-    ],
-    [
-      'DenomMetadata',
-      ({ bank: { fetchDenomMetadata } }, retries) =>
-        fetchDenomMetadata({ denom: 'peggy' }, { retries }),
-    ],
-    [
-      'DenomsMetadata',
-      ({ bank: { listDenomsMetadata } }, retries) =>
-        listDenomsMetadata({}, { retries }).firstPage(),
+      'GranteeGrants',
+      ({ authz: { listGranteeGrants } }, retries) =>
+        listGranteeGrants({ grantee: SENDER }, { retries }).firstPage(),
     ],
     [
       'Account',
@@ -728,9 +693,7 @@ describe('client options', () => {
     const { count, connect } = createNode({ Simulate: fail(UNAVAILABLE) })
     const client = connect({ retries: 1 }).withSigner(signer)
 
-    await expect(
-      client.bank.send({ to: RECIPIENT, amount: 1n, denom: 'inj' }),
-    ).rejects.toThrow(GrpcTransportError)
+    await expect(client.tx.send(TRANSFER)).rejects.toThrow(GrpcTransportError)
     expect(count('Simulate')).toBe(2)
     expect(count('BroadcastTx')).toBe(0)
   })
@@ -739,9 +702,9 @@ describe('client options', () => {
     const { count, connect } = createNode({ BroadcastTx: fail(UNAVAILABLE) })
     const client = connect({ retries: 5 }).withSigner(signer)
 
-    await expect(
-      client.bank.send({ to: RECIPIENT, amount: 1n, denom: 'inj' }),
-    ).rejects.toThrow(AmbiguousBroadcastError)
+    await expect(client.tx.send(TRANSFER)).rejects.toThrow(
+      AmbiguousBroadcastError,
+    )
     expect(count('BroadcastTx')).toBe(1)
 
     await expect(

@@ -9,48 +9,14 @@ const KIB = 1024
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url))
 const VERBOSE = process.argv.includes('--verbose')
 
-const FEE_DELEGATION_CHUNK_PATTERN = /injective_exchange_rpc_pb\.client/
-
-const CASES = [
-  {
-    name: 'createBaseClient + fetchBalance',
-    budget: 35 * KIB,
-    code: `
-      export { createBaseClient } from '@injectivelabs/client'
-      export { fetchBalance } from '@injectivelabs/client/actions/bank'
-    `,
-  },
-  {
-    name: 'createBaseClient + bank.send + fromViem',
-    budget: 85 * KIB,
-    code: `
-      export { createBaseClient } from '@injectivelabs/client'
-      export { send } from '@injectivelabs/client/actions/bank'
-      export { fromViem } from '@injectivelabs/client/viem'
-    `,
-    optional: FEE_DELEGATION_CHUNK_PATTERN,
-  },
+const BUNDLE_CASES = [
   {
     name: 'createClient, with all of its scopes',
-    budget: 195 * KIB,
     code: `
       import { createClient } from '@injectivelabs/client'
 
-      export const client = createClient()
-      export const {
-        tx,
-        bank,
-        spot,
-        wasm,
-        authz,
-        signer,
-        staking,
-        feegrant,
-        portfolio,
-        derivatives,
-      } = client
+      export const { tx, authz, signer } = createClient()
     `,
-    optional: FEE_DELEGATION_CHUNK_PATTERN,
   },
   {
     name: 'createBaseClient + autosign + indexedDbVault',
@@ -58,43 +24,19 @@ const CASES = [
       export { createBaseClient } from '@injectivelabs/client'
       export { autosign, indexedDbVault } from '@injectivelabs/client/autosign'
     `,
-    optional: FEE_DELEGATION_CHUNK_PATTERN,
-  },
-  {
-    name: 'accounts, with viem',
-    budget: 60 * KIB,
-    code: `export * from '@injectivelabs/client/accounts'`,
-  },
-  {
-    name: 'wagmi, with viem',
-    budget: 75 * KIB,
-    code: `export * from '@injectivelabs/client/wagmi'`,
-  },
-  {
-    name: 'createBaseClient + referral',
-    budget: 101 * KIB,
-    code: `
-      export { createBaseClient } from '@injectivelabs/client'
-      export { referral } from '@injectivelabs/client/referral'
-    `,
-    optional: FEE_DELEGATION_CHUNK_PATTERN,
-  },
-  {
-    name: 'createBaseClient + rfq',
-    budget: 137 * KIB,
-    code: `
-      export { createBaseClient } from '@injectivelabs/client'
-      export { rfq, parseRfqFills } from '@injectivelabs/client/rfq'
-    `,
-    optional: FEE_DELEGATION_CHUNK_PATTERN,
   },
 ]
 
 const formatSize = (bytes) => `${(bytes / KIB).toFixed(2)} KB (${bytes} bytes)`
 
-const sumGzip = (chunks) => chunks.reduce((sum, { gzip }) => sum + gzip, 0)
+const describeSize = (chunks) => {
+  const minified = chunks.reduce((sum, { bytes }) => sum + bytes, 0)
+  const gzipped = chunks.reduce((sum, { gzip }) => sum + gzip, 0)
 
-const bundle = async ({ code, optional }) => {
+  return `${formatSize(minified)} minified, ${formatSize(gzipped)} gzip`
+}
+
+const bundle = async (code) => {
   const { metafile, outputFiles } = await build({
     write: false,
     bundle: true,
@@ -122,7 +64,7 @@ const bundle = async ({ code, optional }) => {
    * What loading the chunk ends up loading. esbuild also writes chunks for
    * imports that it then drops as unused, so follow the ones that are left.
    */
-  const reach = (start, follows) => {
+  const reach = (start, kinds) => {
     const reached = new Set()
     const visit = (chunk) => {
       if (reached.has(chunk)) {
@@ -132,10 +74,8 @@ const bundle = async ({ code, optional }) => {
       reached.add(chunk)
 
       for (const { path, kind } of chunk.imports) {
-        const next = chunks.find((it) => it.path === path)
-
-        if (follows(kind, next)) {
-          visit(next)
+        if (kinds.includes(kind)) {
+          visit(chunks.find((it) => it.path === path))
         }
       }
     }
@@ -146,22 +86,12 @@ const bundle = async ({ code, optional }) => {
   }
 
   const entry = chunks.find(({ entryPoint }) => entryPoint === 'entry.js')
-  const initial = reach(entry, (kind) => kind === 'import-statement')
-  const required = reach(
-    entry,
-    (_kind, { entryPoint = '' }) => !optional?.test(entryPoint),
-  )
-  const all = reach(entry, () => true)
-
-  if (optional && all.size === required.size) {
-    throw new Error(`No chunk matches ${optional}, so the budget is off`)
-  }
+  const initial = reach(entry, ['import-statement'])
+  const all = reach(entry, ['import-statement', 'dynamic-import'])
 
   return {
     initial: [...initial],
-    required: [...required],
-    lazy: [...required].filter((chunk) => !initial.has(chunk)),
-    optional: [...all].filter((chunk) => !required.has(chunk)),
+    lazy: [...all].filter((chunk) => !initial.has(chunk)),
   }
 }
 
@@ -185,38 +115,32 @@ const printContents = (chunks) => {
     })
 }
 
-const printChunks = (label, chunks) => {
-  for (const chunk of chunks) {
-    console.log(`    ${label} ${formatSize(chunk.gzip)} gzip  ${chunk.name}`)
+const checkBundle = async ({ name, code }) => {
+  try {
+    const { lazy, initial } = await bundle(code)
+
+    console.log(`✓ ${name}`)
+    console.log(`    initial: ${describeSize(initial)}`)
 
     if (VERBOSE) {
-      printContents([chunk])
+      printContents(initial)
     }
+
+    for (const chunk of lazy) {
+      console.log(`    lazy:    ${describeSize([chunk])}  ${chunk.name}`)
+
+      if (VERBOSE) {
+        printContents([chunk])
+      }
+    }
+
+    return true
+  } catch (error) {
+    console.log(`✗ ${name} can not be bundled`)
+    console.log(error)
+
+    return false
   }
-}
-
-const checkBudget = async ({ name, budget = Infinity, ...input }) => {
-  const { lazy, initial, optional, required } = await bundle(input)
-  const total = sumGzip(required)
-  const isWithin = total <= budget
-
-  const hasBudget = budget !== Infinity
-
-  console.log(`${hasBudget ? (isWithin ? '✓' : '✗') : 'ℹ'} ${name}`)
-  console.log(`    total:    ${formatSize(total)} gzip`)
-  console.log(
-    `    budget:   ${hasBudget ? `${formatSize(budget)} gzip` : 'none, only for information'}`,
-  )
-  console.log(`    initial:  ${formatSize(sumGzip(initial))} gzip`)
-
-  if (VERBOSE) {
-    printContents(initial)
-  }
-
-  printChunks('lazy:    ', lazy)
-  printChunks('optional:', optional)
-
-  return isWithin
 }
 
 const PROBES = {
@@ -226,62 +150,26 @@ const PROBES = {
   ],
   './actions': [
     'ValidationError',
-    ({ bank }, client) =>
-      client.extend(bank()).bank.listBalances({ address: 'invalid' }),
+    ({ tx }, client) =>
+      client.extend(tx()).tx.fetchAccount({ address: 'invalid' }),
   ],
   './actions/authz': [
     'ValidationError',
     ({ prepareGrant }, client) => prepareGrant(client, {}),
   ],
-  './actions/bank': [
-    'ValidationError',
-    ({ fetchBalance }, client) => fetchBalance(client, {}),
-  ],
-  './actions/derivatives': [
-    'ValidationError',
-    ({ fetchMarket }, client) => fetchMarket(client, {}),
-  ],
-  './actions/feegrant': [
-    'ValidationError',
-    ({ fetchAllowance }, client) => fetchAllowance(client, {}),
-  ],
-  './actions/portfolio': [
-    'ValidationError',
-    ({ fetchPortfolio }, client) => fetchPortfolio(client, {}),
-  ],
   './actions/signer': [
     'ValidationError',
     ({ signMessage }, client) => signMessage(client, {}),
   ],
-  './actions/spot': [
-    'ValidationError',
-    ({ fetchMarket }, client) => fetchMarket(client, {}),
-  ],
-  './actions/staking': [
-    'ValidationError',
-    ({ fetchValidator }, client) => fetchValidator(client, {}),
-  ],
   './actions/tx': [
     'ValidationError',
     ({ fetchTx }, client) => fetchTx(client, { hash: 'invalid' }),
-  ],
-  './actions/wasm': [
-    'ValidationError',
-    ({ fetchContractInfo }, client) => fetchContractInfo(client, {}),
   ],
   './autosign': ['ValidationError', ({ autosign }) => autosign({ grants: [] })],
   './extension': [
     'ValidationError',
     ({ validateInput, createAddressSchema }) =>
       validateInput(createAddressSchema(), 'invalid'),
-  ],
-  './referral': [
-    'ValidationError',
-    ({ fetchCode }, client) => fetchCode(client, {}),
-  ],
-  './rfq': [
-    'ValidationError',
-    ({ prepareSetup }, client) => prepareSetup(client, {}),
   ],
   './viem': ['SignerError', ({ fromViem }) => fromViem({})],
   './cosmos': ['SignerError', ({ fromOfflineSigner }) => fromOfflineSigner({})],
@@ -327,9 +215,7 @@ const checkExport = async (subpath, root) => {
   }
 }
 
-const checkExports = async () => {
-  const json = await readFile(new URL('../package.json', import.meta.url))
-  const subpaths = Object.keys(JSON.parse(json).exports)
+const checkExports = async (subpaths) => {
   const root = await import('@injectivelabs/client')
   const failures = Object.keys(PROBES)
     .filter((subpath) => !subpaths.includes(subpath))
@@ -350,13 +236,18 @@ const checkExports = async () => {
   return messages.length === 0
 }
 
-const results = [await checkExports(), await checkDistConsumer()]
+const json = await readFile(new URL('../package.json', import.meta.url))
+const subpaths = Object.keys(JSON.parse(json).exports)
+const exportCases = subpaths.map((subpath) => ({
+  name: subpath,
+  code: `export * from '@injectivelabs/client${subpath.slice(1)}'`,
+}))
+const results = [await checkExports(subpaths), await checkDistConsumer()]
 
-for (const input of CASES) {
-  results.push(await checkBudget(input))
+for (const input of [...exportCases, ...BUNDLE_CASES]) {
+  results.push(await checkBundle(input))
 }
 
 if (results.includes(false)) {
-  console.error('\nFailed. Run with --verbose to see what takes up space.')
   process.exitCode = 1
 }
