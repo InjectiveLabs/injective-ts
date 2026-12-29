@@ -64,6 +64,7 @@ const router = (name: string) =>
       txRouter: async (route) => route,
       canFallBackToWallet: true,
       getSessionSigner: () => Promise.reject(new Error('Not used')),
+      getSessionDirectSigner: () => Promise.reject(new Error('Not used')),
     }),
   })
 

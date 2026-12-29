@@ -10,13 +10,19 @@ export type { FetchAccountRequest } from './fetchAccount.js'
 export type { BroadcastRawRequest } from './broadcastRaw.js'
 export { fetchAccount, FetchAccountError } from './fetchAccount.js'
 export { broadcastRaw, BroadcastRawError } from './broadcastRaw.js'
-export type { TxContext, BroadcastRawOptions } from '../../tx/index.js'
+export { sendPrepared, SendPreparedError } from './sendPrepared.js'
 export type {
   TxScope,
   TxReadActions,
   TxSigningScope,
   TxWriteActions,
 } from './extension.js'
+export type {
+  TxContext,
+  BroadcastRawOptions,
+  SendPreparedOptions,
+  SendPreparedRequest,
+} from '../../tx/index.js'
 export type {
   ExecuteTxOptions,
   SimulateTxResult,

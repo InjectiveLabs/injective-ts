@@ -76,6 +76,7 @@ const decodeTx = (txBytes: Uint8Array) => {
     pubKey,
     sequence,
     bodyBytes,
+    signatures,
     authInfoBytes,
     hash: computeTxHash(txBytes),
     feeGranter: fee!.granter,

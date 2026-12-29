@@ -1,10 +1,10 @@
 import { fetchAccountInfo } from './gas.js'
 import { invalid } from '../errors/index.js'
 import { resolveAccount } from './signing.js'
-import { getChainCache } from './chainCache.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { abortable, throwIfAborted } from './async.js'
 import { notify, resolveTxOptions } from '../transport/index.js'
+import { getChainCache, countInvalidation } from './chainCache.js'
 import { createSequenceStore, createSequenceManager } from './sequence.js'
 import {
   assertAminoEncoding,
@@ -112,33 +112,15 @@ export const assertSignable = (
   }
 }
 
-export const createRun = async (
-  context: TxContext,
-  msgs: readonly EncodedMsg[],
-  options: ExecuteTxOptions,
-): Promise<TxRun> => {
-  const internals = context[CLIENT_INTERNAL]
-  const { signal, headers, timeout } = options
+export const startRun = (
+  { [CLIENT_INTERNAL]: internals }: TxContext,
+  content: Pick<TxRun, 'msgs' | 'account' | 'options'>,
+): TxRun => {
+  const { signal, headers, timeout } = content.options
   let hasResync = true
 
-  if (msgs.length === 0) {
-    throw invalid('msgs', 'A transaction needs at least one message')
-  }
-
-  throwIfAborted(signal)
-
-  const account = await resolveAccount(
-    internals.signer,
-    internals.network,
-    signal,
-  )
-
-  assertSignable(account, msgs)
-
   return {
-    msgs,
-    account,
-    options,
+    ...content,
     network: internals.network,
     hasDefaultGateway: internals.hasDefaultGateway,
     cache: getChainCache(internals.transports.grpc),
@@ -155,6 +137,27 @@ export const createRun = async (
       return canResync
     },
   }
+}
+
+export const createRun = async (
+  context: TxContext,
+  msgs: readonly EncodedMsg[],
+  options: ExecuteTxOptions,
+): Promise<TxRun> => {
+  const { signer, network } = context[CLIENT_INTERNAL]
+  const { signal } = options
+
+  if (msgs.length === 0) {
+    throw invalid('msgs', 'A transaction needs at least one message')
+  }
+
+  throwIfAborted(signal)
+
+  const account = await resolveAccount(signer, network, signal)
+
+  assertSignable(account, msgs)
+
+  return startRun(context, { msgs, account, options })
 }
 
 export const requireGateway = ({
@@ -181,6 +184,14 @@ export const reserveSequence = (
   address: string,
 ): Promise<SequenceReservation> =>
   abortable(manager.reserve(network.chainId, address, options), signal)
+
+export const forgetSequence = (
+  { manager, network }: Pick<TxRun, 'manager' | 'network'>,
+  address: string,
+): void => {
+  countInvalidation(address)
+  manager.invalidate(network.chainId, address)
+}
 
 export const createContent = (
   { msgs, network, options: { memo = '' } }: TxRun,

@@ -31,7 +31,6 @@ import type {
   TxReceipt,
   EncodedMsg,
   BroadcastHandle,
-  WaitForTxOptions,
   ExecuteTxOptions,
   SimulateTxResult,
   SimulateTxOptions,
@@ -145,6 +144,40 @@ const submitAndNotify = async (
   }
 }
 
+export const trackInclusion = (
+  context: TxContext,
+  run: TxRun,
+  { txHash, onSettled }: { txHash: string; onSettled?: () => void },
+): BroadcastHandle => {
+  const { headers, pollIntervalMs } = run.options
+  const handle = createBroadcastHandle(context, txHash, {
+    headers,
+    pollIntervalMs,
+  })
+
+  emit(run, { stage: TxStage.broadcast, txHash })
+
+  return {
+    txHash,
+    waitForInclusion: async (options) => {
+      try {
+        const receipt = await handle.waitForInclusion(options)
+
+        notify(onSettled)
+        emit(run, { stage: TxStage.included, txHash })
+
+        return receipt
+      } catch (error) {
+        if (error instanceof ChainError) {
+          notify(onSettled)
+        }
+
+        throw error
+      }
+    },
+  }
+}
+
 export const executeRouted = async (
   request: TxRequest<ExecuteTxOptions>,
   submit: Submit,
@@ -154,52 +187,27 @@ export const executeRouted = async (
   const { onOutcome, onSettled, onBroadcast } = listeners
 
   try {
-    const { confirm, headers, signal, timeout, pollIntervalMs } = options
+    const { confirm, signal, timeout } = options
     const run = { ...(await createRun(context, msgs, options)), isSession }
     const { txHash, onIncluded } = await submitAndNotify(
       () => submit(run, context),
       onBroadcast,
     )
-    const settle = () => {
-      notify(onIncluded)
-      notify(onSettled)
-    }
-
-    emit(run, { stage: TxStage.broadcast, txHash })
-
-    const handle = createBroadcastHandle(context, txHash, {
-      headers,
-      pollIntervalMs,
+    const handle = trackInclusion(context, run, {
+      txHash,
+      onSettled: () => {
+        notify(onIncluded)
+        notify(onSettled)
+      },
     })
-    const waitForInclusion = async (
-      waitOptions?: WaitForTxOptions,
-    ): Promise<TxReceipt> => {
-      try {
-        const receipt = await handle.waitForInclusion(waitOptions)
-
-        settle()
-        emit(run, { stage: TxStage.included, txHash })
-
-        return receipt
-      } catch (error) {
-        if (error instanceof ChainError) {
-          settle()
-        }
-
-        throw error
-      }
-    }
 
     if (confirm === ConfirmMode.broadcast) {
       notify(onOutcome, 'accepted')
 
-      return { txHash, waitForInclusion }
+      return handle
     }
 
-    const receipt = await confirmInclusion(
-      { txHash, waitForInclusion },
-      { signal, timeout },
-    )
+    const receipt = await confirmInclusion(handle, { signal, timeout })
 
     notify(onOutcome, 'accepted')
 

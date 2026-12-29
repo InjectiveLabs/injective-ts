@@ -20,10 +20,6 @@ import { createAddressSchema } from '../encoding/addressSchema.js'
 import { validateFeeTerms, assertOtherFeePayer } from '../tx/fee-mode.js'
 import { defineRoutingExtension } from '../extension/defineRoutingExtension.js'
 import {
-  connectSessionSigner,
-  createGetSessionSigner,
-} from './sessionSigner.js'
-import {
   deriveAutosignKey,
   generateEphemeralAutosignKey,
 } from './derivation.js'
@@ -33,6 +29,11 @@ import {
   FeeModeType,
   CLIENT_INTERNAL,
 } from '../types/index.js'
+import {
+  connectSessionSigner,
+  createGetSessionSigner,
+  createGetSessionDirectSigner,
+} from './sessionSigner.js'
 import {
   invalid,
   validateInput,
@@ -630,6 +631,7 @@ export const autosign = (
         txRouter: createTxRouter(reader, config),
         canFallBackToWallet: config.onIneligible !== OnIneligible.throw,
         getSessionSigner: createGetSessionSigner(context, reader),
+        getSessionDirectSigner: createGetSessionDirectSigner(context, reader),
       }
     },
   })

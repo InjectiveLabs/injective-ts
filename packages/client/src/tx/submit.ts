@@ -1,18 +1,23 @@
 import { throwIfAborted } from './async.js'
 import { TxStage } from '../types/index.js'
 import { buildTxRaw } from '../encoding/tx.js'
-import { countInvalidation } from './chainCache.js'
 import { submitOnce, submitTxBytes } from './broadcast.js'
 import { fetchAccountInfo, DEFAULT_GAS_PRICE } from './gas.js'
 import { signCosmosTx, signEip712Tx, signTypedData } from './signing.js'
 import { injectiveToEth, normalizeAddress } from '../encoding/address.js'
 import { toPayerInfo, resolvePayer, validateFeeMode } from './fee-mode.js'
-import { emit, createContent, requireGateway, reserveSequence } from './run.js'
 import {
   isGrantRejection,
   prepareGrantedFee,
   prepareExplicitGranterFee,
 } from './feeGrants.js'
+import {
+  emit,
+  createContent,
+  forgetSequence,
+  requireGateway,
+  reserveSequence,
+} from './run.js'
 import {
   findStale,
   resolveFee,
@@ -77,10 +82,7 @@ export const submitInOrder = (
 ): Promise<string> => {
   const { manager, network, request } = run
   const invalidate = () =>
-    addresses.forEach((address) => {
-      countInvalidation(address)
-      manager.invalidate(network.chainId, address)
-    })
+    addresses.forEach((address) => forgetSequence(run, address))
 
   const resync = async (
     error: SequenceMismatchError,

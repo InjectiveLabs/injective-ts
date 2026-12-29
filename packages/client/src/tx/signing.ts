@@ -243,7 +243,7 @@ export const encodeTx = (
   }
 }
 
-const signDirect = async (
+export const signDirect = async (
   { signer, address }: CosmosAccount,
   signDoc: SignDocBytes,
 ): Promise<SignedTx> => {

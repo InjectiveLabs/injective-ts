@@ -1,8 +1,8 @@
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { NetworkConfig } from './network.js'
-import type { Signer, Eip712Signer } from './signer.js'
 import type { FeeMode, ExecuteTxOptions } from './tx.js'
 import type { EncodedMsg, RequestOptions } from './common.js'
+import type { Signer, Eip712Signer, CosmosDirectSigner } from './signer.js'
 
 export const CLIENT_INTERNAL: unique symbol = /* @__PURE__ */ Symbol(
   'injective.client.internal',
@@ -82,8 +82,14 @@ export type GetSessionSigner = (
   options?: Pick<RequestOptions, 'signal'>,
 ) => Promise<Eip712Signer>
 
+/** Signs transactions as the session. Never hand it to the app. */
+export type GetSessionDirectSigner = (
+  options?: Pick<RequestOptions, 'signal'>,
+) => Promise<CosmosDirectSigner>
+
 export type SessionRouting = {
   readonly txRouter: TxRouter
   readonly canFallBackToWallet: boolean
   readonly getSessionSigner: GetSessionSigner
+  readonly getSessionDirectSigner: GetSessionDirectSigner
 }

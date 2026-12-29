@@ -2,13 +2,19 @@ import { bech32 } from '@scure/base'
 import { tx, authz } from '@injectivelabs/client/actions'
 import { it, vi, expect, describe, afterEach } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
-import { ethToInjective } from '@injectivelabs/client/encoding'
 import { encodeProtoMsg } from '@injectivelabs/client/extension'
+import { SendPreparedError } from '@injectivelabs/client/actions/tx'
 import { autosign, memoryVault } from '@injectivelabs/client/autosign'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
 import { MsgGrantAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
+import {
+  buildTxRaw,
+  buildTxBody,
+  buildAuthInfo,
+  ethToInjective,
+} from '@injectivelabs/client/encoding'
 import {
   forkNetwork,
   ValidationError,
@@ -336,6 +342,168 @@ describe('signWith', () => {
     await client.autosign.setup({ signWith: 'wallet' })
 
     expect(isSignedByWallet(node.last(), primary)).toBe(true)
+  })
+})
+
+describe('sendPrepared with the session', () => {
+  const SESSION = { signWith: 'session' } as const
+  const FEE_PAYER_SIGNATURE = new Uint8Array(64).fill(9)
+
+  const connectSession = async (node: ReturnType<typeof createNode>) => {
+    const primary = createWallet()
+    const client = connect(node).withSigner(primary.wallet)
+    const { sessionAddress } = await client.autosign.setup()
+    const { pubKey } = await client.autosign.getSessionSigner()
+    const exec = await client.authz.prepareExec({
+      msgs: [TRANSFER],
+      grantee: sessionAddress,
+    })
+    const feePayer = await fromPrivateKey('03'.repeat(32)).getAccount()
+
+    primary.signTypedData.mockClear()
+    node.calls.length = 0
+
+    return {
+      client,
+      primary,
+      sessionAddress,
+      prepare: (sequence: bigint) =>
+        buildTxRaw({
+          signatures: [],
+          bodyBytes: buildTxBody({ msgs: [exec] }),
+          authInfoBytes: buildAuthInfo({
+            fee: { amount: [], gas: 200_000n, payer: feePayer.address },
+            signerInfos: [
+              { pubKey, sequence, signMode: 'direct' },
+              { sequence: 3n, signMode: 'direct', pubKey: feePayer.pubKey },
+            ],
+          }),
+        }),
+    }
+  }
+
+  const countLookups = ({ calls }: ReturnType<typeof createNode>): number =>
+    calls.filter((method) => method === 'Account').length
+
+  it.each([
+    ['given', 8n, 0],
+    ['looked up', undefined, 1],
+  ])(
+    'signs for the backend, with an account number that is %s',
+    async (_case, accountNumber, lookups) => {
+      const node = createNode()
+      const { client, primary, prepare, sessionAddress } =
+        await connectSession(node)
+
+      await client.tx.sendPrepared(
+        {
+          accountNumber,
+          txBytes: prepare(0n),
+          feePayerSignature: FEE_PAYER_SIGNATURE,
+        },
+        SESSION,
+      )
+
+      expect(node.last().signedBy).toBe(sessionAddress)
+      expect(isSignedDirectly(node.last())).toBe(true)
+      expect(Uint8Array.from(node.last().signatures[1]!)).toEqual(
+        FEE_PAYER_SIGNATURE,
+      )
+      expect(countLookups(node)).toBe(lookups)
+
+      await client.tx.send(TRANSFER, SESSION)
+
+      expect(node.last()).toMatchObject({
+        sequence: 1n,
+        signedBy: sessionAddress,
+      })
+      expect(countLookups(node)).toBe(lookups)
+      expect(primary.signTypedData).not.toHaveBeenCalled()
+    },
+  )
+
+  it('takes turns with the other transactions of the session', async () => {
+    const node = createNode()
+    let release = () => {}
+    let hold: Promise<void> | undefined
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/BroadcastTx')) {
+        await hold
+      }
+
+      return node.fetch(input, init)
+    }
+    const { client, prepare, sessionAddress } = await connectSession({
+      ...node,
+      options: { ...node.options, fetch },
+    })
+
+    hold = new Promise((resolve) => {
+      release = resolve
+    })
+
+    const onStatus = vi.fn()
+    const prepared = client.tx.sendPrepared(
+      {
+        accountNumber: 8n,
+        txBytes: prepare(0n),
+        feePayerSignature: FEE_PAYER_SIGNATURE,
+      },
+      { ...SESSION, onStatus },
+    )
+
+    await vi.waitFor(() =>
+      expect(onStatus).toHaveBeenCalledWith({ stage: 'signing' }),
+    )
+
+    const onSendStatus = vi.fn()
+    const sent = client.tx.send(TRANSFER, {
+      ...SESSION,
+      onStatus: onSendStatus,
+    })
+
+    await vi.waitFor(() => expect(node.calls).toContain('Simulate'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(onSendStatus).not.toHaveBeenCalled()
+
+    release()
+
+    const { txHash } = await prepared
+
+    await sent
+
+    expect(onStatus.mock.calls).toEqual([
+      [{ stage: 'signing' }],
+      [{ stage: 'broadcast', txHash }],
+      [{ stage: 'included', txHash }],
+    ])
+    expect(
+      node.accepted
+        .filter(({ signedBy }) => signedBy === sessionAddress)
+        .map(({ hash, sequence }) => [hash === txHash, sequence]),
+    ).toEqual([
+      [true, 0n],
+      [false, 1n],
+    ])
+  })
+
+  it('needs the key of the session on this device', async () => {
+    const node = createNode()
+    const { client, prepare } = await connectSession(node)
+
+    await client.autosign.clearLocalKey()
+
+    const error = await client.tx
+      .sendPrepared(
+        { txBytes: prepare(0n), feePayerSignature: FEE_PAYER_SIGNATURE },
+        SESSION,
+      )
+      .catch((reason: unknown) => reason)
+
+    expect(error).toBeInstanceOf(AutosignNotReadyError)
+    expect(SendPreparedError.isError(error)).toBe(true)
+    expect(node.calls).toEqual([])
   })
 })
 

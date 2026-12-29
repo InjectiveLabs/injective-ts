@@ -60,3 +60,22 @@ export const recoverPubKey = (
     throw new SignerError('The signature is invalid', { cause: error })
   }
 }
+
+/** Verifies a 64-byte compact secp256k1 signature against a compressed key. */
+export const verifyCompactSignature = (
+  digest: Uint8Array,
+  signature: Uint8Array,
+  pubKey: Uint8Array,
+): void => {
+  let valid = false
+
+  try {
+    valid = secp256k1.verify(signature, digest, pubKey, { lowS: false })
+  } catch (error) {
+    throw new SignerError('The signature is invalid', { cause: error })
+  }
+
+  if (!valid) {
+    throw new SignerError('The signature does not match the signer account')
+  }
+}

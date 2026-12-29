@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { assertTxOptions } from '../schemas.js'
+import { createNonEmptyBytesSchema } from './schemas.js'
 import { broadcastRawTransaction } from '../../tx/index.js'
 import {
   ChainError,
@@ -25,10 +26,7 @@ export type BroadcastRawRequest = {
 
 const createRequestSchema = () =>
   v.object({
-    txBytes: v.pipe(
-      v.instance(Uint8Array),
-      v.check(({ length }) => length > 0, 'The transaction is empty'),
-    ),
+    txBytes: createNonEmptyBytesSchema('The transaction is empty'),
   })
 
 export type BroadcastRawError =

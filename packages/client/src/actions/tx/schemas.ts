@@ -9,6 +9,12 @@ import type { MsgInput, EncodedMsg } from '../../types/index.js'
  */
 export type TxMsgs = MsgInput | readonly MsgInput[]
 
+export const createNonEmptyBytesSchema = (message: string) =>
+  v.pipe(
+    v.instance(Uint8Array),
+    v.check(({ length }) => length > 0, message),
+  )
+
 export const createTxHashSchema = () =>
   v.pipe(
     v.string(),

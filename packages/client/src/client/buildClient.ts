@@ -75,6 +75,7 @@ const rebuildClient = (internals: BaseClientInternals): AnyClient => {
     ...internals,
     txRouter: undefined,
     getSessionSigner: undefined,
+    getSessionDirectSigner: undefined,
     canFallBackToWallet: undefined,
   }
   const routed = { ...unrouted, ...createSessionRouting(unrouted) }

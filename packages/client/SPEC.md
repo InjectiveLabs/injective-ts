@@ -49,7 +49,7 @@ All exports provide the `import` and `types` conditions only:
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`                | `createClient`, `createBaseClient`, `mainnet`, `testnet`, `devnet`, `forkNetwork`, core types & errors                                                      |
 | `./actions`        | The scopes to `.extend(...)` with: `tx`, `signer`, `authz`                                                                                                  |
-| `./actions/tx`     | `simulate`, `send`, `broadcastRaw`, `fetchTx`, `waitForTx`, `fetchAccount` + the `tx` scope                                                                 |
+| `./actions/tx`     | `simulate`, `send`, `sendPrepared`, `broadcastRaw`, `fetchTx`, `waitForTx`, `fetchAccount` + the `tx` scope                                                 |
 | `./actions/signer` | `getAddress`, `signMessage`, `signTypedData` + the `signer` scope                                                                                           |
 | `./actions/authz`  | `listGrants`, `listGranterGrants`, `listGranteeGrants`, `grant`, `revoke`, `exec` and their `prepare*` twins + the `authz` scope                            |
 | `./autosign`       | `autosign(...)` extension, `deriveAutosignKey`, `memoryVault`, `indexedDbVault`, `diffGrants`, `prepareRevokes`                                             |
@@ -389,6 +389,15 @@ Configured as a client default and overridable per call:
 - **Contract failures are `ChainError`s.** The simulation runs first, and one that the chain executed and rejected is a `ChainError` with the `rawLog`. `code` and `codespace` come from the `google.rpc.ErrorInfo` in `grpc-status-details-bin`, an exposed header that browsers can read, and any code means that the chain rejected it, in a message or before. Nodes without these details only tell by the text that a message failed, and `code` and `codespace` stay empty. Everything else about a failed simulation remains a `TransportError`.
 - **Raw bytes in a log.** The chain writes addresses as raw bytes into some logs, e.g. when it rejects a fee grant, and those are rarely valid UTF-8. The answers that report on a transaction (`BroadcastTx`, `GetTx`, the broadcasts of the gateway, and the status details) are therefore read with `U+FFFD` in place of such bytes, so that `code` and `codespace` are never lost. It is an option of each of these calls, so it also works with a transport of the app. Everything else is still decoded strictly, above all what gets signed or compared before signing.
 - **A full mempool** (`sdk` code 20) is a `MempoolFullError`, a subclass of `ChainError`. It is never retried automatically.
+
+### Prepared Transactions
+
+`tx.sendPrepared({ txBytes, feePayerSignature?, accountNumber? }, options?)` signs and sends a `TxRaw` whose body and auth info a backend made final, e.g. an RFQ gateway or a gas sponsor. `broadcastRaw` is for what is signed completely already.
+
+- **Signers:** only `cosmos-direct`. EIP-712 and Amino wallets would sign something else than the given bytes. The wallet signs by default, and `signWith: 'session'` uses the local key of autosign, without looking at its grants. The app never gets the direct signer of the session: `getSessionSigner()` has no `signDirect`.
+- **Checked before the signer is asked:** the bytes decode, and they name one signer, or with a `feePayerSignature` two and a `fee.payer`. A public key of the first signer has to be the one that signs. Anything else is a `ValidationError`. The messages are not checked: that is up to the caller.
+- **Sequence:** it is fixed in the bytes, so nothing is ever signed or sent again, not even after a sequence mismatch: ask the backend for a new transaction. The account lock and the `SequenceManager` are those of every other write. An accepted transaction moves the sequence on, and a `SequenceMismatchError` or an `AmbiguousBroadcastError` has the next write ask the chain.
+- **`accountNumber`** saves the request for the account.
 
 ### Fee Delegation
 

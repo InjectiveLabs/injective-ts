@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { UnaryCall } from '@protobuf-ts/runtime-rpc'
-import { send } from '@injectivelabs/client/actions/tx'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { computeTxHash } from '@injectivelabs/client/encoding'
+import { send, sendPrepared } from '@injectivelabs/client/actions/tx'
 import { createClient, createBaseClient } from '@injectivelabs/client'
 import { tx, authz, signer as signerScope } from '@injectivelabs/client/actions'
 import {
@@ -151,3 +151,11 @@ assert.deepEqual(grants.items, [])
 assert.equal(grant.typeUrl, '/cosmos.authz.v1beta1.MsgGrant')
 assert.equal(await base.signer.getAddress(), address)
 assert.equal((await base.tx.fetchAccount({ address })).accountNumber, 7n)
+
+const prepared: TxReceipt = await sendPrepared(base, {
+  accountNumber: 7n,
+  txBytes: TxRaw.toBinary({ ...TxRaw.fromBinary(sent[0]!), signatures: [] }),
+})
+
+assert.deepEqual(sent[1], sent[0])
+assert.equal(prepared.txHash, txHash)

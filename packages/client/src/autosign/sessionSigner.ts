@@ -9,6 +9,7 @@ import type {
   Hex,
   GetSessionSigner,
   SigningClientContext,
+  GetSessionDirectSigner,
   SigningExtensionContext,
 } from '../types/index.js'
 
@@ -24,6 +25,14 @@ export const createGetSessionSigner =
 
     return session.createOffchainSigner()
   }
+
+export const createGetSessionDirectSigner =
+  (
+    context: SigningExtensionContext<AutosignState>,
+    { requireSession }: AutosignReader,
+  ): GetSessionDirectSigner =>
+  async (options) =>
+    (await requireSession(await context.getAddress(options))).signer
 
 export const connectSessionSigner = async (
   context: SigningExtensionContext<AutosignState>,

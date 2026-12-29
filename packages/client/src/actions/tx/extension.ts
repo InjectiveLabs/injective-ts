@@ -4,13 +4,18 @@ import { simulate } from './simulate.js'
 import { waitForTx } from './waitForTx.js'
 import { fetchAccount } from './fetchAccount.js'
 import { broadcastRaw } from './broadcastRaw.js'
+import { sendPrepared } from './sendPrepared.js'
 import { defineExtension } from '../../extension/index.js'
 import type { TxMsgs } from './schemas.js'
 import type { FetchTxRequest } from './fetchTx.js'
 import type { WaitForTxRequest } from './waitForTx.js'
 import type { FetchAccountRequest } from './fetchAccount.js'
 import type { BroadcastRawRequest } from './broadcastRaw.js'
-import type { BroadcastRawOptions } from '../../tx/index.js'
+import type {
+  BroadcastRawOptions,
+  SendPreparedOptions,
+  SendPreparedRequest,
+} from '../../tx/index.js'
 import type {
   TxReceipt,
   Extension,
@@ -149,6 +154,44 @@ export type TxWriteActions = {
     msgs: TxMsgs,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle>
+  /**
+   * Signs and sends a transaction that a backend prepared, exactly as it is and
+   * exactly once: with the wallet or, with `signWith: 'session'`, with the local
+   * key of `autosign`. Resolves once it is in a block or, with
+   * `confirm: 'broadcast'`, once the node accepted it.
+   *
+   * Needs a `cosmos-direct` signer. The messages are not checked: only pass on
+   * what comes from a backend you trust.
+   *
+   * A transaction that was sent but is not seen in a block in time is an
+   * `AmbiguousBroadcastError`, never a `TimeoutError` or a
+   * `GrpcTransportError`. It may still be included: look up its `txHash` before
+   * sending again.
+   *
+   * @example
+   * ```ts
+   * const { txHash } = await client.tx.sendPrepared(
+   *   { txBytes, feePayerSignature },
+   *   { signWith: 'session' },
+   * )
+   * ```
+   *
+   * @throws `SendPreparedError`
+   */
+  sendPrepared(
+    request: SendPreparedRequest,
+    options?: SendPreparedOptions & { readonly confirm?: 'included' },
+  ): Promise<TxReceipt>
+  /** Resolves with a handle once the node accepted the transaction. */
+  sendPrepared(
+    request: SendPreparedRequest,
+    options: SendPreparedOptions & { readonly confirm: 'broadcast' },
+  ): Promise<BroadcastHandle>
+  /** Resolves with what `options.confirm` asks for. */
+  sendPrepared(
+    request: SendPreparedRequest,
+    options?: SendPreparedOptions,
+  ): Promise<TxReceipt | BroadcastHandle>
 }
 
 export type TxScope = {
@@ -173,6 +216,10 @@ const bindWriteActions = (context: SigningClientContext): TxWriteActions => ({
   simulate: (msgs, options) => simulate(context, msgs, options),
   send: (msgs: TxMsgs, options?: ExecuteTxOptions): Promise<any> =>
     send(context, msgs, options),
+  sendPrepared: (
+    request: SendPreparedRequest,
+    options?: SendPreparedOptions,
+  ): Promise<any> => sendPrepared(context, request, options),
 })
 
 /**
