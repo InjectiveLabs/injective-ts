@@ -104,6 +104,7 @@ export const createNode = () => {
   const allowances = new Set<string>()
   const grants = new Map<string, GrantAuthorization>()
   const endpoint = `https://node-${++nodes}.test`
+  let rejectsSequence = false
 
   const countTxs = (address: string): bigint =>
     BigInt(accepted.filter(({ signedBy }) => signedBy === address).length)
@@ -193,6 +194,19 @@ export const createNode = () => {
         const decoded = decodeTx(txBytes)
         const { hash, msgs, signedBy, sequence, feeGranter } = decoded
 
+        if (rejectsSequence) {
+          rejectsSequence = false
+
+          return {
+            txResponse: {
+              code: 32,
+              txhash: hash,
+              codespace: 'sdk',
+              rawLog: `account sequence mismatch, expected ${sequence}, got ${sequence}`,
+            },
+          }
+        }
+
         expect(sequence).toBe(countTxs(signedBy))
 
         if (feeGranter) {
@@ -215,6 +229,10 @@ export const createNode = () => {
     accepted,
     endpoint,
     last: () => accepted.at(-1)!,
+    /** Rejects the sequence of the next transaction once, though it is right. */
+    rejectNextSequence: () => {
+      rejectsSequence = true
+    },
     options: {
       fetch,
       network: forkNetwork(testnet, {

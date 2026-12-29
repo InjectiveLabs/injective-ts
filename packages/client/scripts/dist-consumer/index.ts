@@ -20,6 +20,7 @@ import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type {
   TxReceipt,
   RequestOptions,
+  TxRecoveryEvent,
   IncludedTxOptions,
 } from '@injectivelabs/client'
 
@@ -159,3 +160,33 @@ const prepared: TxReceipt = await sendPrepared(base, {
 
 assert.deepEqual(sent[1], sent[0])
 assert.equal(prepared.txHash, txHash)
+
+const { BroadcastTx } = ANSWERS
+const recoveries: TxRecoveryEvent[] = []
+
+ANSWERS.BroadcastTx = () => {
+  ANSWERS.BroadcastTx = BroadcastTx!
+
+  return {
+    txResponse: {
+      code: 32,
+      codespace: 'sdk',
+      rawLog: 'account sequence mismatch, expected 9, got 6',
+    },
+  }
+}
+
+await createBaseClient({
+  signer,
+  transports: { grpc },
+  onTxRecovery: (event) => recoveries.push(event),
+})
+  .extend(tx())
+  .tx.send(grant, { timeoutHeight: 50n, gas: { limit: 200_000n, price: 1n } })
+
+const [recovery] = recoveries
+
+assert.equal(recoveries.length, 1)
+assert(recovery?.type === 'sequenceResync')
+assert.equal(recovery.address, address)
+assert.equal(recovery.expectedSequence, 9n)

@@ -69,6 +69,7 @@ import type {
   TypedData,
   EncodedMsg,
   StdSignDoc,
+  OnTxRecovery,
   DigestSigner,
   Eip712Signer,
   SignDocBytes,
@@ -439,6 +440,11 @@ const createContext = (
   },
 })
 
+const withRecovery = (
+  { [CLIENT_INTERNAL]: internals }: TxContext,
+  onTxRecovery: OnTxRecovery,
+): TxContext => ({ [CLIENT_INTERNAL]: { ...internals, onTxRecovery } })
+
 const feeOf = ({ authInfo }: DecodedTx) => authInfo.fee
 
 const sequencesOf = ({ authInfo }: DecodedTx) =>
@@ -577,6 +583,56 @@ describe('executeTransaction', () => {
     expect(chain.count('Account')).toBe(2)
   })
 
+  it('reports that it signs again after the node rejected the sequence', async () => {
+    const chain = createChain()
+    const onTxRecovery = vi.fn<OnTxRecovery>()
+    const context = withRecovery(
+      createContext(chain, directSigner()),
+      onTxRecovery,
+    )
+
+    await executeTransaction(context, MSGS, FIXED)
+    expect(onTxRecovery).not.toHaveBeenCalled()
+
+    chain.user.pending = 9n
+    await executeTransaction(context, MSGS, FIXED)
+
+    expect(onTxRecovery.mock.calls).toEqual([
+      [
+        {
+          type: 'sequenceResync',
+          address: USER.address,
+          expectedSequence: 9n,
+          error: expect.any(SequenceMismatchError),
+        },
+      ],
+    ])
+  })
+
+  it.each([
+    [
+      'throws',
+      () => {
+        throw new Error('listener')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('listener'))],
+  ])('goes on when onTxRecovery %s', async (_name, listener) => {
+    const chain = createChain()
+    const onTxRecovery = vi.fn<OnTxRecovery>(listener)
+    const context = withRecovery(
+      createContext(chain, directSigner()),
+      onTxRecovery,
+    )
+
+    await executeTransaction(context, MSGS, FIXED)
+    chain.user.pending = 9n
+    await executeTransaction(context, MSGS, FIXED)
+
+    expect(onTxRecovery).toHaveBeenCalledOnce()
+    expect(chain.accepted.flatMap(sequencesOf)).toEqual([5n, 9n])
+  })
+
   it('gives up when the sequence is rejected twice', async () => {
     const chain = createChain({
       BroadcastTx: () => ({
@@ -587,13 +643,17 @@ describe('executeTransaction', () => {
         },
       }),
     })
-    const error = await catchError(
-      executeTransaction(createContext(chain, directSigner()), MSGS, FIXED),
+    const onTxRecovery = vi.fn<OnTxRecovery>()
+    const context = withRecovery(
+      createContext(chain, directSigner()),
+      onTxRecovery,
     )
+    const error = await catchError(executeTransaction(context, MSGS, FIXED))
 
     expect(error).toBeInstanceOf(SequenceMismatchError)
     expect(error).toMatchObject({ expectedSequence: 6n, gotSequence: 5n })
     expect(chain.count('BroadcastTx')).toBe(2)
+    expect(onTxRecovery).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -627,8 +687,13 @@ describe('executeTransaction', () => {
         }
       }
 
+      const onTxRecovery = vi.fn<OnTxRecovery>()
+      const context = withRecovery(
+        createContext(chain, directSigner()),
+        onTxRecovery,
+      )
       const error = await catchError(
-        executeTransaction(createContext(chain, directSigner()), MSGS, {
+        executeTransaction(context, MSGS, {
           ...FIXED,
           signal: controller.signal,
         }),
@@ -636,6 +701,7 @@ describe('executeTransaction', () => {
 
       expect(error).toBeInstanceOf(SequenceMismatchError)
       expect(chain.count('BroadcastTx')).toBe(1)
+      expect(onTxRecovery).not.toHaveBeenCalled()
     },
   )
 
@@ -1476,6 +1542,7 @@ describe('fee grants', () => {
     readonly signer?: Signer
     readonly isSession?: boolean
   } = {}) => {
+    const onTxRecovery = vi.fn<OnTxRecovery>()
     const answer = { current: grantOf() as object }
     const gateway = createTransport({
       PrepareTxPrerequisites: () => ({
@@ -1495,6 +1562,7 @@ describe('fee grants', () => {
     const context: TxContext = {
       [CLIENT_INTERNAL]: {
         ...internals,
+        onTxRecovery,
         txRouter: async (route) => ({ ...route, isSession }),
       },
     }
@@ -1515,6 +1583,7 @@ describe('fee grants', () => {
       answer,
       gateway,
       context,
+      onTxRecovery,
       asked: () => gateway.count('PrepareTxPrerequisites'),
       delegated: () => gateway.count('BroadcastCosmosTx'),
       failGateway: () => {
@@ -1540,6 +1609,147 @@ describe('fee grants', () => {
       },
     }
   }
+
+  describe('onTxRecovery', () => {
+    const rejectSimulatedGrants = (chain: Chain) => {
+      chain.handlers.Simulate = ({ txBytes }) => {
+        if (decodeTx(txBytes).authInfo.fee?.granter) {
+          throw new RpcError(
+            encodeURIComponent('fee-grant not found: not found'),
+            'UNKNOWN',
+          )
+        }
+
+        return { gasInfo: { gasUsed: GAS_USED } }
+      }
+    }
+
+    it('reports that no grant was found, before anything is signed', async () => {
+      const { send, failGateway, delegated, onTxRecovery } = createSponsored()
+
+      failGateway()
+      await send({ fallbackToDelegation: true })
+
+      expect(delegated()).toBe(1)
+      expect(onTxRecovery.mock.calls).toEqual([
+        [
+          {
+            type: 'feeGrantFallback',
+            stage: 'beforeSign',
+            error: expect.objectContaining({
+              name: 'FeeGrantError',
+              reason: 'unavailable',
+            }),
+          },
+        ],
+      ])
+    })
+
+    it.each([
+      [
+        'an automatic grant',
+        {},
+        { error: expect.objectContaining({ reason: 'rejected' }) },
+      ],
+      [
+        'a granter',
+        { granter: GRANTER.address },
+        {
+          granter: GRANTER.address,
+          error: expect.any(GrpcTransportError),
+        },
+      ],
+    ])(
+      'reports that the simulation rejected %s',
+      async (_name, feeMode, expected) => {
+        const { send, chain, delegated, onTxRecovery } = createSponsored()
+
+        rejectSimulatedGrants(chain)
+        await send({ ...feeMode, fallbackToDelegation: true }, {})
+
+        expect(delegated()).toBe(1)
+        expect(onTxRecovery.mock.calls).toEqual([
+          [{ type: 'feeGrantFallback', stage: 'beforeSign', ...expected }],
+        ])
+      },
+    )
+
+    it.each([
+      ['an automatic grant', {}, 'FeeGrantError'],
+      ['a granter', { granter: GRANTER.address }, 'ChainError'],
+    ])(
+      'reports that the node rejected %s, after a session signed',
+      async (_name, feeMode, name) => {
+        const { send, delegated, rejectNext, onTxRecovery } = createSponsored({
+          isSession: true,
+        })
+
+        rejectNext('sdk', 38)
+        await send({ ...feeMode, fallbackToDelegation: true })
+
+        expect(delegated()).toBe(1)
+        expect(onTxRecovery.mock.calls).toEqual([
+          [
+            {
+              type: 'feeGrantFallback',
+              stage: 'afterSign',
+              granter: GRANTER.address,
+              error: expect.objectContaining({ name, code: 38 }),
+            },
+          ],
+        ])
+      },
+    )
+
+    it.each([{}, { granter: GRANTER.address }])(
+      'reports nothing without a fallback, with %o',
+      async (feeMode) => {
+        const { send, chain, delegated, rejectNext, onTxRecovery } =
+          createSponsored({ isSession: true })
+
+        await send({ ...feeMode, fallbackToDelegation: true })
+
+        for (const fallbackToDelegation of [false, undefined]) {
+          rejectNext('sdk', 38)
+          await catchError(send({ ...feeMode, fallbackToDelegation }))
+        }
+
+        rejectSimulatedGrants(chain)
+        await catchError(send(feeMode, {}))
+
+        expect(delegated()).toBe(0)
+        expect(onTxRecovery).not.toHaveBeenCalled()
+      },
+    )
+
+    it('reports nothing when a wallet would have to sign again', async () => {
+      const { send, rejectNext, onTxRecovery } = createSponsored()
+
+      rejectNext('sdk', 38)
+      await catchError(send({ fallbackToDelegation: true }))
+
+      expect(onTxRecovery).not.toHaveBeenCalled()
+    })
+
+    it('reports nothing when it was aborted instead', async () => {
+      const { send, chain, onTxRecovery } = createSponsored({ isSession: true })
+      const controller = new AbortController()
+
+      chain.handlers.BroadcastTx = () => {
+        controller.abort()
+
+        return { txResponse: { code: 38, codespace: 'sdk' } }
+      }
+      await catchError(
+        send(
+          { fallbackToDelegation: true },
+          { ...FIXED, signal: controller.signal },
+        ),
+      )
+
+      expect(onTxRecovery).not.toHaveBeenCalled()
+    })
+  })
 
   it('uses the given granter', async () => {
     const chain = createChain()
@@ -2890,6 +3100,30 @@ describe('fee payers', () => {
       [6n, 21n],
     ])
     expect(feeOf(chain.accepted[0]!)?.payer).toBe(PAYER.address)
+  })
+
+  it('reports that the sequence of the payer was wrong', async () => {
+    const chain = createChain()
+    const onTxRecovery = vi.fn<OnTxRecovery>()
+    const context = withRecovery(
+      createContext(chain, directSigner()),
+      onTxRecovery,
+    )
+
+    chain.accounts[1]!.pending = 30n
+    await executeTransaction(context, MSGS, {
+      ...FIXED,
+      feeMode: {
+        type: 'feePayer',
+        feePayer: PAYER.address,
+        coSign: async ({ signDoc }) => PAYER.sign(signDocDigest(signDoc)),
+      },
+    })
+
+    expect(chain.accepted.map(sequencesOf)).toEqual([[5n, 30n]])
+    expect(onTxRecovery.mock.calls).toMatchObject([
+      [{ address: PAYER.address, expectedSequence: 30n }],
+    ])
   })
 
   it('puts the payer of an EIP-712 transaction in the extension', async () => {

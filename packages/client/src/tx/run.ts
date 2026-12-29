@@ -23,8 +23,10 @@ import type {
 import type {
   TxFee,
   EncodedMsg,
+  OnTxRecovery,
   NetworkConfig,
   TxStatusEvent,
+  TxRecoveryEvent,
   ExecuteTxOptions,
   SigningClientInternals,
 } from '../types/index.js'
@@ -52,6 +54,7 @@ export type TxRun = {
   readonly cache: ChainCache
   readonly hasDefaultGateway?: boolean
   readonly isSession?: boolean
+  readonly onTxRecovery?: OnTxRecovery
   readonly takeResync: () => boolean
 }
 
@@ -122,6 +125,7 @@ export const startRun = (
   return {
     ...content,
     network: internals.network,
+    onTxRecovery: internals.onTxRecovery,
     hasDefaultGateway: internals.hasDefaultGateway,
     cache: getChainCache(internals.transports.grpc),
     grpc: internals.transports.grpc,
@@ -178,6 +182,11 @@ export const emit = (
   { options: { onStatus } }: TxRun,
   event: TxStatusEvent,
 ): void => notify(onStatus, event)
+
+export const emitRecovery = (
+  { onTxRecovery }: TxRun,
+  event: TxRecoveryEvent,
+): void => notify(onTxRecovery, event)
 
 export const reserveSequence = (
   { manager, network, request: { signal, ...options } }: TxRun,

@@ -24,7 +24,7 @@ The agreed design of `@injectivelabs/client`, a tree-shakeable, ESM-only TypeScr
 - No ethers `signTypedData` wrapper, because ethers rejects Injective's non-standard EIP-712 domains.
 - No OFAC or compliance checks in the broadcast paths.
 - No wallet connection layer: no discovery, connect modal, account store or reconnect. The caller picks the library (wagmi, a Cosmos kit, its own code) and passes a signer. `./wagmi` only has connectors for wallets that wagmi lacks.
-- No public hooks into the transaction pipeline. Only `autosign` routes transactions. Checks, analytics and notifications wrap the calls, or use `onStatus`.
+- No public hooks into the transaction pipeline. Only `autosign` routes transactions. Checks, analytics and notifications wrap the calls, or use `onStatus`. `onTxRecovery` only observes.
 - No automatic switching between fee modes other than `fallbackToDelegation`.
 - No sequence coordination between browser tabs. A clash costs one resync, and a wallet may prompt twice.
 
@@ -88,6 +88,7 @@ const base = createBaseClient({
   feeMode: { type: 'direct' },    // default fee mode
   fetch: customFetch,             // optional
   headers: { ... },               // optional static/dynamic headers
+  onTxRecovery: (event) => {},    // optional, see "Recovery Diagnostics"
 })
 
 // Selective composition
@@ -423,7 +424,7 @@ Configured as a client default and overridable per call:
 - **Rejected by the chain:** `sdk` 38 and 5, and `feegrant` 2, 3 and 7 at CheckTx. In a simulation the same codes count, but only when no message failed (`failed to execute message; message index: …` in the `rawLog`), because `sdk` 5 (insufficient funds) can come from the messages themselves. Without codes, only the texts of the `feegrant` errors and of `sdk` 38 count. Mainnet and devnet currently answer the simulation of a granter without an allowance with a bare HTTP 500 (`string field contains invalid UTF-8`), without code or text, so this case can't be recognized there. The cached grant is dropped, and its `revision` is reported with the next request (`rejectedFeeGrant`). The gateway doesn't replace a rejected grant until the allowance changes on chain.
 - **All fetching happens outside of the account lock.** Only the choice of the height is made inside, for each attempt. What got older than 10 seconds while waiting for the lock is fetched again inside. A sequence from a warm-up that started before the account was invalidated is discarded.
 - **Only automatic grants** have this lifecycle. With an explicit `granter`, the gateway isn't asked for one and nothing is cached. A rejection of its allowance is never a `FeeGrantError`: it is thrown as it is, a `ChainError` or, from a simulation without codes, a `GrpcTransportError`. With `fallbackToDelegation`, a network without a fee delegation gateway is a `ValidationError` before anything is simulated or signed.
-- **Hidden:** revisions, blockers, validity, granter and cache times are not public.
+- **Hidden:** revisions, blockers, validity and cache times are not public. The granter only shows in `onTxRecovery`.
 
 **`FeeGrantError`** has a `reason`: `unavailable`, `accountNotFound`, `notCovered`, `spent` or `rejected`. With `fallbackToDelegation: true`, each of them sends with `feeDelegation` instead. So does the rejection of an explicit `granter`, and nothing else that fails:
 
@@ -431,6 +432,20 @@ Configured as a client default and overridable per call:
 - After a rejection at CheckTx, it applies to the session key only, because another signer would be asked twice. **This is one of the two cases in which a transaction is sent again after transmission**, the other being the sequence resync. It is safe: the node definitively rejected the first one, which therefore never used its sequence. It never happens after an `AmbiguousBroadcastError`.
 - The second attempt starts after the account lock is released, since delegation also locks the fee payer. Both attempts share one resync.
 - An abort or a failed request after such a rejection never hides it: the `FeeGrantError`, the `ChainError` of an explicit `granter`, or the `SequenceMismatchError` is thrown.
+
+### Recovery Diagnostics
+
+`onTxRecovery` is an option of the client, for logs and metrics. It reports the two cases above in which the pipeline goes on by itself, right before it does, for the wallet and for `autosign` sessions:
+
+| `type`             | When                                                                                            | Fields                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `sequenceResync`   | CheckTx or the fee-delegation gateway rejected the sequence, and the submission is retried once | `address`, `expectedSequence?`, `error` |
+| `feeGrantFallback` | `fallbackToDelegation` takes over, `beforeSign` or, for a session after CheckTx, `afterSign`    | `stage`, `granter?`, `error`            |
+
+- **Nothing is reported** when the error is thrown instead: without `fallbackToDelegation`, after the one resync, or when aborted. Sequences corrected during a simulation aren't reported either, because nothing was sent.
+- **`granter`** is absent when an automatic grant fails before signing.
+- **`address`** is the signer when the node's answer doesn't tell it apart from the fee payer.
+- What the callback throws is ignored, as with `onStatus`. The stages of `onStatus` stay `signing`, `broadcast` and `included`: a retry emits `signing` again.
 
 ### Confirmation Semantics
 

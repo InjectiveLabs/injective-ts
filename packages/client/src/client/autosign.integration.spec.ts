@@ -42,7 +42,12 @@ import {
   isSignedDirectly,
 } from './fakeNode.js'
 import type { AutosignOptions } from '@injectivelabs/client/autosign'
-import type { Signer, FeeMode, NetworkOverrides } from '@injectivelabs/client'
+import type {
+  Signer,
+  FeeMode,
+  OnTxRecovery,
+  NetworkOverrides,
+} from '@injectivelabs/client'
 
 const CONTRACT = ethToInjective(`0x${'33'.repeat(20)}`)
 const RECIPIENT = ethToInjective(`0x${'11'.repeat(20)}`)
@@ -245,6 +250,42 @@ describe('the chain scopes with autosign', () => {
       PRIMARY,
     ])
     expect(node.accepted.every(isSignedDirectly)).toBe(true)
+  })
+})
+
+describe('onTxRecovery', () => {
+  it('reports what the wallet and the session recovered from', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const onTxRecovery = vi.fn<OnTxRecovery>()
+    const client = createBaseClient({ ...node.options, onTxRecovery })
+      .extend(tx())
+      .extend(autosign({ grants: GRANTS }))
+      .withSigner(primary.wallet)
+    const { sessionAddress } = await client.autosign.setup()
+
+    expect(onTxRecovery).not.toHaveBeenCalled()
+
+    node.rejectNextSequence()
+    await client.tx.send(TRANSFER, { signWith: 'wallet' })
+    node.rejectNextSequence()
+    await client.tx.send(TRANSFER)
+
+    expect(node.accepted.map(({ signedBy }) => signedBy)).toEqual([
+      PRIMARY,
+      PRIMARY,
+      sessionAddress,
+    ])
+    expect(onTxRecovery.mock.calls).toMatchObject([
+      [{ type: 'sequenceResync', address: PRIMARY, expectedSequence: 1n }],
+      [
+        {
+          type: 'sequenceResync',
+          address: sessionAddress,
+          expectedSequence: 0n,
+        },
+      ],
+    ])
   })
 })
 

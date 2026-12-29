@@ -13,6 +13,7 @@ import {
 } from './feeGrants.js'
 import {
   emit,
+  emitRecovery,
   createContent,
   forgetSequence,
   requireGateway,
@@ -47,12 +48,22 @@ import type { GrantedFee } from './feeGrants.js'
 import type { SequenceReservation } from './sequence.js'
 import type { Payer, ResolvedFeeMode } from './fee-mode.js'
 import type { CosmosAccount, Eip712Account } from './signing.js'
-import type { TxFee, FeeMode, FeeGrantFeeMode } from '../types/index.js'
+import type {
+  TxFee,
+  FeeMode,
+  FeeGrantFeeMode,
+  TxRecoveryEvent,
+} from '../types/index.js'
 
 export type Submission = {
   readonly txHash: string
   readonly onIncluded?: () => void
 }
+
+type FeeGrantFallback = Extract<
+  TxRecoveryEvent,
+  { readonly type: 'feeGrantFallback' }
+>
 
 type Reserve = (address: string) => Promise<SequenceReservation>
 
@@ -85,13 +96,16 @@ export const submitInOrder = (
     addresses.forEach((address) => forgetSequence(run, address))
 
   const resync = async (
-    error: SequenceMismatchError,
-    reservations: readonly SequenceReservation[],
+    { expectedSequence }: SequenceMismatchError,
+    stale?: SequenceReservation,
   ): Promise<void> => {
-    const { expectedSequence } = error
-    const stale = findStale(error, reservations)
+    throwIfAborted(request.signal)
 
     if (!stale || expectedSequence === undefined) {
+      await Promise.all(
+        addresses.map((address) => reserveSequence(run, address)),
+      )
+
       return
     }
 
@@ -147,8 +161,18 @@ export const submitInOrder = (
         }
 
         rejection = error
-        await resync(error, reservations).catch(() => {
+
+        const stale = findStale(error, reservations)
+
+        await resync(error, stale).catch(() => {
           throw error
+        })
+        emitRecovery(run, {
+          error,
+          type: 'sequenceResync',
+          // Callers pass the signer first in `addresses`.
+          address: stale?.address ?? addresses[0]!,
+          expectedSequence: error.expectedSequence,
         })
       }
     }
@@ -426,22 +450,27 @@ const submitGranted = async (
   account: CosmosAccount,
   feeMode: FeeGrantFeeMode,
 ): Promise<Submission> => {
-  const { granter, fallbackToDelegation } = feeMode
+  const { fallbackToDelegation } = feeMode
 
-  if (granter && fallbackToDelegation) {
+  if (feeMode.granter && fallbackToDelegation) {
     requireGateway(run)
   }
+
+  const granter = feeMode.granter && normalizeAddress(feeMode.granter)
 
   const canDelegate = (error: unknown): boolean =>
     fallbackToDelegation === true &&
     (error instanceof FeeGrantError || isGrantRejection(error))
 
-  const delegate = async (): Promise<Submission> => {
+  const delegate = async (
+    recovery: Omit<FeeGrantFallback, 'type'>,
+  ): Promise<Submission> => {
     throwIfAborted(run.request.signal)
 
     const delegation = { type: 'feeDelegation' } as const
 
     validateFeeMode(run, delegation)
+    emitRecovery(run, { type: 'feeGrantFallback', ...recovery })
 
     return { txHash: await submitPaid(run, delegation) }
   }
@@ -450,14 +479,18 @@ const submitGranted = async (
 
   try {
     granted = await (granter
-      ? prepareExplicitGranterFee(run, normalizeAddress(granter))
+      ? prepareExplicitGranterFee(run, granter)
       : prepareGrantedFee(run, feeMode))
   } catch (error) {
     if (!canDelegate(error)) {
       throw error
     }
 
-    return delegate()
+    return delegate({
+      error,
+      stage: 'beforeSign',
+      ...(granter && { granter }),
+    })
   }
 
   const { fee, onFailed, onAccepted, onIncluded } = granted
@@ -475,7 +508,11 @@ const submitGranted = async (
       throw error
     }
 
-    return delegate().catch((failure: unknown) => {
+    return delegate({
+      error,
+      stage: 'afterSign',
+      ...(fee.granter && { granter: fee.granter }),
+    }).catch((failure: unknown) => {
       throw failure instanceof TransportError ? error : failure
     })
   }

@@ -140,6 +140,16 @@ describe('createBaseClient', () => {
     expect(String(fetch.mock.calls[0]![0])).toMatch(/^http:\/\/indexer\//)
   })
 
+  it.each(['log', null, {}])('rejects %o as onTxRecovery', (onTxRecovery) => {
+    const error = catchError(() =>
+      // @ts-expect-error not a function
+      createBaseClient({ onTxRecovery }),
+    )
+
+    expect(error).toBeInstanceOf(ValidationError)
+    expect(error).toMatchObject({ issues: [{ path: 'onTxRecovery' }] })
+  })
+
   it('has no fees delegated when the network has no gateway', async () => {
     const { reader, accepted } = createTestChain()
     const { address } = await signer.getAccount()

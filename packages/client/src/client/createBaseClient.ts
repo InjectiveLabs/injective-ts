@@ -1,4 +1,6 @@
+import * as v from 'valibot'
 import { buildClient } from './buildClient.js'
+import { validateInput } from '../errors/index.js'
 import { mainnet, CLIENT_INTERNAL } from '../types/index.js'
 import { createTransports, createUrlTransports } from './transports.js'
 import type { AnyClient } from './buildClient.js'
@@ -8,6 +10,7 @@ import type {
   Signer,
   FeeMode,
   BaseClient,
+  OnTxRecovery,
   NetworkConfig,
   ClientTransports,
   SigningBaseClient,
@@ -47,6 +50,20 @@ export type CreateBaseClientOptions = {
    * endpoint or, with a custom `transports.grpc`, of the same transport.
    */
   readonly sequenceManager?: SequenceManager
+  /**
+   * Called when the client recovers a transaction on its own: right before it
+   * signs again after a sequence mismatch, or sends with `feeDelegation` because
+   * of `fallbackToDelegation`. For logs and metrics: it can't change what
+   * happens, and what it throws is ignored.
+   *
+   * @example
+   * ```ts
+   * const client = createBaseClient({
+   *   onTxRecovery: ({ type, error }) => logger.warn(type, error),
+   * })
+   * ```
+   */
+  readonly onTxRecovery?: OnTxRecovery
 }
 
 export type CreateSigningBaseClientOptions = CreateBaseClientOptions & {
@@ -56,6 +73,9 @@ export type CreateSigningBaseClientOptions = CreateBaseClientOptions & {
 export type CreateReadOnlyBaseClientOptions = CreateBaseClientOptions & {
   readonly signer?: undefined
 }
+
+const createOptionsSchema = () =>
+  v.object({ onTxRecovery: v.optional(v.function()) })
 
 /**
  * Creates a client without any scopes, that can only read until `withSigner`
@@ -114,10 +134,13 @@ export function createBaseClient(
     signer,
     retries,
     timeout,
+    onTxRecovery,
     sequenceManager,
     network = mainnet,
     feeMode = { type: 'direct' },
   } = options
+
+  validateInput(createOptionsSchema(), { onTxRecovery })
 
   return buildClient({
     signer,
@@ -125,6 +148,7 @@ export function createBaseClient(
     feeMode,
     retries,
     timeout,
+    onTxRecovery,
     sequenceManager,
     extensions: [],
     hasDefaultGrpc: !options.transports?.grpc,

@@ -1,3 +1,4 @@
+import type { SequenceMismatchError } from '../errors/index.js'
 import type { SignDocBytes, InjectiveTypedData } from './signer.js'
 import type { Coin, TxStatusEvent, RequestOptions } from './common.js'
 
@@ -149,6 +150,37 @@ export type TxOptions = Omit<RequestOptions, 'retries'> &
     readonly memo?: string
     readonly onStatus?: (event: TxStatusEvent) => void
   }
+
+/** What the client did on its own to still get a transaction through. */
+export type TxRecoveryEvent =
+  | {
+      /**
+       * The node or fee-delegation gateway rejected the sequence. The
+       * submission is retried once with the refreshed sequence.
+       */
+      readonly type: 'sequenceResync'
+      /**
+       * Whose sequence was wrong. The signer when the node's answer does not
+       * tell it apart from the fee payer.
+       */
+      readonly address: string
+      readonly expectedSequence?: bigint
+      readonly error: SequenceMismatchError
+    }
+  | {
+      /** The fee grant can't pay, so `fallbackToDelegation` takes over. */
+      readonly type: 'feeGrantFallback'
+      /** `afterSign` when the node rejected what an `autosign` session signed. */
+      readonly stage: 'beforeSign' | 'afterSign'
+      /**
+       * Whose allowance was tried. Absent when an automatic one failed before
+       * anything was signed.
+       */
+      readonly granter?: string
+      readonly error: unknown
+    }
+
+export type OnTxRecovery = (event: TxRecoveryEvent) => void
 
 /** `timeout` applies to each request, and to the wait for inclusion. */
 export type ExecuteTxOptions = TxOptions & {

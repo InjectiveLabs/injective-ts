@@ -6,8 +6,8 @@ import {
   TxRaw,
   AuthInfo,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
-import { testnet } from '../../types/index.js'
 import { fromPrivateKey } from '../../signers/local.js'
+import { testnet, CLIENT_INTERNAL } from '../../types/index.js'
 import { encodeProtoMsg } from '../../encoding/encodeProtoMsg.js'
 import { tx, send, sendPrepared, SendPreparedError } from './index.js'
 import {
@@ -213,7 +213,13 @@ describe('sendPrepared', () => {
           return next
         },
       })
-      const context = chain.connect()
+      const onTxRecovery = vi.fn()
+      const context = {
+        [CLIENT_INTERNAL]: {
+          ...chain.connect()[CLIENT_INTERNAL],
+          onTxRecovery,
+        },
+      }
       const sendNext = (sequence: bigint) =>
         sendPrepared(
           context,
@@ -227,6 +233,7 @@ describe('sendPrepared', () => {
 
       expect(reason).toBeInstanceOf(error)
       expect(SendPreparedError.isError(reason)).toBe(true)
+      expect(onTxRecovery).not.toHaveBeenCalled()
       expect(findSent(chain)).toHaveLength(2)
 
       await send(context, MSG, { ...FIXED_TX, confirm: 'broadcast' })

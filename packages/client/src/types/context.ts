@@ -1,7 +1,7 @@
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { NetworkConfig } from './network.js'
-import type { FeeMode, ExecuteTxOptions } from './tx.js'
 import type { EncodedMsg, RequestOptions } from './common.js'
+import type { FeeMode, OnTxRecovery, ExecuteTxOptions } from './tx.js'
 import type { Signer, Eip712Signer, CosmosDirectSigner } from './signer.js'
 
 export const CLIENT_INTERNAL: unique symbol = /* @__PURE__ */ Symbol(
@@ -27,6 +27,7 @@ export type TransportInternals = {
 export type ClientInternals = TransportInternals & {
   readonly signer?: Signer
   readonly feeMode: FeeMode
+  readonly onTxRecovery?: OnTxRecovery
 } & Partial<SessionRouting>
 
 export type SigningClientInternals = ClientInternals & {
