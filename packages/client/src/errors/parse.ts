@@ -1,8 +1,7 @@
-import * as v from 'valibot'
 import { RpcError } from '@protobuf-ts/runtime-rpc'
 import {
+  ChainError,
   TimeoutError,
-  ValidationError,
   GrpcTransportError,
   HttpTransportError,
   InjectiveClientError,
@@ -14,35 +13,14 @@ export type MapGrpcErrorOptions = {
 }
 
 export const COSMOS_SDK_CODESPACE = 'sdk'
+export const INSUFFICIENT_FEE_CODE = 13
+export const MEMPOOL_FULL_CODE = 20
 export const SEQUENCE_MISMATCH_CODE = 32
 
 const SEQUENCE_MISMATCH =
   /account sequence mismatch(?:, expected (\d+), got (\d+))?/i
 
 const INCORRECT_SEQUENCE = /incorrect account sequence/i
-
-export const parseUserInput = <Schema extends v.GenericSchema>(
-  schema: Schema,
-  input: unknown,
-): v.InferOutput<Schema> => {
-  const result = v.safeParse(schema, input)
-
-  if (result.success) {
-    return result.output
-  }
-
-  const issues = result.issues.map((issue) => ({
-    path: v.getDotPath(issue) ?? '',
-    message: issue.message,
-  }))
-
-  throw new ValidationError(
-    issues
-      .map(({ path, message }) => (path ? `${path}: ${message}` : message))
-      .join('; '),
-    { issues },
-  )
-}
 
 export const parseSequenceMismatch = (
   rawLog: string,
@@ -127,5 +105,19 @@ export const mapGrpcError = (
       error.cause instanceof HttpTransportError
         ? error.cause.status
         : undefined,
+  })
+}
+
+export const toTransportError = (error: unknown): unknown => {
+  if (!(error instanceof ChainError)) {
+    return error
+  }
+
+  const { cause, txHash, message } = error
+
+  return new GrpcTransportError(message, {
+    txHash,
+    cause: error,
+    code: cause instanceof RpcError ? cause.code : 'UNKNOWN',
   })
 }

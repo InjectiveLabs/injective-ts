@@ -1,10 +1,11 @@
-import type { RequestOptions } from '../types/index.js'
 import type { AuthzGrant } from '../actions/authz/index.js'
 
 const TTL_MS = 15_000
 
+const PENDING_MS = 60_000
+
 export type GrantSnapshot = {
-  readonly epoch: number
+  readonly epoch?: number
   readonly granter: string
   readonly fetchedAt: number
   readonly grants: readonly AuthzGrant[]
@@ -15,75 +16,111 @@ export type SendLease = {
   invalidate(): void
 }
 
+export type GrantChange = {
+  onBroadcast(): void
+  onSettled(): void
+}
+
 export type GrantCache = {
-  fetch(granter: string, options?: RequestOptions): Promise<GrantSnapshot>
+  load(
+    granter: string,
+    fetchGrants: () => Promise<readonly AuthzGrant[]>,
+  ): Promise<GrantSnapshot>
   take(granter: string): GrantSnapshot | undefined
   keep(snapshot: GrantSnapshot): void
   startSend(remaining: GrantSnapshot): SendLease
-  clear(): void
+  trackChange(granter: string): GrantChange
+  clear(granter: string): void
 }
 
-export const createGrantCache = (
-  fetchGrants: (
-    granter: string,
-    options?: RequestOptions,
-  ) => Promise<readonly AuthzGrant[]>,
-  now: () => number,
-): GrantCache => {
-  let epoch = 0
-  let current: GrantSnapshot | undefined
+type GranterEntry = {
+  readonly epoch: number
+  readonly current?: GrantSnapshot
+}
 
-  const startEpoch = (): number => {
-    epoch += 1
-    current = undefined
+type PendingChange = {
+  readonly granter: string
+  readonly expiresAt: number
+}
+
+export const createGrantCache = (now: () => number): GrantCache => {
+  const entries = new Map<string, GranterEntry>()
+  const changes = new Map<GrantChange, PendingChange>()
+
+  const getEntry = (granter: string): GranterEntry =>
+    entries.get(granter) ?? { epoch: 0 }
+
+  const hasPendingChange = (granter: string): boolean =>
+    [...changes.values()].some(
+      (change) => change.granter === granter && now() < change.expiresAt,
+    )
+
+  const startEpoch = (granter: string): number => {
+    const epoch = getEntry(granter).epoch + 1
+
+    entries.set(granter, { epoch })
 
     return epoch
   }
 
-  const clear = (): void => {
-    startEpoch()
+  const clear = (granter: string): void => {
+    startEpoch(granter)
   }
 
   return {
-    fetch: async (granter, options) => {
-      const started = { epoch, fetchedAt: now() }
+    load: async (granter, fetchGrants) => {
+      const epoch = hasPendingChange(granter)
+        ? undefined
+        : getEntry(granter).epoch
+      const fetchedAt = now()
 
-      return {
-        ...started,
-        granter,
-        grants: await fetchGrants(granter, options),
-      }
+      return { epoch, granter, fetchedAt, grants: await fetchGrants() }
     },
     take: (granter) => {
-      const snapshot = current
+      const { epoch, current } = getEntry(granter)
 
-      current = undefined
+      entries.set(granter, { epoch })
 
-      return snapshot?.granter === granter &&
-        now() - snapshot.fetchedAt < TTL_MS
-        ? snapshot
-        : undefined
+      return current && now() - current.fetchedAt < TTL_MS ? current : undefined
     },
     keep: (snapshot) => {
-      if (snapshot.epoch === epoch) {
-        current = snapshot
+      const { epoch, granter } = snapshot
+
+      if (epoch !== undefined && epoch === getEntry(granter).epoch) {
+        entries.set(granter, { epoch, current: snapshot })
       }
     },
     startSend: (remaining) => {
-      const isUpToDate = remaining.epoch === epoch
-      const sendEpoch = startEpoch()
+      const { granter } = remaining
+      const isUpToDate = remaining.epoch === getEntry(granter).epoch
+      const sendEpoch = startEpoch(granter)
 
       return {
         finish: () => {
-          const isAlone = isUpToDate && sendEpoch === epoch
-          const finishedEpoch = startEpoch()
+          const isAlone = isUpToDate && sendEpoch === getEntry(granter).epoch
+          const epoch = startEpoch(granter)
 
           if (isAlone) {
-            current = { ...remaining, epoch: finishedEpoch }
+            entries.set(granter, { epoch, current: { ...remaining, epoch } })
           }
         },
-        invalidate: clear,
+        invalidate: () => clear(granter),
       }
+    },
+    trackChange: (granter) => {
+      const change: GrantChange = {
+        onBroadcast: () => {
+          changes.set(change, { granter, expiresAt: now() + PENDING_MS })
+          clear(granter)
+        },
+        onSettled: () => {
+          if (changes.delete(change)) {
+            clear(granter)
+          }
+        },
+      }
+
+      return change
     },
     clear,
   }

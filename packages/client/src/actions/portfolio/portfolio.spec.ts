@@ -8,7 +8,7 @@ import {
 } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
 import { deposit } from './deposit.js'
 import { withdraw } from './withdraw.js'
-import { portfolio } from './decorator.js'
+import { portfolio } from './extension.js'
 import { fetchPortfolio } from './fetchPortfolio.js'
 import { prepareDeposit } from './prepareDeposit.js'
 import { prepareWithdraw } from './prepareWithdraw.js'
@@ -503,8 +503,8 @@ describe('subscribePortfolio', () => {
 describe('portfolio', () => {
   it('can send only with a signer', async () => {
     const chain = createTestChain()
-    const { portfolio: reader } = portfolio()(chain.reader)
-    const { portfolio: owner } = portfolio()(chain.connect())
+    const { portfolio: reader } = chain.client.extend(portfolio())
+    const { portfolio: owner } = chain.signingClient.extend(portfolio())
     const writes = [
       'deposit',
       'withdraw',

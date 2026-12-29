@@ -3,11 +3,12 @@ import { StreamPositionsV2Request } from '@injectivelabs/indexer-proto-ts-v2/gen
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { derivativeMarkets } from './marketCache.js'
 import { toDerivativePosition } from './normalize.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
+import { assertSubscribeOptions } from '../schemas.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
-import { createAddressSchema, assertSubscribeOptions } from '../schemas.js'
 import {
   createIdListSchema,
   createMarketIdSchema,
@@ -64,7 +65,7 @@ export const subscribePositions = (
 ): Subscription<DerivativePosition> => {
   assertSubscribeOptions(options)
 
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const { marketIds, subaccountId } = input
   const client = new InjectiveDerivativeExchangeRPCClient(
     context[CLIENT_INTERNAL].transports.indexer,

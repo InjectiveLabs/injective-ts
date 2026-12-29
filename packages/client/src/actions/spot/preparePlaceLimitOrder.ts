@@ -1,25 +1,29 @@
 import * as v from 'valibot'
 import { spotMarkets } from './marketCache.js'
-import { createAddressSchema } from '../schemas.js'
 import { resolveSender } from '../trading/parties.js'
 import { needsLookup } from '../trading/orderTicks.js'
 import { prepareOrderPlan } from '../trading/marketRefresh.js'
 import { planSpotOrder, createLimitOrderSchema } from './orders.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { encodeCreateSpotLimitOrder } from '../../encoding/exchange-messages.js'
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { SpotLimitOrderRequest } from './orders.js'
 import type { OrderPlan } from '../trading/marketRefresh.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type PlaceSpotLimitOrderRequest = SpotLimitOrderRequest
 
@@ -40,6 +44,7 @@ export type PreparePlaceSpotLimitOrderError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
   | UnexpectedResponseError
 
 export const PreparePlaceSpotLimitOrderError = /* @__PURE__ */ makeErrorGuard(
@@ -48,6 +53,7 @@ export const PreparePlaceSpotLimitOrderError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 )
 
@@ -56,7 +62,7 @@ export const planLimitOrder = async (
   request: PreparePlaceSpotLimitOrderRequest,
   options?: RequestOptions,
 ): Promise<OrderPlan> => {
-  const { sender: from, ...order } = parseUserInput(
+  const { sender: from, ...order } = validateInput(
     createRequestSchema(),
     request,
   )

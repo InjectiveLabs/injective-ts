@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   isValidAmount,
   resolveAmount,
@@ -11,15 +11,19 @@ import {
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { CoinRequest } from './coins.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmos.bank.v1beta1.MsgSend'
 
@@ -52,6 +56,7 @@ export type PrepareSendError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareSendError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -59,6 +64,7 @@ export const PrepareSendError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -82,7 +88,7 @@ export const prepareSend = async (
   request: PrepareSendRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { to, from, ...coin } = parseUserInput(createRequestSchema(), request)
+  const { to, from, ...coin } = validateInput(createRequestSchema(), request)
   const sender =
     from ?? (await resolveSignerAddress(context, 'from', options?.signal))
   const units = await resolveAmount(context, coin, 'amount', options)

@@ -609,6 +609,10 @@ describe('send', () => {
     [{ timeout: 0 }, 'timeout'],
     [{ pollIntervalMs: NaN }, 'pollIntervalMs'],
     [{ timeoutHeight: 5 }, 'timeoutHeight'],
+    [{ timeoutBlocks: 0 }, 'timeoutBlocks'],
+    [{ timeoutBlocks: 1.5 }, 'timeoutBlocks'],
+    [{ timeoutBlocks: 5, timeoutHeight: 5n }, 'timeoutBlocks'],
+    [{ signWith: 'ledger' }, 'signWith'],
     [{ gas: { limit: 0n } }, 'gas.limit'],
     [{ gas: { price: -1n } }, 'gas.price'],
     [{ gas: { adjustment: 0 } }, 'gas.adjustment'],
@@ -722,7 +726,7 @@ describe('error unions', () => {
 
 describe('bank', () => {
   it('can prepare but not send without a signer', async () => {
-    const scope = bank()(createTestChain().reader)
+    const scope = createTestChain().client.extend(bank())
     const request = { from: SENDER, to: RECIPIENT, amount: '1', denom: 'inj' }
 
     expect(await scope.bank.prepareSend(request)).toHaveProperty('typeUrl')
@@ -732,7 +736,7 @@ describe('bank', () => {
 
   it('sends as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = bank()(chain.connect()).bank
+    const scope = chain.signingClient.extend(bank()).bank
     const coin = { denom: 'inj', amount: 3n }
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
     const handles = [

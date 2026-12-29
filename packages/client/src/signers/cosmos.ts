@@ -1,10 +1,13 @@
+import { assertAccount } from './assertAccount.js'
 import { normalizeSignature } from './signature.js'
+import { normalizeAddress } from '../encoding/address.js'
 import { SignerError, requestWallet } from '../errors/index.js'
 import type { CosmosSignatureLike } from './signature.js'
 import type {
   StdSignDoc,
   SignDocBytes,
   SignerAccount,
+  InjectiveAddress,
   CosmosAminoSigner,
   CosmosDirectSigner,
 } from '../types/index.js'
@@ -83,14 +86,28 @@ export const OfflineSignerMode = {
 export type FromOfflineSignerOptions = {
   /** Defaults to `direct` when the signer supports it, and to `amino` if not. */
   readonly mode?: OfflineSignerMode
+  /**
+   * The `inj1` or `0x` address of the account to sign with. A wallet without it
+   * is an `AccountMismatchError`. Defaults to the wallet's first account.
+   */
+  readonly address?: string
 }
 
-const getAccount = (signer: OfflineSignerLike): Promise<SignerAccount> =>
+const getAccount = (
+  signer: OfflineSignerLike,
+  pinnedAddress?: InjectiveAddress,
+): Promise<SignerAccount> =>
   requestWallet(async () => {
-    const [account] = await signer.getAccounts()
+    const accounts = await signer.getAccounts()
+    const account =
+      accounts.find(({ address }) => address === pinnedAddress) ?? accounts[0]
 
     if (!account) {
       throw new SignerError('The wallet has no accounts')
+    }
+
+    if (pinnedAddress) {
+      assertAccount(pinnedAddress, account.address)
     }
 
     return { address: account.address, pubKey: account.pubkey }
@@ -120,9 +137,10 @@ const forwardSignArbitrary = (
 
 const toDirectSigner = (
   signer: OfflineDirectSignerLike,
+  pinnedAddress?: InjectiveAddress,
 ): CosmosDirectSigner => ({
   type: 'cosmos-direct',
-  getAccount: () => getAccount(signer),
+  getAccount: () => getAccount(signer, pinnedAddress),
   ...forwardSignArbitrary(signer),
   signDirect: (address, signDoc) =>
     requestWallet(async () => {
@@ -140,9 +158,12 @@ const toDirectSigner = (
     }),
 })
 
-const toAminoSigner = (signer: OfflineAminoSignerLike): CosmosAminoSigner => ({
+const toAminoSigner = (
+  signer: OfflineAminoSignerLike,
+  pinnedAddress?: InjectiveAddress,
+): CosmosAminoSigner => ({
   type: 'cosmos-amino',
-  getAccount: () => getAccount(signer),
+  getAccount: () => getAccount(signer, pinnedAddress),
   ...forwardSignArbitrary(signer),
   signAmino: (address, signDoc) =>
     requestWallet(async () => {
@@ -153,16 +174,23 @@ const toAminoSigner = (signer: OfflineAminoSignerLike): CosmosAminoSigner => ({
 })
 
 /**
- * Creates a signer from a CosmJS, Keplr or Leap offline signer.
+ * Creates a signer from a CosmJS, Keplr or Leap offline signer. It follows the
+ * first account of the wallet, unless `address` is set.
  *
  * Its methods throw a `UserRejectedError` when the user declines the request,
  * and a `SignerError` when it fails for any other reason.
  *
+ * @throws `ValidationError` when the address is invalid.
  * @throws {@link SignerError} when the signer does not support the mode.
  *
  * @example
  * ```ts
  * const signer = fromOfflineSigner(keplr.getOfflineSigner('injective-1'))
+ * ```
+ *
+ * @example
+ * ```ts
+ * const signer = fromOfflineSigner(offlineSigner, { address: 'inj1...' })
  * ```
  */
 export function fromOfflineSigner(
@@ -183,14 +211,17 @@ export function fromOfflineSigner(
 ): CosmosDirectSigner | CosmosAminoSigner
 export function fromOfflineSigner(
   signer: OfflineSignerLike,
-  { mode }: FromOfflineSignerOptions = {},
+  { mode, address }: FromOfflineSignerOptions = {},
 ): CosmosDirectSigner | CosmosAminoSigner {
+  const pinnedAddress =
+    address === undefined ? undefined : normalizeAddress(address)
+
   if (mode !== 'amino' && 'signDirect' in signer) {
-    return toDirectSigner(signer)
+    return toDirectSigner(signer, pinnedAddress)
   }
 
   if (mode !== 'direct' && 'signAmino' in signer) {
-    return toAminoSigner(signer)
+    return toAminoSigner(signer, pinnedAddress)
   }
 
   throw new SignerError(

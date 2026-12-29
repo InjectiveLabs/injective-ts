@@ -3,20 +3,20 @@ import { utf8ToBytes } from '@noble/hashes/utils'
 import { FEE_DENOM } from './gas.js'
 import { PUBKEY_TYPE_URL } from '../encoding/tx.js'
 import { stringifyGoJson } from '../encoding/json.js'
+import { toProtoJsonMsgs } from '../encoding/eip712.js'
 import { bytesToHex, hexToBytes } from '../encoding/hex.js'
 import { pubKeyToInjectiveAddress } from '../encoding/address.js'
-import { GrpcTransportError, UnexpectedResponseError } from '../errors/index.js'
+import { decodeGatewayResponse } from './decodeGatewayResponse.js'
+import { verifyGatewayTypedData } from './verifyGatewayTypedData.js'
+import { GrpcTransportError, SequenceMismatchError } from '../errors/index.js'
 import {
   loadModule,
   executeGrpcRead,
+  withLenientText,
   executeGrpcWrite,
 } from '../transport/index.js'
-import {
-  wrapV2Message,
-  toProtoJsonMsg,
-  stringifyV2Msgs,
-} from '../encoding/eip712.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
+import type { TxPrerequisitesFeeGrant } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_exchange_rpc_pb'
 import type { BroadcastResult } from './broadcast.js'
 import type {
   Hex,
@@ -28,16 +28,32 @@ import type {
 export type TxPrerequisitesParams = {
   readonly chainId: string
   readonly address: string
-  readonly requestFeeGrant?: boolean
+  readonly rejectedFeeGrant?: RejectedFeeGrant
+}
+
+export type RejectedFeeGrant = {
+  readonly revision: string
+  readonly code: number
+  readonly txHash?: string
 }
 
 export type AllowedMessages = 'all' | readonly string[]
 
+export type GatewayFeeGrant = {
+  readonly granter: string
+  readonly revision: string
+  readonly expiresAt: number
+  readonly spendLimit?: bigint
+  readonly allowedMessages: AllowedMessages
+}
+
 export type TxPrerequisites = {
-  readonly feeGrant?: {
-    readonly granter: string
-    readonly allowedMessages: AllowedMessages
+  readonly feeGrant?: GatewayFeeGrant
+  readonly position?: {
+    readonly accountNumber: bigint
+    readonly sequence: bigint
   }
+  readonly height?: bigint
   readonly retryAfterMs: number
   readonly blockers: readonly string[]
 }
@@ -109,9 +125,7 @@ const loadClient = async (transport: RpcTransport) => {
 }
 
 const encodeMsgs = (msgs: readonly EncodedMsg[]): Uint8Array[] =>
-  msgs.map((msg, index) =>
-    utf8ToBytes(stringifyGoJson(toProtoJsonMsg(msg, index))),
-  )
+  toProtoJsonMsgs(msgs).map((msg) => utf8ToBytes(stringifyGoJson(msg)))
 
 const toGatewayFee = (
   { price, limit = 0n }: GasRequest,
@@ -125,22 +139,9 @@ const toGatewayFee = (
 const toAllowedMessages = (typeUrls: readonly string[]): AllowedMessages =>
   typeUrls.length === 0 ? 'all' : typeUrls
 
-const decode = <T>(subject: string, run: () => T): T => {
-  try {
-    return run()
-  } catch (error) {
-    throw error instanceof UnexpectedResponseError
-      ? error
-      : new UnexpectedResponseError(
-          `The fee delegation service returned ${subject} that is not valid`,
-          { cause: error },
-        )
-  }
-}
-
 /** The gateway sends keys as hex, with or without prefix, or as base64. */
 const decodeFeePayer = (key: string): GatewayFeePayer =>
-  decode('a public key', () => {
+  decodeGatewayResponse('a public key', () => {
     const pubKey = /^(0x)?[0-9a-f]{66}$/i.test(key)
       ? hexToBytes(key)
       : base64.decode(key)
@@ -148,83 +149,84 @@ const decodeFeePayer = (key: string): GatewayFeePayer =>
     return { pubKey, address: pubKeyToInjectiveAddress(pubKey) }
   })
 
-const verifyAndParseGatewayTypedData = (
-  json: string,
+const toFeeGrant = (
   {
-    msgs,
-    chainId,
-    account,
-    eip712Version,
-    typedDataChainId,
-  }: PrepareEvmTxParams,
-): InjectiveTypedData =>
-  decode('a transaction', () => {
-    const typedData = JSON.parse(json)
-    const { domain, message } = typedData
-    const isV2 = eip712Version === 'v2'
-    const context = isV2 ? JSON.parse(message.context) : message
+    revision,
+    spendLimit,
+    expiresAtMs,
+    granterAddress,
+    granteeAddress,
+    allowedMessages,
+  }: TxPrerequisitesFeeGrant,
+  address: string,
+): GatewayFeeGrant => {
+  if (granteeAddress && granteeAddress !== address) {
+    throw new TypeError('The fee grant is for another account')
+  }
 
-    const expect = (name: string, actual: unknown, expected: unknown): void => {
-      // V1 has the numbers as strings.
-      if (String(actual) !== String(expected)) {
-        throw new UnexpectedResponseError(
-          `The fee delegation service prepared a transaction with another ${name}`,
-        )
-      }
-    }
-
-    expect('chain id', context.chain_id, chainId)
-
-    if (account) {
-      expect('account number', context.account_number, account.accountNumber)
-      expect('sequence', context.sequence, account.sequence)
-    }
-
-    if (isV2) {
-      expect('message', message.msgs, stringifyV2Msgs(msgs))
-
-      return wrapV2Message(message, typedDataChainId)
-    }
-
-    // The gateway sends it as a hex string, which not every wallet accepts.
-    return {
-      ...typedData,
-      domain: { ...domain, chainId: Number(domain.chainId) },
-    }
-  })
+  return {
+    revision,
+    granter: granterAddress,
+    allowedMessages: toAllowedMessages(allowedMessages),
+    expiresAt: expiresAtMs ? Number(BigInt(expiresAtMs)) : Infinity,
+    ...(spendLimit && {
+      spendLimit:
+        spendLimit.denom === FEE_DENOM ? BigInt(spendLimit.amount) : 0n,
+    }),
+  }
+}
 
 export const prepareTxPrerequisites = async (
   transport: RpcTransport,
-  { chainId, address, requestFeeGrant = false }: TxPrerequisitesParams,
+  { chainId, address, rejectedFeeGrant }: TxPrerequisitesParams,
   options?: RequestOptions,
 ): Promise<TxPrerequisites> => {
   const client = await loadClient(transport)
-  const { feeGrant, blockers, retryAfterMs } = await executeGrpcRead(
+  const response = await executeGrpcRead(
     (rpcOptions) =>
       client.prepareTxPrerequisites(
         {
           chainId,
           address,
-          requestFeeGrant,
+          requestFeeGrant: true,
           knownRevision: '',
           timeoutInBlocks: 0n,
           schemaVersion: SCHEMA_VERSION,
+          ...(rejectedFeeGrant && {
+            rejectedFeeGrant: {
+              chainCode: rejectedFeeGrant.code,
+              revision: rejectedFeeGrant.revision,
+              transactionHash: rejectedFeeGrant.txHash ?? '',
+            },
+          }),
         },
         rpcOptions,
       ).response,
     options,
   )
 
-  return {
-    retryAfterMs: Number(retryAfterMs),
-    blockers: blockers.map(({ code }) => code),
-    ...(feeGrant?.granterAddress && {
-      feeGrant: {
-        granter: feeGrant.granterAddress,
-        allowedMessages: toAllowedMessages(feeGrant.allowedMessages),
-      },
-    }),
-  }
+  return decodeGatewayResponse('transaction prerequisites', () => {
+    const { account, feeGrant, blockers, retryAfterMs, transactionContext } =
+      response
+    const height = transactionContext?.block?.height
+
+    return {
+      retryAfterMs: Number(retryAfterMs),
+      blockers: blockers.map(({ code }) => code),
+      ...(height && { height: BigInt(height) }),
+      ...(feeGrant?.granterAddress && {
+        feeGrant: toFeeGrant(feeGrant, address),
+      }),
+      ...(account?.address === address &&
+        account.accountNumber &&
+        account.sequence && {
+          position: {
+            sequence: BigInt(account.sequence),
+            accountNumber: BigInt(account.accountNumber),
+          },
+        }),
+    }
+  })
 }
 
 export const getFeePayer = async (
@@ -275,10 +277,19 @@ export const prepareEvmDelegatedTx = async (
   const response = await executeGrpcWrite(
     (rpcOptions) => client.prepareTx(request, rpcOptions).response,
     options,
-  )
+  ).catch((error: unknown) => {
+    throw error instanceof SequenceMismatchError
+      ? new SequenceMismatchError(error.message, {
+          cause: error,
+          code: error.code,
+          rawLog: error.rawLog,
+          codespace: error.codespace,
+        })
+      : error
+  })
 
   return {
-    typedData: verifyAndParseGatewayTypedData(response.data, params),
+    typedData: verifyGatewayTypedData(response, params).typedData,
     feePayer: response.feePayer,
     feePayerSig: response.feePayerSig,
     pubKeyType: response.pubKeyType || PUBKEY_TYPE_URL,
@@ -306,7 +317,8 @@ export const broadcastEvmDelegatedTx = async (
   }
 
   return executeGrpcWrite(
-    (rpcOptions) => client.broadcastTx(request, rpcOptions).response,
+    (rpcOptions) =>
+      client.broadcastTx(request, withLenientText(rpcOptions)).response,
     options,
   )
 }
@@ -352,7 +364,8 @@ export const broadcastCosmosDelegatedTx = async (
   }
 
   return executeGrpcWrite(
-    (rpcOptions) => client.broadcastCosmosTx(request, rpcOptions).response,
+    (rpcOptions) =>
+      client.broadcastCosmosTx(request, withLenientText(rpcOptions)).response,
     options,
   )
 }

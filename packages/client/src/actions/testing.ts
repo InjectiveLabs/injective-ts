@@ -8,6 +8,7 @@ import { Service as TxService } from '@injectivelabs/core-proto-ts-v2/generated/
 import { Service as BlockService } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/tendermint/v1beta1/query_pb'
 import { fromPrivateKey } from '../signers/local.js'
 import { testnet, CLIENT_INTERNAL } from '../types/index.js'
+import { createBaseClient } from '../client/createBaseClient.js'
 import { computeTxHash, BASE_ACCOUNT_TYPE_URL } from '../encoding/tx.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type {
@@ -114,15 +115,21 @@ export const createTestChain = (handlers: Record<string, RpcHandler> = {}) => {
   )
 
   const internals: ClientInternals = {
-    decorators: [],
     network: testnet,
     feeMode: { type: 'direct' },
     transports: { grpc, indexer: grpc },
   }
 
+  const client = createBaseClient({
+    network: testnet,
+    transports: { grpc, indexer: grpc },
+  })
+
   return {
     calls,
+    client,
     accepted,
+    signingClient: client.withSigner(signer),
     reader: { [CLIENT_INTERNAL]: internals },
     connect: (attached: Signer = signer): SigningClientContext => ({
       [CLIENT_INTERNAL]: { ...internals, signer: attached },

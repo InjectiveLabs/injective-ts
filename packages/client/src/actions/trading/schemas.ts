@@ -1,7 +1,7 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { isSubaccountId } from '../../encoding/subaccount.js'
 import { parseUnits, RoundingMode } from '../../encoding/decimal.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import type { Hex } from '../../types/index.js'
 
 export type MarketFilter = {

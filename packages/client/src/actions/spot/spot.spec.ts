@@ -6,7 +6,7 @@ import {
   MsgCreateSpotLimitOrder,
   MsgCreateSpotMarketOrder,
 } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
-import { spot } from './decorator.js'
+import { spot } from './extension.js'
 import { listOrders } from './listOrders.js'
 import { listTrades } from './listTrades.js'
 import { cancelOrder } from './cancelOrder.js'
@@ -914,7 +914,10 @@ describe('placeLimitOrder', () => {
     (attempts: { count: number }): RpcHandler =>
     () => {
       if (isRejected(attempts.count++)) {
-        throw new RpcError(tickError(tickSize), 'UNKNOWN')
+        throw new RpcError(
+          `failed to execute message; message index: 0: ${tickError(tickSize)}`,
+          'UNKNOWN',
+        )
       }
 
       return { gasInfo: { gasUsed: 1n, gasWanted: 1n } }
@@ -946,7 +949,7 @@ describe('placeLimitOrder', () => {
       placeLimitOrder(chain.connect(), REQUEST, SIMULATED_TX),
     )
 
-    expect(error).toBeInstanceOf(GrpcTransportError)
+    expect(error).toBeInstanceOf(ChainError)
     expect(attempts.count).toBe(2)
     expect(chain.accepted).toEqual([])
   })
@@ -1509,8 +1512,8 @@ describe('streams', () => {
 describe('spot', () => {
   it('can send only with a signer', async () => {
     const chain = createTestChain({ Market })
-    const { spot: reader } = spot()(chain.reader)
-    const { spot: trader } = spot()(chain.connect())
+    const { spot: reader } = chain.client.extend(spot())
+    const { spot: trader } = chain.signingClient.extend(spot())
     const writes = [
       'cancelOrder',
       'placeLimitOrder',

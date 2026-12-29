@@ -1,13 +1,13 @@
 import * as v from 'valibot'
 import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/query_pb.client'
-import { createAddressSchema } from '../schemas.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { toFeeGrantRecord } from './decodeAllowance.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -67,7 +67,7 @@ export const fetchAllowance = async (
   request: FetchAllowanceRequest,
   options?: RequestOptions,
 ): Promise<FeeGrantRecord | undefined> => {
-  const query = parseUserInput(createRequestSchema(), request)
+  const query = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
 

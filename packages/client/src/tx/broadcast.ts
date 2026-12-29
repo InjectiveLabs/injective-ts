@@ -7,6 +7,7 @@ import { ConfirmMode, CLIENT_INTERNAL } from '../types/index.js'
 import {
   sleep,
   executeGrpcRead,
+  withLenientText,
   executeGrpcWrite,
   resolveTxOptions,
   resolveReadOptions,
@@ -15,6 +16,9 @@ import {
   ChainError,
   TimeoutError,
   TransportError,
+  MempoolFullError,
+  toTransportError,
+  MEMPOOL_FULL_CODE,
   GrpcTransportError,
   COSMOS_SDK_CODESPACE,
   parseSequenceMismatch,
@@ -22,12 +26,12 @@ import {
   SEQUENCE_MISMATCH_CODE,
   AmbiguousBroadcastError,
 } from '../errors/index.js'
-import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { TxResponse } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/abci/v1beta1/abci_pb'
 import type {
   TxReceipt,
   RequestOptions,
   BroadcastHandle,
+  ClientTransports,
   TransportContext,
   WaitForTxOptions,
 } from '../types/index.js'
@@ -88,6 +92,10 @@ const toChainError = ({
     )
   }
 
+  if (codespace === COSMOS_SDK_CODESPACE && code === MEMPOOL_FULL_CODE) {
+    return new MempoolFullError(rawLog || 'The mempool is full', options)
+  }
+
   return new ChainError(
     rawLog || `The transaction failed with code ${code} (${codespace})`,
     options,
@@ -131,19 +139,21 @@ export const submitOnce = async (
 }
 
 export const submitTxBytes = (
-  grpcTransport: RpcTransport,
+  { grpc, broadcast = grpc }: Pick<ClientTransports, 'grpc' | 'broadcast'>,
   txBytes: Uint8Array,
   options: RequestOptions = {},
 ): Promise<string> => {
-  const client = new TxServiceClient(grpcTransport)
+  const client = new TxServiceClient(broadcast)
   const txHash = computeTxHash(txBytes)
 
   return submitOnce(
     async () => {
       const { txResponse } = await executeGrpcWrite(
         (rpcOptions) =>
-          client.broadcastTx({ txBytes, mode: BroadcastMode.SYNC }, rpcOptions)
-            .response,
+          client.broadcastTx(
+            { txBytes, mode: BroadcastMode.SYNC },
+            withLenientText(rpcOptions),
+          ).response,
         options,
       )
 
@@ -193,9 +203,12 @@ export const fetchTxReceipt = async (
   const hash = normalizeTxHash(txHash)
 
   const { txResponse } = await executeGrpcRead(
-    (rpcOptions) => client.getTx({ hash }, rpcOptions).response,
+    (rpcOptions) =>
+      client.getTx({ hash }, withLenientText(rpcOptions)).response,
     { ...resolveReadOptions(internals, options), txHash: hash },
-  )
+  ).catch((error: unknown) => {
+    throw toTransportError(error)
+  })
 
   if (!txResponse) {
     throw new GrpcTransportError(`tx not found: ${hash}`, {
@@ -322,7 +335,7 @@ export async function broadcastRawTransaction(
 ): Promise<TxReceipt | BroadcastHandle> {
   const internals = context[CLIENT_INTERNAL]
   const txHash = await submitTxBytes(
-    internals.transports.grpc,
+    internals.transports,
     txBytes,
     resolveTxOptions(internals, { signal, headers, timeout }),
   )

@@ -4,9 +4,9 @@ import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-pro
 import { DerivativeOrderSide } from './types.js'
 import { toDerivativeOrder } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
-import { parseUserInput } from '../../errors/index.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
 import { isIncluded, subscribeItems } from '../trading/subscribeItems.js'
 import {
@@ -64,7 +64,7 @@ export const subscribeOrders = (
 ): Subscription<DerivativeOrder> => {
   assertSubscribeOptions(options)
 
-  const { marketIds, ...filters } = parseUserInput(
+  const { marketIds, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

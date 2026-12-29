@@ -4,8 +4,8 @@ import { revoke } from './revoke.js'
 import { listGrants } from './listGrants.js'
 import { prepareExec } from './prepareExec.js'
 import { prepareGrant } from './prepareGrant.js'
-import { isSigningContext } from '../context.js'
 import { prepareRevoke } from './prepareRevoke.js'
+import { defineExtension } from '../../extension/index.js'
 import { listGranterGrants } from './listGranterGrants.js'
 import { listGranteeGrants } from './listGranteeGrants.js'
 import type { AuthzGrant } from './types.js'
@@ -24,11 +24,11 @@ import type {
 import type {
   TxReceipt,
   Paginated,
+  Extension,
   EncodedMsg,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SigningClientContext,
 } from '../../types/index.js'
@@ -320,18 +320,13 @@ const bindWriteActions = (
  *   .firstPage()
  * ```
  */
-export const authz = (): ClientDecorator<AuthzScope, AuthzSigningScope> => {
-  function decorate(context: SigningClientContext): AuthzSigningScope
-  function decorate(context: ClientContext): AuthzScope
-  function decorate(context: ClientContext): AuthzScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      authz: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const authz = (): Extension<
+  'authz',
+  AuthzReadActions,
+  AuthzWriteActions
+> =>
+  defineExtension({
+    name: 'authz',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

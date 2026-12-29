@@ -8,12 +8,8 @@ import {
 import { stringifyGoJson } from './json.js'
 import { ethToInjective } from './address.js'
 import { serializeStdSignDoc } from './amino.js'
+import { ChainError, ValidationError } from '../errors/index.js'
 import { hashTypedData, buildEip712V1TypedData } from './eip712.js'
-import {
-  ChainError,
-  ValidationError,
-  GrpcTransportError,
-} from '../errors/index.js'
 import {
   isSubaccountId,
   getSubaccountId,
@@ -334,16 +330,16 @@ describe('isTickSizeMismatchError', () => {
   })
 
   it.each([priceLog, quantityLog])('recognizes the simulation: %s', (log) => {
-    expect(
-      isTickSizeMismatchError(new GrpcTransportError(log, { code: 'UNKNOWN' })),
-    ).toBe(true)
+    expect(isTickSizeMismatchError(new ChainError(log, { rawLog: log }))).toBe(
+      true,
+    )
   })
 
   it.each([
     [new ChainError(priceLog, { code: 16, codespace: 'sdk' })],
     [new ChainError(priceLog, { code: 5, codespace: 'exchange' })],
     [new ChainError('invalid price', { code: 16, codespace: 'exchange' })],
-    [new GrpcTransportError('insufficient funds')],
+    [new ChainError('insufficient funds')],
     [new Error(priceLog)],
     [undefined],
   ])('ignores %s', (error) => {

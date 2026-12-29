@@ -1,6 +1,5 @@
-export { spot } from './decorator.js'
+export { spot } from './extension.js'
 export type { TxContext } from '../../tx/index.js'
-export type { PrepareContext } from '../context.js'
 export type { SpotOrderToCancel } from './cancellations.js'
 export type { ListSpotOrdersRequest } from './listOrders.js'
 export type { ListSpotTradesRequest } from './listTrades.js'
@@ -58,7 +57,7 @@ export type {
   SpotReadActions,
   SpotSigningScope,
   SpotWriteActions,
-} from './decorator.js'
+} from './extension.js'
 export {
   prepareBatchUpdateOrders,
   PrepareBatchUpdateSpotOrdersError,
@@ -68,12 +67,6 @@ export type {
   PreparePlaceSpotLimitOrderRequest,
 } from './preparePlaceLimitOrder.js'
 export type {
-  Subscription,
-  SubscribeOptions,
-  WaitForTxOptions,
-  ExecuteTxOptions,
-} from '../../types/index.js'
-export type {
   PlaceSpotMarketOrderRequest,
   PreparePlaceSpotMarketOrderRequest,
 } from './preparePlaceMarketOrder.js'
@@ -81,6 +74,13 @@ export type {
   BatchUpdateSpotOrdersRequest,
   PrepareBatchUpdateSpotOrdersRequest,
 } from './prepareBatchUpdateOrders.js'
+export type {
+  Subscription,
+  PrepareContext,
+  SubscribeOptions,
+  WaitForTxOptions,
+  ExecuteTxOptions,
+} from '../../types/index.js'
 export type {
   SpotOrder,
   SpotTrade,

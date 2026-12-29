@@ -1,24 +1,47 @@
 import * as v from 'valibot'
+import { memoryVault } from './vault.js'
+import { OnIneligible } from './types.js'
 import { createReader } from './reader.js'
-import { abortable } from '../tx/async.js'
 import { resolveConfig } from './config.js'
+import { assertSignable } from '../tx/run.js'
+import { warmUpSession } from '../tx/warmUp.js'
+import { createGrantCache } from './grantCache.js'
 import { executeTransaction } from '../tx/index.js'
 import { confirmInclusion } from '../tx/broadcast.js'
+import { assertTxOptions } from '../actions/schemas.js'
+import { abortable, throwIfAborted } from '../tx/async.js'
 import { findRevocable, encodeRevokes } from './grants.js'
+import { validateMsgBatch } from '../actions/tx/schemas.js'
+import { assertAccount } from '../signers/assertAccount.js'
 import { createTxRouter, toRequestOptions } from './router.js'
-import { assertTxOptions, createAddressSchema } from '../actions/schemas.js'
-import { ConfirmMode, CLIENT_PATCH, CLIENT_INTERNAL } from '../types/index.js'
-import { isSigningContext, resolveSignerAddress } from '../actions/context.js'
+import { mayGrantPay, feeGrantError } from '../tx/feeGrants.js'
+import { getSignMode, assertWalletChain } from '../tx/signing.js'
+import { createAddressSchema } from '../encoding/addressSchema.js'
+import { validateFeeTerms, assertOtherFeePayer } from '../tx/fee-mode.js'
+import { defineRoutingExtension } from '../extension/defineRoutingExtension.js'
+import {
+  connectSessionSigner,
+  createGetSessionSigner,
+} from './sessionSigner.js'
 import {
   deriveAutosignKey,
   generateEphemeralAutosignKey,
 } from './derivation.js'
 import {
-  SignerError,
-  parseUserInput,
+  SignWith,
+  ConfirmMode,
+  FeeModeType,
+  CLIENT_INTERNAL,
+} from '../types/index.js'
+import {
+  invalid,
+  validateInput,
+  TransportError,
   AutosignVaultError,
+  AutosignNotReadyError,
 } from '../errors/index.js'
 import type { GrantReason } from './grants.js'
+import type { AutosignState } from './state.js'
 import type { AutosignConfig } from './config.js'
 import type { Session, AutosignReader } from './reader.js'
 import type {
@@ -26,27 +49,25 @@ import type {
   DeterministicAutosignDerivation,
 } from './derivation.js'
 import type {
+  TxReceipt,
+  Extension,
+  EncodedMsg,
+  RequestOptions,
+  BroadcastHandle,
+  InjectiveAddress,
+  ExecuteTxOptions,
+  SigningExtensionContext,
+} from '../types/index.js'
+import type {
+  AutosignMsgs,
   AutosignSetup,
   AutosignOptions,
-  AutosignReadScope,
+  AutosignMsgsContext,
   AutosignPlanRequest,
   AutosignReadActions,
   AutosignWriteActions,
-  AutosignSigningScope,
   AutosignRevokeRequest,
 } from './types.js'
-import type {
-  TxReceipt,
-  EncodedMsg,
-  ClientPatch,
-  ClientContext,
-  RequestOptions,
-  BroadcastHandle,
-  ClientDecorator,
-  InjectiveAddress,
-  ExecuteTxOptions,
-  SigningClientContext,
-} from '../types/index.js'
 
 const createPlanRequestSchema = () =>
   v.object({
@@ -68,7 +89,7 @@ const bindReadActions = (reader: AutosignReader): AutosignReadActions => ({
   getSessionAddress: async (primaryAddress) =>
     (await reader.findSession(primaryAddress))?.address,
   planGrants: async (request, options) => {
-    const { granter, sessionAddress } = parseUserInput(
+    const { granter, sessionAddress } = validateInput(
       createPlanRequestSchema(),
       request,
     )
@@ -81,23 +102,24 @@ const bindReadActions = (reader: AutosignReader): AutosignReadActions => ({
   },
 })
 
-type SetupRun = {
-  readonly signal?: AbortSignal
-  readonly result: Promise<AutosignSetup>
-}
-
-type SetupRuns = Map<string, SetupRun>
+type MsgsTxOptions = ExecuteTxOptions & { readonly msgs?: AutosignMsgs }
 
 type GrantTarget = {
   readonly primaryAddress: InjectiveAddress
   readonly sessionAddress: InjectiveAddress
   readonly reasons: readonly GrantReason[]
+  readonly extra?: AutosignMsgs
 }
 
 const isDeterministic = (
   derivation: AutosignDerivation,
 ): derivation is DeterministicAutosignDerivation =>
   derivation.version !== 'ephemeral'
+
+const validateExtraMsgs = (
+  msgs: readonly EncodedMsg[],
+): readonly EncodedMsg[] =>
+  Array.isArray(msgs) && msgs.length === 0 ? msgs : validateMsgBatch(msgs)
 
 const isHandle = (tx: TxReceipt | BroadcastHandle): tx is BroadcastHandle =>
   'waitForInclusion' in tx
@@ -125,18 +147,73 @@ const applyConfirmMode = async (
   }
 }
 
-const bindSigningActions = (
-  primary: SigningClientContext,
+const bindWriteActions = (
+  primary: SigningExtensionContext<AutosignState>,
   config: AutosignConfig,
-  reader: AutosignReader,
-  setupRuns: SetupRuns,
-): AutosignReadActions & AutosignWriteActions => {
-  const { cache } = reader
+): AutosignWriteActions => {
+  const { cache, warmUps, setupRuns } = primary.state
+  const reader = createReader(primary, config)
   const { grants, product, domainName, derivation } = config
   const readActions = bindReadActions(reader)
 
   const resolvePrimary = (signal?: AbortSignal): Promise<InjectiveAddress> =>
-    resolveSignerAddress(primary, 'signer', signal)
+    primary.getAddress({ signal })
+
+  const resolveSender = async (
+    options: ExecuteTxOptions = {},
+  ): Promise<InjectiveAddress> => {
+    assertTxOptions(options)
+
+    if (options.signWith === SignWith.session) {
+      throw invalid(
+        'signWith',
+        'The primary wallet signs what the session is granted',
+      )
+    }
+
+    const { signer, network } = primary
+    const { transports, feeMode: defaultFeeMode } = primary[CLIENT_INTERNAL]
+    const { feeMode = defaultFeeMode } = options
+
+    validateFeeTerms(
+      { signer, options, network, gateway: transports.web3Gateway },
+      feeMode,
+    )
+
+    const address = await resolvePrimary(options.signal)
+
+    assertOtherFeePayer(address, feeMode)
+
+    return address
+  }
+
+  const assertExtraMsgs = (msgs: AutosignMsgs = []): void => {
+    if (typeof msgs !== 'function') {
+      const { signer } = primary
+      const type = signer.type === 'eip712' ? 'eip712' : 'cosmos'
+
+      assertSignable(
+        { type, signMode: getSignMode(signer) },
+        validateExtraMsgs(msgs),
+      )
+    }
+  }
+
+  const assertPayable = ({ msgs = [], feeMode }: MsgsTxOptions): void => {
+    const mode = feeMode ?? primary[CLIENT_INTERNAL].feeMode
+    const mustPay =
+      !isDeterministic(derivation) ||
+      (typeof msgs !== 'function' && !mayGrantPay(msgs))
+
+    if (
+      mustPay &&
+      mode.type === FeeModeType.feeGrant &&
+      !mode.granter &&
+      !mode.fallbackToDelegation
+    ) {
+      throw feeGrantError('notCovered')
+    }
+  }
 
   const derivePrivateKey = async (
     primaryAddress: InjectiveAddress,
@@ -152,12 +229,7 @@ const bindSigningActions = (
       { signal },
     )
 
-    if (key.primaryAddress !== primaryAddress) {
-      throw new SignerError(
-        `The account of the wallet changed from ${primaryAddress} to ` +
-          `${key.primaryAddress} in the meantime`,
-      )
-    }
+    assertAccount(primaryAddress, key.primaryAddress)
 
     return key.privateKey
   }
@@ -191,6 +263,7 @@ const bindSigningActions = (
   }
 
   const sendFromPrimary = async (
+    primaryAddress: InjectiveAddress,
     msgs: readonly EncodedMsg[],
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
@@ -198,15 +271,28 @@ const bindSigningActions = (
       return undefined
     }
 
-    try {
-      return await executeTransaction(primary, msgs, options)
-    } finally {
-      cache.clear()
-    }
+    const change = cache.trackChange(primaryAddress)
+
+    return executeTransaction(
+      {
+        [CLIENT_INTERNAL]: {
+          ...primary[CLIENT_INTERNAL],
+          txRouter: async (route) => ({ ...route, ...change }),
+        },
+      },
+      msgs,
+      options,
+    )
   }
 
+  const resolveExtraMsgs = async (
+    msgs: AutosignMsgs = [],
+    context: AutosignMsgsContext,
+  ): Promise<readonly EncodedMsg[]> =>
+    validateExtraMsgs(typeof msgs === 'function' ? await msgs(context) : msgs)
+
   const sendGrants = async (
-    { reasons, primaryAddress, sessionAddress }: GrantTarget,
+    { extra, reasons, primaryAddress, sessionAddress }: GrantTarget,
     options?: ExecuteTxOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
     const { missing } = await reader.plan(
@@ -214,37 +300,56 @@ const bindSigningActions = (
       sessionAddress,
       toRequestOptions(options),
     )
-    const msgs = await reader.encodeGrants(
+    const grantMsgs = await reader.encodeGrants(
       missing.filter(({ reason }) => reasons.includes(reason)),
     )
+    const extraMsgs = await resolveExtraMsgs(extra, {
+      sessionAddress,
+      granter: primaryAddress,
+    })
 
-    return sendFromPrimary(msgs, options)
+    return sendFromPrimary(
+      primaryAddress,
+      [...grantMsgs, ...extraMsgs],
+      options,
+    )
   }
 
   const grantLocalSession = async (
     reasons: readonly GrantReason[],
-    options?: ExecuteTxOptions,
+    { msgs: extra, ...options }: MsgsTxOptions = {},
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
-    assertTxOptions(options)
+    assertExtraMsgs(extra)
 
-    const primaryAddress = await resolvePrimary(options?.signal)
+    const primaryAddress = await resolveSender(options)
     const { address } = await reader.requireSession(primaryAddress)
 
     return sendGrants(
-      { reasons, primaryAddress, sessionAddress: address },
+      { extra, reasons, primaryAddress, sessionAddress: address },
       options,
     )
   }
 
   const runSetup = async (
     primaryAddress: InjectiveAddress,
-    options?: ExecuteTxOptions,
+    { msgs: extra, ...options }: MsgsTxOptions = {},
   ): Promise<AutosignSetup> => {
     const session = await findUsableSession(primaryAddress)
+
+    if (!session) {
+      assertPayable({ ...options, msgs: extra })
+      await assertWalletChain(primary.signer, primary.network, options.signal)
+    }
+
     const sessionAddress =
-      session?.address ?? (await deriveSession(primaryAddress, options?.signal))
+      session?.address ?? (await deriveSession(primaryAddress, options.signal))
     const tx = await sendGrants(
-      { primaryAddress, sessionAddress, reasons: ['missing', 'expiring'] },
+      {
+        extra,
+        primaryAddress,
+        sessionAddress,
+        reasons: ['missing', 'expiring'],
+      },
       options,
     )
 
@@ -252,15 +357,14 @@ const bindSigningActions = (
   }
 
   const startSetup = (
-    runKey: string,
     primaryAddress: InjectiveAddress,
-    options?: ExecuteTxOptions,
+    options?: MsgsTxOptions,
   ): Promise<AutosignSetup> => {
     const result = runSetup(primaryAddress, options).finally(() =>
-      setupRuns.delete(runKey),
+      setupRuns.delete(primaryAddress),
     )
 
-    setupRuns.set(runKey, { result, signal: options?.signal })
+    setupRuns.set(primaryAddress, { result, signal: options?.signal })
 
     return result
   }
@@ -269,12 +373,10 @@ const bindSigningActions = (
     primaryAddress: InjectiveAddress,
     options?: ExecuteTxOptions,
   ): Promise<AutosignSetup> => {
-    const { network } = primary[CLIENT_INTERNAL]
-    const runKey = `${network.chainId} ${network.endpoints.grpc} ${primaryAddress}`
-    const running = setupRuns.get(runKey)
+    const running = setupRuns.get(primaryAddress)
 
     if (!running) {
-      return startSetup(runKey, primaryAddress, options)
+      return startSetup(primaryAddress, options)
     }
 
     try {
@@ -283,7 +385,11 @@ const bindSigningActions = (
         options,
       )
     } catch (error) {
-      if (running.signal?.aborted && !options?.signal?.aborted) {
+      if (
+        running.signal?.aborted &&
+        !options?.signal?.aborted &&
+        error instanceof TransportError
+      ) {
         return shareSetup(primaryAddress, options)
       }
 
@@ -291,31 +397,113 @@ const bindSigningActions = (
     }
   }
 
-  const setup = async (options?: ExecuteTxOptions): Promise<AutosignSetup> => {
-    assertTxOptions(options)
+  const queueSetup = async (
+    primaryAddress: InjectiveAddress,
+    options: MsgsTxOptions,
+  ): Promise<AutosignSetup> => {
+    const { signal } = options
+    let running = setupRuns.get(primaryAddress)
 
-    return shareSetup(await resolvePrimary(options?.signal), options)
+    while (running) {
+      await abortable(running.result, signal).catch(() =>
+        throwIfAborted(signal),
+      )
+      running = setupRuns.get(primaryAddress)
+    }
+
+    return startSetup(primaryAddress, options)
+  }
+
+  const setup = async (options: MsgsTxOptions = {}): Promise<AutosignSetup> => {
+    assertExtraMsgs(options.msgs)
+
+    const primaryAddress = await resolveSender(options)
+
+    return options.msgs
+      ? queueSetup(primaryAddress, options)
+      : shareSetup(primaryAddress, options)
+  }
+
+  const runWarmUp = async (
+    primaryAddress: InjectiveAddress,
+    options?: RequestOptions,
+  ): Promise<void> => {
+    const { signer } = await reader.requireSession(primaryAddress)
+    const internals = primary[CLIENT_INTERNAL]
+    const feeMode = config.feeMode ?? internals.feeMode
+    const [snapshot, commit] = await Promise.all([
+      reader.fetchSnapshot(primaryAddress, options),
+      warmUpSession(
+        { [CLIENT_INTERNAL]: { ...internals, signer, feeMode } },
+        options,
+      ),
+    ])
+
+    cache.keep(snapshot)
+    commit()
+  }
+
+  const warmUp = async ({
+    signal,
+    ...options
+  }: RequestOptions = {}): Promise<void> => {
+    const primaryAddress = await resolvePrimary(signal)
+    const known = warmUps.get(primaryAddress)
+
+    if (known) {
+      return abortable(known, signal)
+    }
+
+    const running = runWarmUp(primaryAddress, options).finally(() => {
+      if (warmUps.get(primaryAddress) === running) {
+        warmUps.delete(primaryAddress)
+      }
+    })
+
+    warmUps.set(primaryAddress, running)
+
+    return abortable(running, signal)
+  }
+
+  const requireRevoked = async (
+    granter: InjectiveAddress,
+    msgs?: AutosignMsgs,
+  ): Promise<InjectiveAddress> => {
+    if (!msgs) {
+      return (await reader.requireSession(granter)).address
+    }
+
+    const session = await reader.findSession(granter)
+
+    if (!session) {
+      throw new AutosignNotReadyError(
+        `There is no session key for ${granter} on this device. Pass the \`sessionAddress\` to revoke`,
+      )
+    }
+
+    return session.address
   }
 
   const revoke = async (
     request: AutosignRevokeRequest = {},
-    options?: ExecuteTxOptions,
+    { msgs: extra, ...options }: MsgsTxOptions = {},
   ): Promise<TxReceipt | BroadcastHandle | undefined> => {
-    const input = parseUserInput(createRevokeRequestSchema(), request)
+    const input = validateInput(createRevokeRequestSchema(), request)
 
-    assertTxOptions(options)
+    assertExtraMsgs(extra)
 
-    const granter = await resolvePrimary(options?.signal)
+    const granter = await resolveSender(options)
     const sessionAddress =
-      input.sessionAddress ?? (await reader.requireSession(granter)).address
+      input.sessionAddress ?? (await requireRevoked(granter, extra))
     const live = await reader.fetchGrants(granter, toRequestOptions(options))
-    const msgs = await encodeRevokes(
+    const revokeMsgs = await encodeRevokes(
       primary,
       granter,
       findRevocable(live, grants, sessionAddress),
     )
+    const extraMsgs = await resolveExtraMsgs(extra, { granter, sessionAddress })
 
-    return sendFromPrimary(msgs, options)
+    return sendFromPrimary(granter, [...revokeMsgs, ...extraMsgs], options)
   }
 
   return {
@@ -325,12 +513,14 @@ const bindSigningActions = (
         options?.signal,
       ),
     }),
-    setup: (options?: ExecuteTxOptions): Promise<any> => setup(options),
+    warmUp,
+    getSessionSigner: () => connectSessionSigner(primary, reader),
+    setup: (options?: MsgsTxOptions): Promise<any> => setup(options),
     revoke: (
       request?: AutosignRevokeRequest,
-      options?: ExecuteTxOptions,
+      options?: MsgsTxOptions,
     ): Promise<any> => revoke(request, options),
-    grant: (options?: ExecuteTxOptions): Promise<any> =>
+    grant: (options?: MsgsTxOptions): Promise<any> =>
       grantLocalSession(['missing', 'expiring'], options),
     renew: (options?: ExecuteTxOptions): Promise<any> =>
       grantLocalSession(['expiring'], options),
@@ -342,7 +532,7 @@ const bindSigningActions = (
       request: Partial<AutosignPlanRequest> = {},
       options?: RequestOptions,
     ) => {
-      const input = parseUserInput(createSignerPlanRequestSchema(), request)
+      const input = validateInput(createSignerPlanRequestSchema(), request)
       const granter = input.granter ?? (await resolvePrimary(options?.signal))
 
       return readActions.planGrants({ ...input, granter }, options)
@@ -413,30 +603,27 @@ const bindSigningActions = (
  */
 export const autosign = (
   options: AutosignOptions,
-): ClientDecorator<AutosignReadScope, AutosignSigningScope> => {
+): Extension<'autosign', AutosignReadActions, AutosignWriteActions> => {
   const config = resolveConfig(options)
-  const setupRuns: SetupRuns = new Map()
 
-  function decorate(
-    context: SigningClientContext,
-  ): AutosignSigningScope & ClientPatch
-  function decorate(context: ClientContext): AutosignReadScope & ClientPatch
-  function decorate(context: ClientContext): AutosignReadScope & ClientPatch {
-    const reader = createReader(context, config)
+  return defineRoutingExtension({
+    name: 'autosign',
+    state: (): AutosignState => ({
+      warmUps: new Map(),
+      setupRuns: new Map(),
+      cache: createGrantCache(config.now),
+      vault: config.vault ?? memoryVault(),
+    }),
+    read: (context) => bindReadActions(createReader(context, config)),
+    write: (context) => bindWriteActions(context, config),
+    routing: (context) => {
+      const reader = createReader(context, config)
 
-    if (!isSigningContext(context)) {
-      return { autosign: bindReadActions(reader) }
-    }
-
-    const primary: SigningClientContext = {
-      [CLIENT_INTERNAL]: { ...context[CLIENT_INTERNAL], txRouter: undefined },
-    }
-
-    return {
-      autosign: bindSigningActions(primary, config, reader, setupRuns),
-      [CLIENT_PATCH]: { txRouter: createTxRouter(reader, config) },
-    }
-  }
-
-  return decorate
+      return {
+        txRouter: createTxRouter(reader, config),
+        canFallBackToWallet: config.onIneligible !== OnIneligible.throw,
+        getSessionSigner: createGetSessionSigner(context, reader),
+      }
+    },
+  })
 }

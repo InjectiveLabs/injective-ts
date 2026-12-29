@@ -507,6 +507,32 @@ describe('fromWalletStrategy with an EVM wallet', () => {
     },
   )
 
+  it.each([
+    ['text', 'Sign in', 'Sign in'],
+    ['a text in hex', '0x6869', '0x307836383639'],
+    ['bytes', new Uint8Array([1, 255]), '0x01ff'],
+  ])('signs %s as a message', async (_, message, expected) => {
+    for (const wallet of ['metamask', 'privy', 'turnkey', 'wallet-connect']) {
+      const signArbitrary = vi.fn(async () => SIGNATURE_HEX)
+      const signer = fromWalletStrategy(
+        createStrategy(wallet, { signArbitrary }),
+        { type: 'eip712' },
+      )
+
+      expect(await signer.signMessage?.(message)).toBe(`0x${SIGNATURE_HEX}`)
+      expect(signArbitrary).toHaveBeenCalledExactlyOnceWith(
+        ETH_ADDRESS,
+        expected,
+      )
+    }
+  })
+
+  it('has no messages for Magic, which can not sign them', () => {
+    const signer = fromWalletStrategy(createStrategy('magic'))
+
+    expect(signer).not.toHaveProperty('signMessage')
+  })
+
   it('defaults to V2', () => {
     const signer = fromWalletStrategy(createStrategy('metamask'))
 
@@ -636,4 +662,52 @@ describe('fromWalletStrategy with a Cosmos wallet', () => {
       ).rejects.toThrow('does not support arbitrary signing')
     },
   )
+})
+
+describe('fromWalletStrategy with a wallet that only signs texts', () => {
+  const sign = (wallet: string, message: string | Uint8Array) => {
+    const signArbitrary = vi.fn(async () => SIGNATURE_HEX)
+    const signer = fromWalletStrategy(createStrategy(wallet, { signArbitrary }))
+    const run = async () =>
+      signer.type === 'eip712'
+        ? signer.signMessage?.(message)
+        : signer.signArbitrary?.('injective-1', ADDRESS, message)
+
+    return { run, signArbitrary }
+  }
+
+  describe.each([
+    'ledger',
+    'ledger-legacy',
+    'trezor-bip32',
+    'trezor-bip44',
+    'cosmostation',
+    'ledger-cosmos',
+  ])('%s', (wallet) => {
+    it.each(['Sign in', '0x6869', '\uFEFFSign in', 'h\u00E9 \u{1F600}', ''])(
+      'signs %j, also as bytes',
+      async (text) => {
+        for (const message of [text, new TextEncoder().encode(text)]) {
+          const { run, signArbitrary } = sign(wallet, message)
+
+          await run()
+          expect(signArbitrary).toHaveBeenCalledExactlyOnceWith(
+            expect.any(String),
+            text,
+          )
+        }
+      },
+    )
+
+    it('refuses other bytes before it asks the wallet', async () => {
+      const { run, signArbitrary } = sign(wallet, new Uint8Array([1, 255]))
+      const error = await catchError(run)
+
+      expect(error).toBeInstanceOf(SignerError)
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/only sign.*UTF-8/),
+      })
+      expect(signArbitrary).not.toHaveBeenCalled()
+    })
+  })
 })

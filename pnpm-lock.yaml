@@ -332,6 +332,10 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0(typescript@6.0.3)
+    devDependencies:
+      viem:
+        specifier: 'catalog:'
+        version: 2.58.15(typescript@6.0.3)(zod@4.6.7)
 
   packages/exceptions:
     dependencies:

@@ -8,8 +8,8 @@ import { createSubaccountIdSchema } from '../trading/schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -61,7 +61,7 @@ export const fetchSubaccountBalances = async (
   request: FetchSubaccountBalancesRequest,
   options?: RequestOptions,
 ): Promise<readonly SubaccountBalance[]> => {
-  const { denom, subaccountId } = parseUserInput(createRequestSchema(), request)
+  const { denom, subaccountId } = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveAccountsRPCClient(internals.transports.indexer)
   const message = SubaccountBalancesListRequest.create({

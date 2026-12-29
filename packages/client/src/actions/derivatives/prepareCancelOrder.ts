@@ -1,13 +1,16 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { resolveSender } from '../trading/parties.js'
-import { parseUserInput } from '../../errors/index.js'
+import { validateInput } from '../../errors/index.js'
 import { PrepareOffchainError } from './prepareErrors.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { toOrderToCancel, createCancelSchema } from './cancelInput.js'
 import { encodeCancelDerivativeOrder } from '../../encoding/exchange-messages.js'
-import type { PrepareContext } from '../context.js'
 import type { CancelOrderInput } from './cancelInput.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type CancelDerivativeOrderRequest = CancelOrderInput
 
@@ -48,7 +51,7 @@ export const prepareCancelOrder = async (
   request: PrepareCancelDerivativeOrderRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { sender: from, ...order } = parseUserInput(
+  const { sender: from, ...order } = validateInput(
     createRequestSchema(),
     request,
   )

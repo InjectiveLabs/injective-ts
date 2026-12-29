@@ -1,21 +1,22 @@
 import { accessVault } from './vault.js'
-import { createGrantCache } from './grantCache.js'
 import { toSessionAddress } from './derivation.js'
-import { CLIENT_INTERNAL } from '../types/index.js'
 import { fromPrivateKey } from '../signers/local.js'
 import { prepareGrant } from '../actions/authz/index.js'
 import { normalizeAddress } from '../encoding/address.js'
 import { diffGrants, fetchGranterGrants } from './grants.js'
 import { AutosignVaultError, AutosignNotReadyError } from '../errors/index.js'
 import type { AutosignPlan } from './types.js'
+import type { AutosignState } from './state.js'
 import type { AutosignConfig } from './config.js'
+import type { GrantSnapshot } from './grantCache.js'
 import type { AutosignVaultEntry } from './vault.js'
 import type { AuthzGrant } from '../actions/authz/index.js'
 import type { GrantPlan, ResolvedGrantSpec } from './grants.js'
 import type {
   EncodedMsg,
-  ClientContext,
+  Eip712Signer,
   RequestOptions,
+  ExtensionContext,
   InjectiveAddress,
   CosmosDirectSigner,
 } from '../types/index.js'
@@ -23,6 +24,7 @@ import type {
 export type Session = {
   readonly address: InjectiveAddress
   readonly signer: CosmosDirectSigner
+  readonly createOffchainSigner: () => Eip712Signer
 }
 
 const toSession = (entry: AutosignVaultEntry): Promise<Session> =>
@@ -39,21 +41,23 @@ const toSession = (entry: AutosignVaultEntry): Promise<Session> =>
         )
       }
 
-      return { signer, address }
+      return {
+        signer,
+        address,
+        createOffchainSigner: () =>
+          fromPrivateKey(entry.privateKey, { mode: 'eip712' }),
+      }
     },
     { isCorrupt: true },
   )
 
 export const createReader = (
-  context: ClientContext,
+  context: ExtensionContext<AutosignState>,
   config: AutosignConfig,
 ) => {
-  const { now, vault, product, grants: required } = config
-  const network = config.network ?? context[CLIENT_INTERNAL].network.name
-  const cache = createGrantCache(
-    (granter, options) => fetchGranterGrants(context, granter, options),
-    now,
-  )
+  const { cache, vault, warmUps } = context.state
+  const { now, product, grants: required } = config
+  const network = config.network ?? context.network.name
 
   const toVaultKey = (primaryAddress: string) => ({
     product,
@@ -88,16 +92,14 @@ export const createReader = (
     primaryAddress: string,
     privateKey: Uint8Array,
   ): Promise<InjectiveAddress> => {
+    const key = toVaultKey(primaryAddress)
     const sessionAddress = toSessionAddress(privateKey)
 
     await accessVault('The session key could not be stored', () =>
-      vault.set(toVaultKey(primaryAddress), {
-        privateKey,
-        primaryAddress,
-        sessionAddress,
-      }),
+      vault.set(key, { privateKey, primaryAddress, sessionAddress }),
     )
-    cache.clear()
+    cache.clear(key.primaryAddress)
+    warmUps.delete(key.primaryAddress)
 
     return sessionAddress
   }
@@ -105,17 +107,24 @@ export const createReader = (
   const clearLocalKey = async (primaryAddress: string): Promise<void> => {
     const key = toVaultKey(primaryAddress)
 
-    cache.clear()
+    cache.clear(key.primaryAddress)
     await accessVault('The session key could not be deleted', () =>
       vault.delete(key),
     )
+    warmUps.delete(key.primaryAddress)
   }
+
+  const fetchSnapshot = (
+    granter: string,
+    options?: RequestOptions,
+  ): Promise<GrantSnapshot> =>
+    cache.load(granter, () => fetchGranterGrants(context, granter, options))
 
   const fetchGrants = async (
     granter: string,
     options?: RequestOptions,
   ): Promise<readonly AuthzGrant[]> => {
-    const snapshot = await cache.fetch(granter, options)
+    const snapshot = await fetchSnapshot(granter, options)
 
     cache.keep(snapshot)
 
@@ -168,6 +177,7 @@ export const createReader = (
     storeKey,
     findSession,
     fetchGrants,
+    fetchSnapshot,
     encodeGrants,
     planWithMsgs,
     clearLocalKey,

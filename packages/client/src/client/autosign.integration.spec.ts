@@ -1,22 +1,30 @@
 import { bech32 } from '@scure/base'
-import { it, expect, describe } from 'vitest'
-import { createBaseClient } from '@injectivelabs/client'
+import { it, vi, expect, describe, afterEach } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { ethToInjective } from '@injectivelabs/client/encoding'
 import { autosign, memoryVault } from '@injectivelabs/client/autosign'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
 import {
+  tx,
   bank,
   wasm,
   authz,
   staking,
   feegrant,
 } from '@injectivelabs/client/actions'
-import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
+import {
+  forkNetwork,
+  ValidationError,
+  createBaseClient,
+  AutosignNotReadyError,
+  AutosignIneligibleError,
+} from '@injectivelabs/client'
 import {
   HEIGHT,
   PRIMARY,
+  SPONSOR,
   MSG_SEND,
   MSG_GRANT,
   createNode,
@@ -32,6 +40,7 @@ import {
   isSignedDirectly,
 } from './fakeNode.js'
 import type { AutosignOptions } from '@injectivelabs/client/autosign'
+import type { Signer, FeeMode, NetworkOverrides } from '@injectivelabs/client'
 
 const CONTRACT = ethToInjective(`0x${'33'.repeat(20)}`)
 const RECIPIENT = ethToInjective(`0x${'11'.repeat(20)}`)
@@ -63,6 +72,7 @@ const connect = (
   autosignOptions?: Partial<AutosignOptions>,
 ) =>
   createBaseClient(options)
+    .extend(tx())
     .extend(bank())
     .extend(authz())
     .extend(feegrant())
@@ -217,5 +227,282 @@ describe('the chain scopes with autosign', () => {
       PRIMARY,
     ])
     expect(node.accepted.every(isSignedDirectly)).toBe(true)
+  })
+})
+
+describe('signWith', () => {
+  it('chooses the signer of each transaction', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const client = connect(node, {
+      feeMode: { type: 'feeGrant', granter: PRIMARY },
+    }).withSigner(primary.wallet)
+    const { sessionAddress } = await client.autosign.setup()
+
+    await client.feegrant.grant({
+      grantee: sessionAddress,
+      allowance: { type: 'basic' },
+    })
+    await client.bank.send(TRANSFER, { signWith: 'wallet' })
+
+    expect(toTypeUrls(node.last().msgs)).toEqual([MSG_SEND])
+    expect(isSignedByWallet(node.last(), primary)).toBe(true)
+    expect(node.last().feeGranter).toBe('')
+
+    await client.bank.send(TRANSFER, { signWith: 'session' })
+
+    expect(decodeExec(node.last()).grantee).toBe(sessionAddress)
+    expect(isSignedDirectly(node.last())).toBe(true)
+    expect(node.last().feeGranter).toBe(PRIMARY)
+  })
+
+  it('never falls back to the wallet with `session`', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const client = connect(node).withSigner(primary.wallet)
+    const delegation = { validator: VALIDATOR, amount: '2' }
+    const msg = await client.staking.prepareDelegate(delegation)
+    const catchError = (promise: Promise<unknown>): Promise<unknown> =>
+      promise.then(
+        () => expect.unreachable('Expected a rejection'),
+        (error: unknown) => error,
+      )
+    const attempt = () => [
+      client.staking.delegate(delegation, { signWith: 'session' }),
+      client.tx.simulate(msg, { signWith: 'session' }),
+    ]
+
+    for (const error of await Promise.all(attempt().map(catchError))) {
+      expect(error).toBeInstanceOf(AutosignNotReadyError)
+    }
+
+    expect(primary.signTypedData).not.toHaveBeenCalled()
+
+    await client.autosign.setup()
+    primary.signTypedData.mockClear()
+
+    for (const error of await Promise.all(attempt().map(catchError))) {
+      expect(error).toBeInstanceOf(AutosignIneligibleError)
+      expect(String(error)).toContain(MSG_DELEGATE)
+    }
+
+    expect(primary.signTypedData).not.toHaveBeenCalled()
+    expect(node.accepted).toHaveLength(1)
+  })
+
+  it('asks the wallet even when nothing may fall back to it', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const client = connect(node, { onIneligible: 'throw' }).withSigner(
+      primary.wallet,
+    )
+
+    await client.staking.delegate(
+      { validator: VALIDATOR, amount: '2' },
+      { signWith: 'wallet' },
+    )
+
+    expect(isSignedByWallet(node.last(), primary)).toBe(true)
+  })
+
+  it('can not have the session manage its own grants', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const client = connect(node).withSigner(primary.wallet)
+    const options = { signWith: 'session' } as const
+
+    // @ts-expect-error the wallet signs it
+    await expect(client.autosign.setup(options)).rejects.toThrow(
+      ValidationError,
+    )
+    // @ts-expect-error the wallet signs it
+    await expect(client.autosign.grant(options)).rejects.toThrow(
+      ValidationError,
+    )
+    // @ts-expect-error the wallet signs it
+    await expect(client.autosign.renew(options)).rejects.toThrow(
+      ValidationError,
+    )
+    // @ts-expect-error the wallet signs it
+    await expect(client.autosign.revoke({}, options)).rejects.toThrow(
+      ValidationError,
+    )
+    expect(primary.signTypedData).not.toHaveBeenCalled()
+
+    await client.autosign.setup({ signWith: 'wallet' })
+
+    expect(isSignedByWallet(node.last(), primary)).toBe(true)
+  })
+})
+
+describe('autosign with a fee mode that can not work', () => {
+  type Sign = () => Promise<never>
+
+  const { getAccount } = fromPrivateKey(PRIVATE_KEY)
+  const cosmosWallet = (sign: Sign): Signer => ({
+    getAccount,
+    signDirect: sign,
+    signArbitrary: sign,
+    type: 'cosmos-direct',
+  })
+  const aminoWallet = (sign: Sign): Signer => ({
+    getAccount,
+    signAmino: sign,
+    signArbitrary: sign,
+    type: 'cosmos-amino',
+  })
+  const evmWallet = (sign: Sign): Signer => ({
+    ...fromPrivateKey(PRIVATE_KEY, { mode: 'eip712' }),
+    signTypedData: sign,
+  })
+  const coSign = async () => new Uint8Array(64)
+
+  it.each<[string, (sign: Sign) => Signer, FeeMode, NetworkOverrides?]>([
+    [
+      'a grant for an EIP-712 wallet',
+      evmWallet,
+      { type: 'feeGrant', granter: PRIMARY },
+    ],
+    ['delegation for an Amino wallet', aminoWallet, { type: 'feeDelegation' }],
+    [
+      'delegation without a service',
+      cosmosWallet,
+      { type: 'feeDelegation' },
+      { endpoints: { web3Gateway: null } },
+    ],
+    [
+      'the wallet as its own fee payer',
+      cosmosWallet,
+      { coSign, type: 'feePayer', feePayer: PRIMARY },
+    ],
+    [
+      'a signature made in advance for unknown terms',
+      cosmosWallet,
+      {
+        type: 'feePayer',
+        feePayer: RECIPIENT,
+        feePayerSignature: new Uint8Array(64),
+      },
+    ],
+  ])(
+    'asks for no signature with %s',
+    async (_name, createSigner, feeMode, network) => {
+      const sign = vi.fn(() => Promise.reject(new Error('Not used')))
+      const { options } = createNode()
+      const client = createBaseClient({
+        ...options,
+        signer: createSigner(sign),
+        network: forkNetwork(options.network, network ?? {}),
+      }).extend(autosign({ grants: GRANTS }))
+
+      for (const run of [
+        () => client.autosign.setup({ feeMode }),
+        () => client.autosign.grant({ feeMode }),
+        () => client.autosign.renew({ feeMode }),
+        () => client.autosign.revoke({}, { feeMode }),
+      ]) {
+        await expect(run()).rejects.toThrow(ValidationError)
+      }
+
+      expect(sign).not.toHaveBeenCalled()
+    },
+  )
+
+  it('goes on with another one', async () => {
+    const node = createNode()
+    const primary = createWallet()
+    const client = createBaseClient({
+      ...node.options,
+      signer: primary.wallet,
+      feeMode: { type: 'feeGrant', granter: PRIMARY },
+    }).extend(autosign({ grants: GRANTS }))
+
+    await client.autosign.setup({ feeMode: { type: 'direct' } })
+
+    expect(isSignedByWallet(node.last(), primary)).toBe(true)
+  })
+})
+
+describe('the requests of a transaction', () => {
+  const prepare = async () => {
+    const node = createNode()
+    const client = connect(node, {
+      feeMode: { type: 'feeGrant' },
+    }).withSigner(createWallet().wallet)
+
+    await client.autosign.setup()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 60_000)
+
+    return {
+      node,
+      client,
+      countCalls: async (run: () => Promise<unknown>) => {
+        node.calls.length = 0
+        await run()
+
+        return [...node.calls].sort()
+      },
+    }
+  }
+
+  const BROADCAST = { confirm: 'broadcast' } as const
+  const FIXED_GAS = { ...BROADCAST, gas: { limit: 200_000n } }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('are five when it is cold, and two after that', async () => {
+    const { node, client, countCalls } = await prepare()
+
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
+    ).toEqual([
+      'BroadcastTx',
+      'GetEipBaseFee',
+      'GranterGrants',
+      'PrepareTxPrerequisites',
+      'Simulate',
+    ])
+    expect(node.last().feeGranter).toBe(SPONSOR)
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
+    ).toEqual(['BroadcastTx', 'Simulate'])
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, FIXED_GAS)),
+    ).toEqual(['BroadcastTx'])
+  })
+
+  it('are two after a warm-up, and one with a fixed gas limit', async () => {
+    const { node, client, countCalls } = await prepare()
+
+    expect(await countCalls(() => client.autosign.warmUp())).toEqual([
+      'GetEipBaseFee',
+      'GranterGrants',
+      'PrepareTxPrerequisites',
+    ])
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
+    ).toEqual(['BroadcastTx', 'Simulate'])
+
+    vi.setSystemTime(Date.now() + 60_000)
+    await client.autosign.warmUp()
+
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, FIXED_GAS)),
+    ).toEqual(['BroadcastTx'])
+    expect(node.last().feeGranter).toBe(SPONSOR)
+    expect(isSignedDirectly(node.last())).toBe(true)
+  })
+
+  it('do not read the grants again after a simulation', async () => {
+    const { client, countCalls } = await prepare()
+
+    await client.tx.simulate(await client.bank.prepareSend(TRANSFER))
+
+    expect(
+      await countCalls(() => client.bank.send(TRANSFER, BROADCAST)),
+    ).not.toContain('GranterGrants')
   })
 })

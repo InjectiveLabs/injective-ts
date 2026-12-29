@@ -3,8 +3,8 @@ import { PositionsV2Request } from '@injectivelabs/indexer-proto-ts-v2/generated
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { derivativeMarkets } from './marketCache.js'
 import { toDerivativePosition } from './normalize.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
 import { DerivativePositionDirection } from './types.js'
 import { normalizeKnownMarketItems } from '../trading/marketCache.js'
@@ -72,7 +72,7 @@ export const listPositions = (
   request: ListPositionsRequest = {},
   options?: RequestOptions,
 ): Paginated<DerivativePosition> => {
-  const { cursor, marketId, marketIds, ...filters } = parseUserInput(
+  const { cursor, marketId, marketIds, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

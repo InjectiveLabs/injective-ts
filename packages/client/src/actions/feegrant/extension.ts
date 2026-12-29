@@ -1,10 +1,10 @@
 import { grant } from './grant.js'
 import { revoke } from './revoke.js'
 import { prepareGrant } from './prepareGrant.js'
-import { isSigningContext } from '../context.js'
 import { prepareRevoke } from './prepareRevoke.js'
 import { fetchAllowance } from './fetchAllowance.js'
 import { listAllowances } from './listAllowances.js'
+import { defineExtension } from '../../extension/index.js'
 import { listAllowancesByGranter } from './listAllowancesByGranter.js'
 import type { FeeGrantRecord } from './types.js'
 import type { FetchAllowanceRequest } from './fetchAllowance.js'
@@ -21,11 +21,11 @@ import type {
 import type {
   TxReceipt,
   Paginated,
+  Extension,
   EncodedMsg,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SigningClientContext,
 } from '../../types/index.js'
@@ -250,21 +250,13 @@ const bindWriteActions = (
  * })
  * ```
  */
-export const feegrant = (): ClientDecorator<
-  FeegrantScope,
-  FeegrantSigningScope
-> => {
-  function decorate(context: SigningClientContext): FeegrantSigningScope
-  function decorate(context: ClientContext): FeegrantScope
-  function decorate(context: ClientContext): FeegrantScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      feegrant: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const feegrant = (): Extension<
+  'feegrant',
+  FeegrantReadActions,
+  FeegrantWriteActions
+> =>
+  defineExtension({
+    name: 'feegrant',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import { spotMarkets } from './marketCache.js'
-import { createAddressSchema } from '../schemas.js'
 import { needsLookup } from '../trading/orderTicks.js'
 import { prepareOrderPlan } from '../trading/marketRefresh.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { resolveSender, resolveSubaccountId } from '../trading/parties.js'
 import { encodeBatchUpdateOrders } from '../../encoding/exchange-messages.js'
 import {
@@ -22,17 +22,21 @@ import {
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { SpotOrderToCancel } from './cancellations.js'
 import type { OrderPlan } from '../trading/marketRefresh.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 import type {
   SpotOrderInput,
   SpotLimitOrderRequest,
@@ -132,6 +136,7 @@ export type PrepareBatchUpdateSpotOrdersError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
   | UnexpectedResponseError
 
 export const PrepareBatchUpdateSpotOrdersError = /* @__PURE__ */ makeErrorGuard(
@@ -140,6 +145,7 @@ export const PrepareBatchUpdateSpotOrdersError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 )
 
@@ -148,7 +154,7 @@ export const planBatchUpdateOrders = async (
   request: PrepareBatchUpdateSpotOrdersRequest,
   options?: RequestOptions,
 ): Promise<OrderPlan> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const sender = await resolveSender(context, input.sender, options)
   const subaccountId = resolveSubaccountId(sender, input.subaccountId)
   const cancelOrders = input.cancelOrders.map((order, index) => ({

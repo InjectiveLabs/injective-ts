@@ -2,12 +2,16 @@ import {
   ChainError,
   SignerError,
   TimeoutError,
+  FeeGrantError,
   AutosignError,
   makeErrorGuard,
   ValidationError,
+  WrongChainError,
+  MempoolFullError,
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
   SequenceMismatchError,
   AutosignNotReadyError,
   AmbiguousBroadcastError,
@@ -19,11 +23,15 @@ export type TxWriteError =
   | ChainError
   | SignerError
   | TimeoutError
+  | FeeGrantError
   | AutosignError
   | ValidationError
+  | WrongChainError
+  | MempoolFullError
   | UserRejectedError
   | GrpcTransportError
   | AutosignVaultError
+  | AccountMismatchError
   | SequenceMismatchError
   | AutosignNotReadyError
   | AmbiguousBroadcastError
@@ -34,11 +42,15 @@ export const TxWriteError = /* @__PURE__ */ makeErrorGuard(
   ChainError,
   SignerError,
   TimeoutError,
+  FeeGrantError,
   AutosignError,
   ValidationError,
+  WrongChainError,
+  MempoolFullError,
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
   SequenceMismatchError,
   AutosignNotReadyError,
   AmbiguousBroadcastError,

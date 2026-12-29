@@ -3,6 +3,8 @@ import { SignerError, UserRejectedError } from './base.js'
 const EIP1193_USER_REJECTED = 4001
 const WALLET_CONNECT_USER_REJECTED = 5000
 
+const LEDGER_REJECTED_STATUS = /^(?:27013|(?:0x)?6985)$/i
+
 const REJECTION_CODES: readonly unknown[] = [
   EIP1193_USER_REJECTED,
   WALLET_CONNECT_USER_REJECTED,
@@ -12,6 +14,7 @@ const REJECTION_MESSAGES = [
   /\buser (?:has )?(?:rejected|denied|declined|cancell?ed)\b/i,
   /\b(?:rejected|denied|declined|cancell?ed) by (?:the )?user\b/i,
   /\b(?:request|transaction) (?:was )?(?:rejected|declined)\b/i,
+  /\b0x6985\b/i,
 ]
 
 const MAX_CAUSE_DEPTH = 10
@@ -35,9 +38,14 @@ const isUserRejection = (error: unknown, depth = 0): boolean => {
 
   return (
     REJECTION_CODES.includes(readProperty(error, 'code')) ||
+    LEDGER_REJECTED_STATUS.test(String(readProperty(error, 'statusCode'))) ||
     readProperty(error, 'name') === 'UserRejectedRequestError' ||
     REJECTION_MESSAGES.some((pattern) => pattern.test(message)) ||
-    isUserRejection(readProperty(error, 'cause'), depth + 1)
+    isUserRejection(readProperty(error, 'cause'), depth + 1) ||
+    isUserRejection(
+      readProperty(readProperty(error, 'data'), 'originalError'),
+      depth + 1,
+    )
   )
 }
 

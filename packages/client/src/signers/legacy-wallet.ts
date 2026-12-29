@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import { base64 } from '@scure/base'
+import { utf8ToBytes } from '@noble/hashes/utils'
 import { Eip712Version } from '../types/index.js'
 import { normalizeSignature } from './signature.js'
 import { bytesToHex, hexToBytes } from '../encoding/hex.js'
@@ -7,7 +8,7 @@ import { injectiveToEth, normalizeAddress } from '../encoding/address.js'
 import {
   SignerError,
   requestWallet,
-  parseUserInput,
+  validateInput,
   UserRejectedError,
 } from '../errors/index.js'
 import type { CosmosSignatureLike } from './signature.js'
@@ -61,6 +62,20 @@ const EVM_WALLETS: readonly string[] = [
 // Their `getEthereumChainId` always throws.
 const WALLETS_WITHOUT_CHAIN: readonly string[] = ['magic', 'turnkey']
 
+// Their `signArbitrary` always throws.
+const WALLETS_WITHOUT_MESSAGES: readonly string[] = ['magic']
+
+// Their `signArbitrary` decodes bytes as UTF-8, which loses what isn't. The
+// others pass hex on to `personal_sign`, or bytes to a Cosmos extension.
+const WALLETS_WITH_TEXTS_ONLY: readonly string[] = [
+  'ledger',
+  'cosmostation',
+  'trezor-bip32',
+  'trezor-bip44',
+  'ledger-cosmos',
+  'ledger-legacy',
+]
+
 // Each `getAddresses` call of theirs returns the next page of the device's
 // accounts, so the first address is another one every time.
 const PAGED_WALLETS: readonly string[] = [
@@ -113,7 +128,10 @@ export type WalletStrategyLike = {
   signAminoCosmosTransaction(
     transaction: LegacyAminoSignRequest,
   ): Promise<LegacyAminoSignResponse>
-  signArbitrary(signer: string, data: string): Promise<string | void>
+  signArbitrary(
+    signer: string,
+    data: string | Uint8Array,
+  ): Promise<string | void>
 }
 
 export type LegacyWalletSigner =
@@ -285,6 +303,56 @@ const parseChainId = (chainId: string): number => {
   throw new SignerError(`The wallet returned an invalid chain id: ${chainId}`)
 }
 
+const decodeText = (wallet: string, bytes: Uint8Array): string => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    )
+  } catch (error) {
+    throw new SignerError(
+      `The ${wallet} wallet can only sign texts, and these bytes are not valid UTF-8`,
+      { cause: error },
+    )
+  }
+}
+
+const signArbitrary = async (
+  session: WalletSession,
+  address: string,
+  data: string | Uint8Array,
+): Promise<string> => {
+  const { wallet } = session
+  const message =
+    typeof data !== 'string' && WALLETS_WITH_TEXTS_ONLY.includes(wallet)
+      ? decodeText(wallet, data)
+      : data
+  const signature = await session.getStrategy().signArbitrary(address, message)
+
+  if (!signature) {
+    throw new SignerError(
+      `The ${wallet} wallet does not support arbitrary signing`,
+    )
+  }
+
+  return signature
+}
+
+/** Wallets take hex for bytes, so a text in hex has to be the hex of that text. */
+const toPersonalMessage = (
+  wallet: string,
+  message: string | Uint8Array,
+): string | Uint8Array => {
+  if (WALLETS_WITH_TEXTS_ONLY.includes(wallet)) {
+    return message
+  }
+
+  if (typeof message !== 'string') {
+    return bytesToHex(message)
+  }
+
+  return message.startsWith('0x') ? bytesToHex(utf8ToBytes(message)) : message
+}
+
 const toEip712Signer = (
   session: WalletSession,
   { ethereumChainId, eip712Version = 'v2' }: FromWalletStrategyOptions,
@@ -305,6 +373,18 @@ const toEip712Signer = (
 
         return bytesToHex(hexToBytes(signature))
       }),
+    ...(!WALLETS_WITHOUT_MESSAGES.includes(session.wallet) && {
+      signMessage: (message) =>
+        requestLegacyWallet(async () => {
+          const signature = await signArbitrary(
+            session,
+            await getAddress(),
+            toPersonalMessage(session.wallet, message),
+          )
+
+          return bytesToHex(hexToBytes(signature))
+        }),
+    }),
   }
 
   if (ethereumChainId !== undefined) {
@@ -341,17 +421,7 @@ const toCosmosAccountMethods = (
       return { address, pubKey }
     }),
   signArbitrary: (_chainId, address, data) =>
-    requestLegacyWallet(async () => {
-      const signature = await session.getStrategy().signArbitrary(address, data)
-
-      if (!signature) {
-        throw new SignerError(
-          `The ${session.wallet} wallet does not support arbitrary signing`,
-        )
-      }
-
-      return signature
-    }),
+    requestLegacyWallet(() => signArbitrary(session, address, data)),
 })
 
 const toDirectSigner = (session: WalletSession): CosmosDirectSigner => ({
@@ -511,7 +581,7 @@ export function fromWalletStrategy(
   strategy: WalletStrategyLike,
   options: FromWalletStrategyOptions = {},
 ): LegacyWalletSigner {
-  const { address } = parseUserInput(createOptionsSchema(), options)
+  const { address } = validateInput(createOptionsSchema(), options)
   const session = createSession(
     strategy,
     address === undefined ? undefined : normalizeAddress(address),

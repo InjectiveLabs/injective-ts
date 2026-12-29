@@ -1,8 +1,7 @@
 export { BondStatus } from './types.js'
-export { staking } from './decorator.js'
+export { staking } from './extension.js'
 export type { StakeRequest } from './schemas.js'
 export type { TxContext } from '../../tx/index.js'
-export type { PrepareContext } from '../context.js'
 export { delegate, DelegateError } from './delegate.js'
 export type { FetchRewardsRequest } from './fetchRewards.js'
 export { undelegate, UndelegateError } from './undelegate.js'
@@ -53,11 +52,6 @@ export {
   prepareWithdrawRewards,
   PrepareWithdrawRewardsError,
 } from './prepareWithdrawRewards.js'
-export type {
-  ExecuteTxOptions,
-  WaitForTxOptions,
-  PaginationRequest,
-} from '../../types/index.js'
 export {
   listUnbondingDelegations,
   ListUnbondingDelegationsError,
@@ -75,7 +69,13 @@ export type {
   StakingReadActions,
   StakingSigningScope,
   StakingWriteActions,
-} from './decorator.js'
+} from './extension.js'
+export type {
+  PrepareContext,
+  ExecuteTxOptions,
+  WaitForTxOptions,
+  PaginationRequest,
+} from '../../types/index.js'
 export type {
   RewardsInfo,
   DecCoinAmount,

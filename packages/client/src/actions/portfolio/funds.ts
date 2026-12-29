@@ -1,7 +1,7 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { createSubaccountIdSchema } from '../trading/schemas.js'
 import { isDefaultSubaccountId } from '../../encoding/subaccount.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { resolveSender, assertOwnSubaccount } from '../trading/parties.js'
 import {
   isValidAmount,
@@ -12,15 +12,19 @@ import {
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { CoinRequest } from '../bank/coins.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 import type {
   SubaccountFundsRequest as EncodedFunds,
   SubaccountTransferRequest as EncodedTransfer,
@@ -59,6 +63,7 @@ export type PrepareFundsError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareFundsError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -66,6 +71,7 @@ export const PrepareFundsError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 type PrepareParams<Request, Encoded> = {
@@ -144,7 +150,7 @@ export const prepareFunds = async (
     sender: from,
     subaccountId,
     ...coin
-  } = parseUserInput(createFundsSchema(), request)
+  } = validateInput(createFundsSchema(), request)
   const sender = await resolveSender(context, from, options)
 
   assertOwnSubaccount(sender, subaccountId)
@@ -167,7 +173,7 @@ export const prepareTransfer = async (
     sourceSubaccountId,
     destinationSubaccountId,
     ...coin
-  } = parseUserInput(createTransferSchema(isExternal), request)
+  } = validateInput(createTransferSchema(isExternal), request)
   const sender = await resolveSender(context, from, options)
 
   assertOwnSubaccount(sender, sourceSubaccountId, 'sourceSubaccountId')

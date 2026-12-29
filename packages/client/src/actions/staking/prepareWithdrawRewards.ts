@@ -1,18 +1,22 @@
 import * as v from 'valibot'
 import { MsgWithdrawDelegatorReward } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/distribution/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
 import { createValidatorAddressSchema } from './schemas.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward'
 
@@ -37,12 +41,14 @@ export type PrepareWithdrawRewardsError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareWithdrawRewardsError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -65,10 +71,7 @@ export const prepareWithdrawRewards = async (
   request: PrepareWithdrawRewardsRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { delegator, validator } = parseUserInput(
-    createRequestSchema(),
-    request,
-  )
+  const { delegator, validator } = validateInput(createRequestSchema(), request)
   const delegatorAddress =
     delegator ??
     (await resolveSignerAddress(context, 'delegator', options?.signal))

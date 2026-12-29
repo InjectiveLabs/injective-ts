@@ -1,12 +1,25 @@
 import { it, expect, describe } from 'vitest'
 import { secp256k1 } from '@noble/curves/secp256k1'
-import { bytesToHex, hexToBytes as fromHex } from '@noble/hashes/utils'
+import { hashTypedData as hashWithViem } from 'viem'
 import { Any } from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
-import { AuthInfo } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
+import {
+  bytesToHex,
+  utf8ToBytes,
+  hexToBytes as fromHex,
+} from '@noble/hashes/utils'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import { MsgExec } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
+import { MsgExecuteContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
+import { MsgMint } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/tx_pb'
 import { EthAccount } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/account_pb'
+import {
+  SignDoc,
+  AuthInfo,
+} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 import { escapeGoJson } from './json.js'
+import { assertEip712V1Support } from './eip712.js'
+import { encodeProtoMsg } from './encodeProtoMsg.js'
 import { ValidationError, UnexpectedResponseError } from '../errors/index.js'
 import {
   decodeAccountAny,
@@ -51,6 +64,7 @@ import {
 import type { SignModeName } from './index.js'
 import type {
   Hex,
+  TypedData,
   EncodedMsg,
   Eip712Types,
   InjectiveTypedData,
@@ -320,6 +334,111 @@ describe('golden vectors', () => {
 })
 
 describe('EIP-712', () => {
+  const EIP712Domain = [
+    { name: 'name', type: 'string' },
+    { name: 'version', type: 'string' },
+    { name: 'chainId', type: 'uint256' },
+    { name: 'verifyingContract', type: 'address' },
+    { name: 'salt', type: 'bytes32' },
+  ]
+  const domain = {
+    version: '1',
+    name: 'Exchange',
+    chainId: 42161n,
+    salt: `0x${'ab'.repeat(32)}`,
+    verifyingContract: `0x${'11'.repeat(20)}`,
+  }
+  const address = (byte: string) => `0x${byte.repeat(20)}`
+
+  it.each<[string, TypedData]>([
+    ['the EIP-712 V2 of a transaction', buildEip712V2TypedData(TX)],
+    ['the EIP-712 V1 of a transaction', buildEip712V1TypedData(TX)],
+    [
+      'nested structs in arrays',
+      {
+        domain,
+        primaryType: 'Order',
+        types: {
+          EIP712Domain,
+          Order: [
+            { name: 'legs', type: 'Leg[]' },
+            { name: 'pair', type: 'Leg[2]' },
+            { name: 'maker', type: 'Party' },
+          ],
+          Leg: [
+            { name: 'party', type: 'Party' },
+            { name: 'delta', type: 'int128' },
+          ],
+          Party: [
+            { name: 'wallet', type: 'address' },
+            { name: 'tags', type: 'string[]' },
+          ],
+        },
+        message: {
+          maker: { wallet: address('22'), tags: [] },
+          legs: [],
+          pair: [
+            { delta: -5n, party: { wallet: address('33'), tags: ['a', 'é'] } },
+            { delta: 7, party: { wallet: address('44'), tags: [''] } },
+          ],
+        },
+      },
+    ],
+    [
+      'bytes and matrices',
+      {
+        primaryType: 'Blob',
+        domain: { name: 'Blobs' },
+        types: {
+          EIP712Domain: [{ name: 'name', type: 'string' }],
+          Blob: [
+            { name: 'raw', type: 'bytes' },
+            { name: 'empty', type: 'bytes' },
+            { name: 'selector', type: 'bytes4' },
+            { name: 'chunks', type: 'bytes[]' },
+            { name: 'matrix', type: 'uint8[2][]' },
+            { name: 'max', type: 'uint256' },
+            { name: 'isFinal', type: 'bool' },
+          ],
+        },
+        message: {
+          raw: `0x${'fe'.repeat(40)}`,
+          empty: '0x',
+          selector: '0x12345678',
+          chunks: ['0x01', '0x'],
+          matrix: [
+            [1, 2],
+            [3, 255],
+          ],
+          max: 2n ** 256n - 1n,
+          isFinal: true,
+        },
+      },
+    ],
+    [
+      'a domain without fields',
+      {
+        domain: {},
+        primaryType: 'Ping',
+        message: { id: 1 },
+        types: { EIP712Domain: [], Ping: [{ name: 'id', type: 'uint32' }] },
+      },
+    ],
+    [
+      'only a domain',
+      {
+        domain,
+        message: {},
+        types: { EIP712Domain },
+        primaryType: 'EIP712Domain',
+      },
+    ],
+  ])('hashes %s like viem', (_, typedData) => {
+    expect(bytesToHex(hashTypedData(typedData))).toBe(
+      hashWithViem(typedData as Parameters<typeof hashWithViem>[0]).slice(2),
+    )
+  })
+
   it('hashes the example of the EIP', () => {
     // From https://eips.ethereum.org/assets/eip-712/Example.js, whose domain
     // has no salt.
@@ -615,5 +734,78 @@ describe('accounts', () => {
         value: new Uint8Array(),
       }),
     ).toThrow(UnexpectedResponseError)
+  })
+})
+
+describe('encodeProtoMsg', () => {
+  const amount = { denom: 'factory/x/gold', amount: '5' }
+  const params = { type: MsgMint, message: { sender: ADDRESS, amount } }
+
+  it('writes the JSON of the chain, which leaves defaults out of Amino', () => {
+    const msg = encodeProtoMsg({
+      ...params,
+      eip712V1FieldTypes: {},
+      aminoType: 'injective/tokenfactory/mint',
+    })
+
+    expect(msg.toProtoJson?.()).toEqual({
+      '@type': '/injective.tokenfactory.v1beta1.MsgMint',
+      sender: ADDRESS,
+      amount,
+      receiver: '',
+    })
+    expect(msg.toAmino?.()).toEqual({
+      type: 'injective/tokenfactory/mint',
+      value: { sender: ADDRESS, amount },
+    })
+    expect(() => assertEip712V1Support([msg])).not.toThrow()
+  })
+
+  it('writes empty bytes as null, like the chain', () => {
+    const toJson = (type: Parameters<typeof encodeProtoMsg>[0]) =>
+      encodeProtoMsg(type).toProtoJson?.()
+
+    expect(toJson({ type: SignDoc, message: { chainId: 'a' } })).toEqual({
+      '@type': '/cosmos.tx.v1beta1.SignDoc',
+      body_bytes: null,
+      auth_info_bytes: null,
+      chain_id: 'a',
+      account_number: '0',
+    })
+    expect(
+      toJson({
+        type: SignDoc,
+        message: { bodyBytes: new Uint8Array([1]) },
+      }),
+    ).toMatchObject({ body_bytes: 'AQ==' })
+  })
+
+  it('refuses to guess the JSON of a contract', () => {
+    const execute = encodeProtoMsg({
+      type: MsgExecuteContract,
+      aminoType: 'wasm/MsgExecuteContract',
+      message: { sender: ADDRESS, msg: utf8ToBytes('{"deposit":{}}') },
+    })
+
+    expect(execute.toProtoJson).toThrow('the JSON of a contract')
+    expect(execute.toAmino).toThrow('the JSON of a contract')
+    expect(MsgExecuteContract.fromBinary(execute.value)).toMatchObject({
+      sender: ADDRESS,
+    })
+  })
+
+  it('takes the JSON of messages that protobuf-ts can not write', () => {
+    const exec = {
+      type: MsgExec,
+      message: { grantee: ADDRESS, msgs: [{ typeUrl: '/x.Msg' }] },
+    }
+    const toProtoJson = () => ({ grantee: ADDRESS, msgs: [] })
+
+    expect(encodeProtoMsg(exec).toProtoJson).toThrow('Pass `toProtoJson`')
+    expect(encodeProtoMsg({ ...exec, toProtoJson }).toProtoJson?.()).toEqual({
+      '@type': '/cosmos.authz.v1beta1.MsgExec',
+      grantee: ADDRESS,
+      msgs: [],
+    })
   })
 })

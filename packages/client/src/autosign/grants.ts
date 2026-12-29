@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { normalizeAddress } from '../encoding/address.js'
-import { createAddressSchema } from '../actions/schemas.js'
-import { invalid, parseUserInput } from '../errors/index.js'
+import { invalid, validateInput } from '../errors/index.js'
+import { createAddressSchema } from '../encoding/addressSchema.js'
 import { prepareRevoke, listGranterGrants } from '../actions/authz/index.js'
 import { createContractMessageSchema } from '../actions/authz/contractMessage.js'
 import { createAuthorizationSchema } from '../actions/authz/encodeAuthorization.js'
@@ -9,10 +9,10 @@ import {
   createGrantDurationSchema,
   createRenewThresholdSchema,
 } from './schemas.js'
-import type { PrepareContext } from '../actions/context.js'
 import type {
   EncodedMsg,
   RequestOptions,
+  PrepareContext,
   InjectiveAddress,
   TransportContext,
 } from '../types/index.js'
@@ -247,7 +247,7 @@ const haveSameItems = (
   right.every((item) => left.includes(item))
 
 const toJsonTexts = ({ messages }: AcceptedMessagesFilter): string[] =>
-  parseUserInput(v.array(createContractMessageSchema()), messages)
+  validateInput(v.array(createContractMessageSchema()), messages)
 
 const matchesFilter = (
   live: DecodedContractGrantFilter,
@@ -376,7 +376,7 @@ export const diffGrants = (request: DiffGrantsRequest): GrantPlan => {
     sessionAddress,
     grantDurationSeconds,
     renewThresholdSeconds,
-  } = parseUserInput(createDiffRequestSchema(), request)
+  } = validateInput(createDiffRequestSchema(), request)
   const { required } = request
 
   assertOneGrantPerSlot('required', required, sessionAddress)
@@ -495,7 +495,7 @@ export const prepareRevokes = async (
   context: PrepareContext,
   request: PrepareRevokesRequest,
 ): Promise<EncodedMsg[]> => {
-  const { granter, sessionAddress } = parseUserInput(
+  const { granter, sessionAddress } = validateInput(
     createRevokesRequestSchema(),
     request,
   )

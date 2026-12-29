@@ -1,25 +1,29 @@
 import * as v from 'valibot'
 import { spotMarkets } from './marketCache.js'
-import { createAddressSchema } from '../schemas.js'
 import { resolveSender } from '../trading/parties.js'
 import { needsLookup } from '../trading/orderTicks.js'
 import { prepareOrderPlan } from '../trading/marketRefresh.js'
 import { planSpotOrder, createMarketOrderSchema } from './orders.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { encodeCreateSpotMarketOrder } from '../../encoding/exchange-messages.js'
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { SpotMarketOrderRequest } from './orders.js'
 import type { OrderPlan } from '../trading/marketRefresh.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 /** `price` is the worst one to accept. */
 export type PlaceSpotMarketOrderRequest = SpotMarketOrderRequest
@@ -41,6 +45,7 @@ export type PreparePlaceSpotMarketOrderError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
   | UnexpectedResponseError
 
 export const PreparePlaceSpotMarketOrderError = /* @__PURE__ */ makeErrorGuard(
@@ -49,6 +54,7 @@ export const PreparePlaceSpotMarketOrderError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 )
 
@@ -57,7 +63,7 @@ export const planMarketOrder = async (
   request: PreparePlaceSpotMarketOrderRequest,
   options?: RequestOptions,
 ): Promise<OrderPlan> => {
-  const { sender: from, ...order } = parseUserInput(
+  const { sender: from, ...order } = validateInput(
     createRequestSchema(),
     request,
   )

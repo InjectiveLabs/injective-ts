@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { basename } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
+import { checkDistConsumer } from './check-dist-consumer.mjs'
 
 const KIB = 1024
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url))
@@ -42,6 +43,7 @@ const CASES = [
         spot,
         wasm,
         authz,
+        signer,
         staking,
         feegrant,
         portfolio,
@@ -219,6 +221,10 @@ const PROBES = {
     'ValidationError',
     ({ fetchPortfolio }, client) => fetchPortfolio(client, {}),
   ],
+  './actions/signer': [
+    'ValidationError',
+    ({ signMessage }, client) => signMessage(client, {}),
+  ],
   './actions/spot': [
     'ValidationError',
     ({ fetchMarket }, client) => fetchMarket(client, {}),
@@ -236,6 +242,11 @@ const PROBES = {
     ({ fetchContractInfo }, client) => fetchContractInfo(client, {}),
   ],
   './autosign': ['ValidationError', ({ autosign }) => autosign({ grants: [] })],
+  './extension': [
+    'ValidationError',
+    ({ validateInput, createAddressSchema }) =>
+      validateInput(createAddressSchema(), 'invalid'),
+  ],
   './viem': ['SignerError', ({ fromViem }) => fromViem({})],
   './cosmos': ['SignerError', ({ fromOfflineSigner }) => fromOfflineSigner({})],
   './local': ['SignerError', ({ fromPrivateKey }) => fromPrivateKey('invalid')],
@@ -295,7 +306,7 @@ const checkExports = async () => {
   return messages.length === 0
 }
 
-const results = [await checkExports()]
+const results = [await checkExports(), await checkDistConsumer()]
 
 for (const input of CASES) {
   results.push(await checkBudget(input))

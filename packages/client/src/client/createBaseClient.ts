@@ -1,18 +1,14 @@
-import { invalid } from '../errors/index.js'
-import { createGrpcTransport } from '../transport/index.js'
-import { mainnet, CLIENT_PATCH, CLIENT_INTERNAL } from '../types/index.js'
-import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
+import { buildClient } from './buildClient.js'
+import { mainnet, CLIENT_INTERNAL } from '../types/index.js'
+import { createTransports, createUrlTransports } from './transports.js'
+import type { AnyClient } from './buildClient.js'
 import type { SequenceManager } from '../tx/sequence.js'
 import type { RequestHeaders } from '../transport/index.js'
 import type {
   Signer,
   FeeMode,
   BaseClient,
-  ClientPatch,
-  ClientContext,
   NetworkConfig,
-  ClientDecorator,
-  ClientInternals,
   ClientTransports,
   SigningBaseClient,
 } from '../types/index.js'
@@ -59,120 +55,6 @@ export type CreateSigningBaseClientOptions = CreateBaseClientOptions & {
 
 export type CreateReadOnlyBaseClientOptions = CreateBaseClientOptions & {
   readonly signer?: undefined
-}
-
-type BaseClientInternals = ClientInternals & {
-  readonly sequenceManager?: SequenceManager
-  readonly hasDefaultGrpc: boolean
-}
-
-type AnyClient = ClientContext & {
-  extend(decorator: ClientDecorator): AnyClient
-  withSigner(signer: Signer): AnyClient
-}
-
-const createTransports = (
-  { endpoints }: NetworkConfig,
-  { fetch, headers, timeout, transports: custom = {} }: CreateBaseClientOptions,
-): ClientTransports => {
-  const created: { -readonly [Name in keyof ClientTransports]?: RpcTransport } =
-    {}
-  const create = (url: string): RpcTransport =>
-    createGrpcTransport(url, { fetch, headers, timeout })
-
-  return {
-    get grpc() {
-      return (created.grpc ??= custom.grpc ?? create(endpoints.grpc))
-    },
-    get indexer() {
-      return (created.indexer ??= custom.indexer ?? create(endpoints.indexer))
-    },
-    get web3Gateway() {
-      return (created.web3Gateway ??=
-        custom.web3Gateway ??
-        (endpoints.web3Gateway ? create(endpoints.web3Gateway) : undefined))
-    },
-  }
-}
-
-const assertNoCollision = (client: AnyClient, scopes: object): void => {
-  const taken = Reflect.ownKeys(scopes).find((key) =>
-    Object.hasOwn(client, key),
-  )
-
-  if (taken !== undefined) {
-    const path = String(taken)
-
-    throw invalid(path, `The client already has a property named "${path}"`)
-  }
-}
-
-const attachHiddenInternals = (
-  target: AnyClient,
-  internals: BaseClientInternals,
-): AnyClient =>
-  Object.defineProperty(target, CLIENT_INTERNAL, {
-    value: internals,
-    enumerable: false,
-  })
-
-const buildClient = (
-  internals: BaseClientInternals,
-  scopes: object = {},
-): AnyClient => {
-  const client: AnyClient = {
-    ...scopes,
-    extend: (decorator: ClientDecorator) => {
-      const { [CLIENT_PATCH]: patch, ...added } = decorator(client)
-
-      assertNoCollision(client, added)
-
-      const base = applyPatch(internals, scopes, patch)
-
-      return buildClient(
-        { ...base.internals, decorators: [...internals.decorators, decorator] },
-        { ...base.scopes, ...added },
-      )
-    },
-    withSigner: (signer: Signer) => {
-      if (!signer) {
-        throw invalid('signer', 'A signer is required')
-      }
-
-      return replayDecorators(
-        { ...internals, signer, txRouter: undefined },
-        internals.decorators,
-      )
-    },
-  } as AnyClient
-
-  return attachHiddenInternals(client, internals)
-}
-
-const replayDecorators = (
-  internals: BaseClientInternals,
-  decorators: readonly ClientDecorator[],
-): AnyClient =>
-  decorators.reduce<AnyClient>(
-    (next, decorator) => next.extend(decorator),
-    buildClient({ ...internals, decorators: [] }),
-  )
-
-const applyPatch = (
-  internals: BaseClientInternals,
-  scopes: object,
-  patch: ClientPatch[typeof CLIENT_PATCH],
-): { readonly internals: BaseClientInternals; readonly scopes: object } => {
-  if (!patch) {
-    return { internals, scopes }
-  }
-
-  const patched = { ...internals, ...patch }
-
-  return {
-    internals: patched,
-    scopes: replayDecorators(patched, internals.decorators),
-  }
 }
 
 /**
@@ -251,9 +133,11 @@ export function createBaseClient(
     retries,
     timeout,
     sequenceManager,
-    decorators: [],
+    extensions: [],
     hasDefaultGrpc: !options.transports?.grpc,
+    hasDefaultGateway: !options.transports?.web3Gateway,
     transports: createTransports(network, options),
+    connectTo: createUrlTransports(options),
   })
 }
 
@@ -267,7 +151,7 @@ export function createBaseClient(
  * }
  * ```
  */
-export const isSigningClient = <Read extends object, Write extends Read>(
+export const isSigningClient = <Read extends object, Write extends object>(
   client: BaseClient<Read, Write> | SigningBaseClient<Read, Write>,
 ): client is SigningBaseClient<Read, Write> =>
   client[CLIENT_INTERNAL].signer !== undefined

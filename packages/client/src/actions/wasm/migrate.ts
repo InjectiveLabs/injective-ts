@@ -1,11 +1,13 @@
-import { rejectRole } from '../context.js'
+import { rejectRole } from '../rejectRole.js'
 import { assertTxOptions } from '../schemas.js'
 import { prepareMigrate } from './prepareMigrate.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxContext } from '../../tx/index.js'
 import type { MigrateRequest } from './prepareMigrate.js'
 import type {
+  TxResult,
   TxReceipt,
+  StrictTxOptions,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
@@ -48,11 +50,11 @@ export function migrate(
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
-export function migrate(
+export function migrate<Options extends StrictTxOptions<Options>>(
   context: TxContext,
   request: MigrateRequest,
-  options?: ExecuteTxOptions,
-): Promise<TxReceipt | BroadcastHandle>
+  options?: Options,
+): Promise<TxResult<Options>>
 export async function migrate(
   context: TxContext,
   request: MigrateRequest,

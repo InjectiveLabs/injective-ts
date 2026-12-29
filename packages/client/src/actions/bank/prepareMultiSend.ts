@@ -1,20 +1,24 @@
 import * as v from 'valibot'
 import { MsgMultiSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { mergeCoins, resolveCoins, createCoinSchema } from './coins.js'
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { CoinRequest } from './coins.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmos.bank.v1beta1.MsgMultiSend'
 
@@ -57,6 +61,7 @@ export type PrepareMultiSendError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareMultiSendError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -64,6 +69,7 @@ export const PrepareMultiSendError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -88,7 +94,7 @@ export const prepareMultiSend = async (
   request: PrepareMultiSendRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { from, outputs } = parseUserInput(createRequestSchema(), request)
+  const { from, outputs } = validateInput(createRequestSchema(), request)
   const sender =
     from ?? (await resolveSignerAddress(context, 'from', options?.signal))
   const recipients = await Promise.all(

@@ -1,15 +1,17 @@
 import { keccak_256 } from '@noble/hashes/sha3'
-import { secp256k1 } from '@noble/curves/secp256k1'
 import { concatBytes, utf8ToBytes } from '@noble/hashes/utils'
 import { hexToBytes } from './hex.js'
-import { toAminoMsg } from './amino.js'
+import { isRecord } from './isRecord.js'
+import { toAminoMsgs } from './amino.js'
 import { stringifyGoJson } from './json.js'
-import { invalid, SignerError } from '../errors/index.js'
+import { invalid } from '../errors/index.js'
+import { recoverPubKey } from './signature.js'
 import type { ValidationError } from '../errors/index.js'
 import type {
   Hex,
   TxFee,
   AminoMsg,
+  TypedData,
   EncodedMsg,
   Eip712Types,
   InjectiveTypedData,
@@ -89,27 +91,27 @@ const stringifyContext = ({
 
 export const toProtoJsonMsg = (
   msg: EncodedMsg,
-  index: number,
+  path = '',
 ): Record<string, unknown> => {
   if (!msg.toProtoJson) {
-    throw invalid(`msgs.${index}`, `${msg.typeUrl} has no proto JSON encoding`)
+    throw invalid(path, `${msg.typeUrl} has no proto JSON encoding`)
   }
 
   // The chain writes `@type` first, wherever `toProtoJson` puts it.
   return { '@type': msg.typeUrl, ...msg.toProtoJson() }
 }
 
+export const toProtoJsonMsgs = (
+  msgs: readonly EncodedMsg[],
+): Record<string, unknown>[] =>
+  msgs.map((msg, index) => toProtoJsonMsg(msg, `msgs.${index}`))
+
 export const stringifyV2Msgs = (msgs: readonly EncodedMsg[]): string =>
-  stringifyGoJson(msgs.map(toProtoJsonMsg))
+  stringifyGoJson(toProtoJsonMsgs(msgs))
 
-export type Eip712V2Message = {
-  readonly context: string
-  readonly msgs: string
-}
-
-export const wrapV2Message = (
-  { msgs, context }: Eip712V2Message,
-  typedDataChainId: number,
+/** Builds the payload of `SIGN_MODE_EIP712_V2`. Supports every message. */
+export const buildEip712V2TypedData = (
+  params: Eip712TxParams,
 ): InjectiveTypedData => ({
   types: {
     EIP712Domain: domainTypes('address'),
@@ -121,23 +123,14 @@ export const wrapV2Message = (
   primaryType: 'Tx',
   domain: {
     ...DOMAIN,
-    chainId: typedDataChainId,
+    chainId: params.typedDataChainId,
     verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC',
   },
-  message: { context, msgs },
+  message: {
+    context: stringifyContext(params),
+    msgs: stringifyV2Msgs(params.msgs),
+  },
 })
-
-/** Builds the payload of `SIGN_MODE_EIP712_V2`. Supports every message. */
-export const buildEip712V2TypedData = (
-  params: Eip712TxParams,
-): InjectiveTypedData =>
-  wrapV2Message(
-    { context: stringifyContext(params), msgs: stringifyV2Msgs(params.msgs) },
-    params.typedDataChainId,
-  )
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const toPascalCase = (name: string): string =>
   name
@@ -257,15 +250,12 @@ export const buildEip712V1TypedData = ({
   timeoutHeight = 0n,
 }: Eip712V1TxParams): InjectiveTypedData => {
   if (fee.granter) {
-    throw invalid(
-      'fee.granter',
-      'EIP-712 V1 does not support a fee granter. Use V2',
-    )
+    throw invalid('fee.granter', 'EIP-712 does not support a fee granter')
   }
 
   assertEip712V1Support(msgs)
 
-  const aminoMsgs = msgs.map(toAminoMsg)
+  const aminoMsgs = toAminoMsgs(msgs)
 
   return {
     types: {
@@ -316,6 +306,7 @@ export const buildEip712V1TypedData = ({
   }
 }
 
+const DOMAIN_TYPE = 'EIP712Domain'
 const ARRAY_TYPE = /^(.+)\[(\d*)\]$/
 
 const elementType = (type: string): string => type.replace(/(\[\d*\])+$/, '')
@@ -519,25 +510,17 @@ export const hashTypedData = ({
   domain,
   message,
   primaryType,
-}: InjectiveTypedData): Uint8Array =>
+}: TypedData): Uint8Array =>
   keccak_256(
     concatBytes(
       new Uint8Array([0x19, 0x01]),
-      hashStruct('EIP712Domain', domain, types, 'domain'),
-      hashStruct(primaryType, message, types, 'message'),
+      hashStruct(DOMAIN_TYPE, domain, types, 'domain'),
+      // A payload of only a domain has no message.
+      ...(primaryType === DOMAIN_TYPE
+        ? []
+        : [hashStruct(primaryType, message, types, 'message')]),
     ),
   )
-
-/** Wallets return 27 or 28, but the chain only recovers from 0 or 1. */
-export const toRecoveryId = (v: number): 0 | 1 => {
-  const recovery = v >= 27 ? v - 27 : v
-
-  if (recovery !== 0 && recovery !== 1) {
-    throw new SignerError(`Invalid signature recovery id: ${v}`)
-  }
-
-  return recovery
-}
 
 /**
  * Recovers the compressed public key of whoever signed the typed data. Always
@@ -545,25 +528,6 @@ export const toRecoveryId = (v: number): 0 | 1 => {
  * to some other key instead of failing.
  */
 export const recoverTypedDataPubKey = (
-  typedData: InjectiveTypedData,
+  typedData: TypedData,
   signature: Hex | string,
-): Uint8Array => {
-  const digest = hashTypedData(typedData)
-  const bytes = hexToBytes(signature)
-  const v = bytes[64]
-
-  if (bytes.length !== 65 || v === undefined) {
-    throw new SignerError('Expected a 65-byte signature')
-  }
-
-  const recovery = toRecoveryId(v)
-
-  try {
-    return secp256k1.Signature.fromCompact(bytes.slice(0, 64))
-      .addRecoveryBit(recovery)
-      .recoverPublicKey(digest)
-      .toRawBytes(true)
-  } catch (error) {
-    throw new SignerError('The signature is invalid', { cause: error })
-  }
-}
+): Uint8Array => recoverPubKey(hashTypedData(typedData), signature)

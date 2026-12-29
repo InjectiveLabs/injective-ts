@@ -11,8 +11,8 @@ import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   isNotFound,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -58,7 +58,7 @@ export const fetchOrderbook = async (
   request: FetchSpotOrderbookRequest,
   options?: RequestOptions,
 ): Promise<SpotOrderbook> => {
-  const input = parseUserInput(createOrderbookRequestSchema(), request)
+  const input = validateInput(createOrderbookRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveSpotExchangeRPCClient(
     internals.transports.indexer,

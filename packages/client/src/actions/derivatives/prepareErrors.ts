@@ -5,6 +5,7 @@ import {
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
 
@@ -14,6 +15,7 @@ export type PrepareOrderError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
   | UnexpectedResponseError
 
 export const PrepareOrderError = /* @__PURE__ */ makeErrorGuard(
@@ -22,6 +24,7 @@ export const PrepareOrderError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
   UnexpectedResponseError,
 )
 
@@ -30,10 +33,12 @@ export type PrepareOffchainError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareOffchainError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )

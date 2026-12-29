@@ -13,17 +13,25 @@ export type StreamHandler = (
 class StatusError extends Error {
   readonly status: number
 
-  constructor(status: number) {
-    super('failed')
+  constructor(
+    status: number,
+    message: string,
+    readonly headers: Record<string, string>,
+  ) {
+    super(message)
 
     this.status = status
   }
 }
 
 export const fail =
-  (status: number): RpcHandler =>
+  (
+    status: number,
+    message = 'failed',
+    headers: Record<string, string> = {},
+  ): RpcHandler =>
   () => {
-    throw new StatusError(status)
+    throw new StatusError(status, message, headers)
   }
 
 const HEADERS = { 'content-type': 'application/grpc-web+proto' }
@@ -35,6 +43,17 @@ const frame = (type: number, data: Uint8Array): Buffer => {
   header.writeUInt32BE(data.length, 1)
 
   return Buffer.concat([header, data])
+}
+
+export const invalidateText = (encoded: Uint8Array): Uint8Array => {
+  const bytes = Buffer.from(encoded)
+  const start = bytes.indexOf('@@@@')
+
+  if (start < 0) {
+    throw new Error('Expected a text with @@@@')
+  }
+
+  return new Uint8Array(bytes.fill(0xff, start, start + 4))
 }
 
 const readRequest = (type: IMessageType<object>, body: string): object =>
@@ -68,8 +87,12 @@ export const createGrpcWebFetch = ({
     }
 
     const { I, O } = method
+    const message = await handler(readRequest(I, body))
 
-    return frame(0, O.toBinary(O.create(await handler(readRequest(I, body)))))
+    return frame(
+      0,
+      message instanceof Uint8Array ? message : O.toBinary(O.create(message)),
+    )
   }
 
   const openStream = (
@@ -125,7 +148,8 @@ export const createGrpcWebFetch = ({
       return new Response(null, {
         headers: {
           ...HEADERS,
-          'grpc-message': error.message,
+          ...error.headers,
+          'grpc-message': encodeURIComponent(error.message),
           'grpc-status': String(error.status),
         },
       })

@@ -14,8 +14,10 @@ import {
   MsgCreateDerivativeLimitOrder,
   MsgCreateDerivativeMarketOrder,
 } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
+import { encodeProtoMsg } from './encodeProtoMsg.js'
+import { toProtoJsonFields } from './toProtoJsonFields.js'
 import { toV2DecWire, toV2DecProtoJson } from './trading.js'
-import type { JsonValue, MessageType } from '@protobuf-ts/runtime'
+import type { MessageType } from '@protobuf-ts/runtime'
 import type { OrderData } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
 import type {
   OrderInfo,
@@ -125,47 +127,24 @@ type EncodeParams<Message extends object> = {
   readonly eip712V1FieldTypes?: Readonly<Record<string, string>>
 }
 
-const toJsonFields = (json: JsonValue): Record<string, unknown> =>
-  json as Record<string, unknown>
-
 const toDecProtoJson = (human: string): string =>
   toV2DecProtoJson(toV2DecWire(human))
 
 const encodeExchangeMsg = <Message extends object>({
   type,
   toMessage,
-  eip712V1FieldTypes,
   eip712V1UnsupportedReason,
-}: EncodeParams<Message>): EncodedMsg => {
-  const typeUrl = `/${type.typeName}`
-
-  return {
-    typeUrl,
-    value: type.toBinary(toMessage(toV2DecWire)),
-    toProtoJson: () => ({
-      '@type': typeUrl,
-      ...toJsonFields(
-        type.toJson(toMessage(toDecProtoJson), {
-          useProtoFieldName: true,
-          emitDefaultValues: true,
-        }),
-      ),
-    }),
-    toAmino: () => ({
-      type: type.typeName.replace(PROTO_PACKAGE, AMINO_PREFIX),
-      value: toJsonFields(
-        type.toJson(toMessage(toV2DecWire), {
-          enumAsInteger: true,
-          useProtoFieldName: true,
-        }),
-      ),
-    }),
-    ...(eip712V1FieldTypes !== undefined && { eip712V1FieldTypes }),
-    ...(eip712V1UnsupportedReason !== undefined && {
-      eip712V1UnsupportedReason,
-    }),
-  }
-}
+  eip712V1FieldTypes = {},
+}: EncodeParams<Message>): EncodedMsg => ({
+  ...encodeProtoMsg({
+    type,
+    eip712V1FieldTypes,
+    message: toMessage(toV2DecWire),
+    toProtoJson: () => toProtoJsonFields(type, toMessage(toDecProtoJson)),
+    aminoType: type.typeName.replace(PROTO_PACKAGE, AMINO_PREFIX),
+  }),
+  ...(eip712V1UnsupportedReason !== undefined && { eip712V1UnsupportedReason }),
+})
 
 const toOrderInfo = (
   {

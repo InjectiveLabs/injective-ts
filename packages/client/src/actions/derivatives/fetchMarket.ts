@@ -2,9 +2,9 @@ import * as v from 'valibot'
 import { MarketRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toDerivativeMarket } from './normalize.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { DerivativesReadError } from './readErrors.js'
-import { parseUserInput } from '../../errors/index.js'
 import { createMarketIdSchema } from '../trading/schemas.js'
 import { isUnknownMarket } from '../trading/isUnknownMarket.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
@@ -40,7 +40,7 @@ export const fetchMarket = async (
   request: FetchDerivativeMarketRequest,
   options?: RequestOptions,
 ): Promise<DerivativeMarket | undefined> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveDerivativeExchangeRPCClient(
     internals.transports.indexer,

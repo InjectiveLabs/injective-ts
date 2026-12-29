@@ -3,9 +3,10 @@ import { assertTxOptions } from '../schemas.js'
 import { broadcastRawTransaction } from '../../tx/index.js'
 import {
   ChainError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
+  MempoolFullError,
   GrpcTransportError,
   SequenceMismatchError,
   AmbiguousBroadcastError,
@@ -33,6 +34,7 @@ const createRequestSchema = () =>
 export type BroadcastRawError =
   | ChainError
   | ValidationError
+  | MempoolFullError
   | GrpcTransportError
   | SequenceMismatchError
   | AmbiguousBroadcastError
@@ -40,6 +42,7 @@ export type BroadcastRawError =
 export const BroadcastRawError = /* @__PURE__ */ makeErrorGuard(
   ChainError,
   ValidationError,
+  MempoolFullError,
   GrpcTransportError,
   SequenceMismatchError,
   AmbiguousBroadcastError,
@@ -82,7 +85,7 @@ export async function broadcastRaw(
   request: BroadcastRawRequest,
   options?: BroadcastRawOptions,
 ): Promise<TxReceipt | BroadcastHandle> {
-  const { txBytes } = parseUserInput(createRequestSchema(), request)
+  const { txBytes } = validateInput(createRequestSchema(), request)
 
   assertTxOptions(options)
 

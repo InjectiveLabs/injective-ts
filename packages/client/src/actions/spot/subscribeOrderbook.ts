@@ -10,8 +10,8 @@ import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import {
   StreamError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -69,7 +69,7 @@ export const subscribeOrderbook = (
 ): Subscription<SpotOrderbook> => {
   assertSubscribeOptions(options)
 
-  const { depth, marketId } = parseUserInput(
+  const { depth, marketId } = validateInput(
     createOrderbookRequestSchema(),
     request,
   )

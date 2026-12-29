@@ -1,11 +1,12 @@
-import { it, vi, expect, describe } from 'vitest'
 import { utf8ToBytes } from '@noble/hashes/utils'
 import { secp256k1 } from '@noble/curves/secp256k1'
+import { it, vi, expect, describe, afterEach } from 'vitest'
 import { RpcError, UnaryCall } from '@protobuf-ts/runtime-rpc'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
 import { EthAccount } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/account_pb'
 import { Service as TxService } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb'
+import { BroadcastCosmosTxResponse } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_exchange_rpc_pb'
 import {
   TxRaw,
   TxBody,
@@ -13,6 +14,7 @@ import {
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
 import { ExtensionOptionsWeb3Tx } from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/tx_ext_pb'
 import { Service as BlockService } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/tendermint/v1beta1/query_pb'
+import { invalidateText } from '../client/testing.js'
 import { ETH_ACCOUNT_TYPE_URL } from '../encoding/tx.js'
 import { forkNetwork, CLIENT_INTERNAL } from '../types/index.js'
 import {
@@ -26,11 +28,14 @@ import {
   ChainError,
   SignerError,
   TimeoutError,
+  FeeGrantError,
   TransportError,
   ValidationError,
+  WrongChainError,
   UserRejectedError,
   GrpcTransportError,
   HttpTransportError,
+  AccountMismatchError,
   SequenceMismatchError,
   AmbiguousBroadcastError,
   AutosignIneligibleError,
@@ -61,12 +66,15 @@ import type {
   FeeMode,
   TxRouter,
   RoutedTx,
+  TypedData,
   EncodedMsg,
   StdSignDoc,
   DigestSigner,
   Eip712Signer,
   SignDocBytes,
   TxStatusEvent,
+  FeeGrantFeeMode,
+  ExecuteTxOptions,
   CosmosAminoSigner,
   CosmosDirectSigner,
   InjectiveTypedData,
@@ -124,17 +132,17 @@ const account = { address: USER.address, pubKey: USER.pubKey }
 const signDocDigest = (signDoc: SignDocBytes) =>
   computeDirectSignDigest(buildSignDoc(signDoc))
 
-const directSigner = (): CosmosDirectSigner => ({
+const directSigner = (key = USER): CosmosDirectSigner => ({
   type: 'cosmos-direct',
-  getAccount: async () => account,
+  getAccount: async () => ({ address: key.address, pubKey: key.pubKey }),
   signDirect: vi.fn(async (_address: string, signed: SignDocBytes) => ({
     signed,
-    signature: USER.sign(signDocDigest(signed)),
+    signature: key.sign(signDocDigest(signed)),
   })),
 })
 
 const eip712Signer = (overrides: Partial<Eip712Signer> = {}) => {
-  const signed: InjectiveTypedData[] = []
+  const signed: TypedData[] = []
   const signer: Eip712Signer = {
     type: 'eip712',
     getAddress: async () => injectiveToEth(USER.address),
@@ -203,9 +211,14 @@ const createTransport = (handlers: Record<string, Handler>) => {
           throw new RpcError(`Unexpected call: ${method.name}`, 'UNIMPLEMENTED')
         }
 
-        const response = generated.O.create((await handler(request)) as object)
+        const response = (await handler(request)) as object
 
-        return method.O.fromBinary(generated.O.toBinary(response))
+        return method.O.fromBinary(
+          response instanceof Uint8Array
+            ? response
+            : generated.O.toBinary(generated.O.create(response)),
+          options.binaryOptions,
+        )
       }
 
       return new UnaryCall(
@@ -417,7 +430,6 @@ const createContext = (
   [CLIENT_INTERNAL]: {
     signer,
     network: NETWORK,
-    decorators: [],
     feeMode: { type: 'direct' },
     transports: {
       grpc: chain.transport,
@@ -437,6 +449,10 @@ const catchError = (promise: Promise<unknown>): Promise<any> =>
     () => expect.unreachable('Expected a rejection'),
     (error) => error,
   )
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('executeTransaction', () => {
   it('signs, sends and waits until the transaction is in a block', async () => {
@@ -580,6 +596,49 @@ describe('executeTransaction', () => {
     expect(chain.count('BroadcastTx')).toBe(2)
   })
 
+  it.each([
+    [
+      'the caller aborts',
+      (_chain: Chain, controller: AbortController) => controller.abort(),
+    ],
+    [
+      'the account can not be read',
+      (chain: Chain) => {
+        chain.handlers.Account = () => {
+          throw new RpcError('down', 'INVALID_ARGUMENT')
+        }
+      },
+    ],
+  ])(
+    'keeps the rejection of the sequence when %s after it',
+    async (_name, interrupt) => {
+      const chain = createChain()
+      const controller = new AbortController()
+
+      chain.handlers.BroadcastTx = () => {
+        interrupt(chain, controller)
+
+        return {
+          txResponse: {
+            code: 32,
+            codespace: 'sdk',
+            rawLog: 'account sequence mismatch, expected 6, got 5',
+          },
+        }
+      }
+
+      const error = await catchError(
+        executeTransaction(createContext(chain, directSigner()), MSGS, {
+          ...FIXED,
+          signal: controller.signal,
+        }),
+      )
+
+      expect(error).toBeInstanceOf(SequenceMismatchError)
+      expect(chain.count('BroadcastTx')).toBe(1)
+    },
+  )
+
   it.each(['UNAVAILABLE', 'DEADLINE_EXCEEDED', 'CANCELLED', 'INTERNAL'])(
     'does not send again when the response is lost (%s)',
     async (code) => {
@@ -694,7 +753,9 @@ describe('executeTransaction', () => {
     expect(error).toMatchObject({ code: 19, codespace: 'exchange' })
   })
 
-  it('resolves the timeout height when it is its turn', async () => {
+  it('resolves an outdated timeout height again when it is its turn', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+
     let height = HEIGHT
     const chain = createChain({
       GetLatestBlock: () => ({ sdkBlock: { header: { height } } }),
@@ -718,6 +779,7 @@ describe('executeTransaction', () => {
     const queued = executeTransaction(context, MSGS, options)
 
     height += 100n
+    vi.setSystemTime(Date.now() + 10_000)
     controller.abort()
     await Promise.all([blocking, queued])
 
@@ -745,10 +807,54 @@ describe('executeTransaction', () => {
     chain.user.pending = 9n
     await executeTransaction(createContext(chain, directSigner()), MSGS, {
       gas: FIXED.gas,
+      timeoutBlocks: 5,
     })
 
     expect(chain.count('BroadcastTx')).toBe(2)
-    expect(chain.accepted[0]!.body.timeoutHeight).toBe(HEIGHT + 61n)
+    expect(chain.accepted[0]!.body.timeoutHeight).toBe(HEIGHT + 6n)
+  })
+
+  it('reuses the height and the gas price for 10 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+
+    const chain = createChain()
+    const context = createContext(chain, directSigner())
+    const send = (options?: ExecuteTxOptions) =>
+      executeTransaction(context, MSGS, { ...options, confirm: 'broadcast' })
+    const count = () => [
+      chain.count('GetLatestBlock'),
+      chain.count('GetEipBaseFee'),
+    ]
+
+    await send()
+    await send()
+    expect(count()).toEqual([1, 1])
+
+    await send({ timeoutBlocks: 5 })
+    expect(count()).toEqual([2, 1])
+
+    vi.setSystemTime(Date.now() + 10_000)
+    await send()
+    expect(count()).toEqual([3, 2])
+  })
+
+  it('fetches the gas price again after the node found it too low', async () => {
+    const chain = createChain()
+    const context = createContext(chain, directSigner())
+    const { BroadcastTx } = chain.handlers
+    const send = () =>
+      executeTransaction(context, MSGS, { confirm: 'broadcast' })
+
+    chain.handlers.BroadcastTx = () => ({
+      txResponse: { code: 13, codespace: 'sdk', rawLog: 'insufficient fee' },
+    })
+    expect(await catchError(send())).toMatchObject({ code: 13 })
+    expect(chain.count('BroadcastTx')).toBe(1)
+
+    chain.handlers.BroadcastTx = BroadcastTx!
+    await send()
+    await send()
+    expect(chain.count('GetEipBaseFee')).toBe(2)
   })
 
   it('leaves the line as soon as it is aborted', async () => {
@@ -1001,33 +1107,112 @@ describe('signers', () => {
     expect(keys[1]?.publicKey).toEqual(encodePubKeyAny(USER.pubKey))
   })
 
+  it.each([1337, 11155111])(
+    'signs for the chain of the wallet (%i)',
+    async (chainId) => {
+      const chain = createChain()
+      const { signer, signed } = eip712Signer({
+        getChainId: async () => chainId,
+      })
+
+      await executeTransaction(createContext(chain, signer), MSGS, FIXED)
+
+      expect(signed[0]?.domain.chainId).toBe(chainId)
+      expect(chain.accepted[0]!.extension?.typedDataChainID).toBe(
+        BigInt(chainId),
+      )
+    },
+  )
+
+  it.each<FeeMode>([{ type: 'direct' }, { type: 'feeDelegation' }])(
+    'asks for nothing on a chain that it can not sign for, with $type fees',
+    async (feeMode) => {
+      const chain = createChain()
+      const gateway = createTransport({})
+      const { signer, signed } = eip712Signer({ getChainId: async () => 1 })
+      const error = await catchError(
+        executeTransaction(
+          createContext(chain, signer, gateway.transport),
+          MSGS,
+          { ...FIXED, feeMode },
+        ),
+      )
+
+      expect(error).toBeInstanceOf(WrongChainError)
+      expect(error).toMatchObject({
+        name: 'WrongChainError',
+        walletChainId: 1,
+        supportedChainIds: [1337, 11155111],
+      })
+      expect(signed).toEqual([])
+      expect(chain.calls).toEqual([])
+      expect(gateway.calls).toEqual([])
+    },
+  )
+
   it.each([
-    [1337, 1337],
-    [11155111, 11155111],
-    [1, 11155111],
-  ])('signs for the chain of the wallet (%i)', async (chainId, expected) => {
+    ['a known key', { getPubKey: async () => USER.pubKey }],
+    ['an unknown key', {}],
+  ])(
+    'rejects an EIP-712 signature of another account, with %s',
+    async (_, overrides) => {
+      const chain = createChain()
+      const { signer } = eip712Signer({
+        ...overrides,
+        signTypedData: async (typedData) =>
+          bytesToHex(PAYER.signRecoverable(hashTypedData(typedData))),
+      })
+      const error = await catchError(
+        executeTransaction(createContext(chain, signer), MSGS, FIXED),
+      )
+
+      expect(error).toBeInstanceOf(AccountMismatchError)
+      expect(error).toMatchObject({
+        name: 'AccountMismatchError',
+        actualAddress: PAYER.address,
+        expectedAddress: USER.address,
+      })
+      expect(chain.count('BroadcastTx')).toBe(0)
+    },
+  )
+
+  it('does not sign when the wallet has the key of another account', async () => {
     const chain = createChain()
-    const { signer, signed } = eip712Signer({ getChainId: async () => chainId })
-
-    await executeTransaction(createContext(chain, signer), MSGS, FIXED)
-
-    expect(signed[0]?.domain.chainId).toBe(expected)
-    expect(chain.accepted[0]!.extension?.typedDataChainID).toBe(
-      BigInt(expected),
+    const { signer, signed } = eip712Signer({
+      getPubKey: async () => PAYER.pubKey,
+    })
+    const error = await catchError(
+      executeTransaction(createContext(chain, signer), MSGS, FIXED),
     )
+
+    expect(error).toMatchObject({
+      name: 'AccountMismatchError',
+      actualAddress: PAYER.address,
+      expectedAddress: USER.address,
+    })
+    expect(signed).toEqual([])
+    expect(chain.calls).toEqual([])
   })
 
-  it('rejects an EIP-712 signature of another account', async () => {
+  it('broadcasts the same signature for a recovery id of 0 or 1', async () => {
     const chain = createChain()
-    const { signer } = eip712Signer({
+    const { signer, signed } = eip712Signer()
+    const ledger: Eip712Signer = {
+      ...signer,
       signTypedData: async (typedData) =>
-        bytesToHex(PAYER.signRecoverable(hashTypedData(typedData))),
-    })
+        bytesToHex(
+          withRecoveryId(
+            hexToBytes(await signer.signTypedData(typedData)),
+            (v) => v - 27,
+          ),
+        ),
+    }
 
-    await expect(
-      executeTransaction(createContext(chain, signer), MSGS, FIXED),
-    ).rejects.toThrow(SignerError)
-    expect(chain.count('BroadcastTx')).toBe(0)
+    await executeTransaction(createContext(chain, ledger), MSGS, FIXED)
+
+    expect(chain.accepted[0]!.signatures[0]).toEqual(
+      USER.signRecoverable(hashTypedData(signed[0]!)),
+    )
   })
 
   it('supports EIP-712 V1', async () => {
@@ -1141,6 +1326,7 @@ describe('the transaction router', () => {
     expect(txRouter).toHaveBeenCalledExactlyOnceWith({
       options,
       msgs: MSGS,
+      isSimulation: true,
       context: unrouted,
     })
     expect(gasLimit).toBe(GAS_USED)
@@ -1265,97 +1451,713 @@ describe('fee grants', () => {
 
   it('uses the given granter', async () => {
     const chain = createChain()
-    const { signer, signed } = eip712Signer()
     const feeMode = { type: 'feeGrant', granter: GRANTER.address } as const
 
-    await executeTransaction(createContext(chain, signer), MSGS, {
+    await executeTransaction(createContext(chain, directSigner()), MSGS, {
       ...FIXED,
       feeMode,
     })
 
     expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
-    expect(signed[0]?.message.context).not.toContain('granter')
   })
 
-  it('has an allowance created when there is no granter', async () => {
-    const chain = createChain()
-    let isReady = false
-    const gateway = createTransport({
-      PrepareTxPrerequisites: () => {
-        const response = isReady
-          ? { feeGrant: { granterAddress: GRANTER.address } }
-          : { retryAfterMs: 1n }
+  describe('without a granter', () => {
+    const FEE = 200_000n
+    const REJECTIONS = [
+      ['sdk', 5],
+      ['sdk', 38],
+      ['feegrant', 2],
+      ['feegrant', 3],
+      ['feegrant', 7],
+    ] as const
 
-        isReady = true
-
-        return response
+    const execMsg = (): EncodedMsg => ({
+      value: new Uint8Array(),
+      typeUrl: '/cosmos.authz.v1beta1.MsgExec',
+    })
+    const grantOf = (overrides: object = {}) => ({
+      feeGrant: {
+        revision: 'a',
+        granterAddress: GRANTER.address,
+        granteeAddress: USER.address,
+        expiresAtMs: String(Date.now() + 3_600_000),
+        allowedMessages: ['/cosmos.authz.v1beta1.MsgExec'],
+        ...overrides,
       },
     })
+    const limitedTo = (amount: bigint) => ({
+      spendLimit: { denom: 'inj', amount: amount.toString() },
+    })
 
-    await executeTransaction(
-      createContext(chain, directSigner(), gateway.transport),
-      MSGS,
-      { ...FIXED, feeMode: { type: 'feeGrant' } },
+    const createSponsored = ({
+      signer = directSigner(),
+      chain = createChain(),
+      isSession = false,
+    }: {
+      readonly chain?: Chain
+      readonly signer?: Signer
+      readonly isSession?: boolean
+    } = {}) => {
+      const answer = { current: grantOf() as object }
+      const gateway = createTransport({
+        PrepareTxPrerequisites: () => ({
+          schemaVersion: '1',
+          ...answer.current,
+        }),
+        GetFeePayer: () => ({
+          feePayerPubKey: { key: bytesToHex(PAYER.pubKey) },
+        }),
+        BroadcastCosmosTx: () => ({ txHash: 'ab'.repeat(32) }),
+      })
+      const { [CLIENT_INTERNAL]: internals } = createContext(
+        chain,
+        signer,
+        gateway.transport,
+      )
+      const context: TxContext = {
+        [CLIENT_INTERNAL]: {
+          ...internals,
+          txRouter: async (route) => ({ ...route, isSession }),
+        },
+      }
+      const send = (
+        feeMode: Partial<FeeGrantFeeMode> = {},
+        options: ExecuteTxOptions = FIXED,
+        msgs = [execMsg()],
+      ) =>
+        executeTransaction(context, msgs, {
+          ...options,
+          confirm: 'broadcast',
+          feeMode: { type: 'feeGrant', ...feeMode },
+        })
+
+      return {
+        send,
+        chain,
+        answer,
+        gateway,
+        context,
+        asked: () => gateway.count('PrepareTxPrerequisites'),
+        delegated: () => gateway.count('BroadcastCosmosTx'),
+        failGateway: () => {
+          gateway.handlers.PrepareTxPrerequisites = () => {
+            throw new RpcError('down', 'INVALID_ARGUMENT')
+          }
+        },
+        rejectNext: (codespace: string, code: number) => {
+          const { BroadcastTx } = chain.handlers
+
+          chain.handlers.BroadcastTx = ({ txBytes }) => {
+            chain.handlers.BroadcastTx = BroadcastTx!
+
+            return {
+              txResponse: {
+                code,
+                codespace,
+                rawLog: 'rejected',
+                txhash: computeTxHash(txBytes),
+              },
+            }
+          }
+        },
+      }
+    }
+
+    it('waits until the gateway created one', async () => {
+      const { send, chain, answer, gateway } = createSponsored()
+
+      answer.current = { retryAfterMs: 50n }
+
+      const sending = send()
+
+      await vi.waitFor(() =>
+        expect(gateway.count('PrepareTxPrerequisites')).toBe(1),
+      )
+      answer.current = grantOf()
+      await sending
+
+      expect(gateway.count('PrepareTxPrerequisites')).toBe(2)
+      expect(gateway.find('PrepareTxPrerequisites')).toMatchObject({
+        schemaVersion: '1',
+        requestFeeGrant: true,
+        address: USER.address,
+        chainId: NETWORK.chainId,
+      })
+      expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
+    })
+
+    it('uses a grant again until a minute before it ends', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+
+      const { send, asked, answer } = createSponsored()
+
+      await send()
+      vi.setSystemTime(Date.now() + 3_539_000)
+      await send()
+      expect(asked()).toBe(1)
+
+      vi.setSystemTime(Date.now() + 1_000)
+      answer.current = grantOf({ revision: 'b' })
+      await send()
+      expect(asked()).toBe(2)
+    })
+
+    it('asks once for transactions at the same time', async () => {
+      const { send, asked, chain } = createSponsored()
+
+      await Promise.all([send(), send(), send()])
+
+      expect(asked()).toBe(1)
+      expect(chain.accepted).toHaveLength(3)
+    })
+
+    it('does not fail one transaction because another was aborted', async () => {
+      const { send, asked, chain, gateway } = createSponsored()
+      const controller = new AbortController()
+      let finish = (_: object) => {}
+
+      gateway.handlers.PrepareTxPrerequisites = () =>
+        new Promise<object>((resolve) => {
+          finish = resolve
+        })
+
+      const aborted = catchError(
+        send({}, { ...FIXED, signal: controller.signal }),
+      )
+      const other = send()
+
+      await vi.waitFor(() => expect(asked()).toBe(1))
+      controller.abort()
+
+      expect((await aborted).code).toBe('CANCELLED')
+      finish(grantOf())
+      await other
+      expect(chain.accepted).toHaveLength(1)
+      expect(asked()).toBe(1)
+    })
+
+    it('subtracts what it spent, and asks once more when too little is left', async () => {
+      const { send, asked, answer, chain } = createSponsored()
+
+      answer.current = grantOf(limitedTo(2n * FEE))
+      await send()
+      await send()
+      expect(asked()).toBe(1)
+
+      expect(await catchError(send())).toMatchObject({
+        name: 'FeeGrantError',
+        reason: 'spent',
+      })
+      expect(asked()).toBe(2)
+      expect(chain.accepted).toHaveLength(2)
+
+      answer.current = grantOf({ revision: 'b', ...limitedTo(3n * FEE) })
+      await send()
+      expect(asked()).toBe(3)
+      expect(chain.accepted).toHaveLength(3)
+    })
+
+    it('does not subtract again what a later answer counted', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+
+      const { send, answer, chain } = createSponsored()
+
+      answer.current = grantOf(limitedTo(FEE))
+
+      const handle = await send()
+
+      await handle.waitForInclusion(POLL)
+      vi.setSystemTime(Date.now() + 1)
+      answer.current = grantOf({ revision: 'b', ...limitedTo(FEE) })
+      await send()
+
+      expect(chain.accepted).toHaveLength(2)
+    })
+
+    it('does not spend the same rest twice at the same time', async () => {
+      const { send, answer, chain } = createSponsored()
+
+      answer.current = grantOf(limitedTo(FEE))
+      await send()
+      answer.current = grantOf({ revision: 'b', ...limitedTo(2n * FEE) })
+
+      const results = await Promise.allSettled([send(), send()])
+
+      expect(
+        results.filter(({ status }) => status === 'rejected'),
+      ).toMatchObject([{ reason: { name: 'FeeGrantError', reason: 'spent' } }])
+      expect(chain.accepted).toHaveLength(2)
+    })
+
+    it('does not count what a grant without a limit paid', async () => {
+      const { send, answer, chain } = createSponsored()
+      const expiresAtMs = String(Date.now() + 30_000)
+
+      answer.current = grantOf({ expiresAtMs })
+      await send()
+      answer.current = grantOf({ revision: 'b', ...limitedTo(FEE) })
+      await send()
+
+      expect(chain.accepted).toHaveLength(2)
+    })
+
+    it('still knows what waits for a block when the grant ended', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+
+      const { send, answer, chain, context } = createSponsored()
+      const expiresAtMs = String(Date.now() + 30_000)
+      const { [CLIENT_INTERNAL]: internals } = context
+
+      answer.current = grantOf({ expiresAtMs, ...limitedTo(FEE) })
+      await send()
+      vi.setSystemTime(Date.now() + 31_000)
+
+      answer.current = grantOf({ granteeAddress: PAYER.address })
+      await executeTransaction(
+        { [CLIENT_INTERNAL]: { ...internals, signer: directSigner(PAYER) } },
+        [execMsg()],
+        { ...FIXED, confirm: 'broadcast', feeMode: { type: 'feeGrant' } },
+      )
+
+      answer.current = grantOf({ revision: 'b', ...limitedTo(FEE) })
+      expect(await catchError(send())).toMatchObject({ reason: 'spent' })
+      expect(chain.accepted).toHaveLength(2)
+    })
+
+    it('spends nothing on what the wallet or the node refused', async () => {
+      const signer = directSigner()
+      const { send, asked, answer, chain, rejectNext } = createSponsored({
+        signer,
+      })
+
+      answer.current = grantOf(limitedTo(FEE))
+      vi.mocked(signer.signDirect).mockRejectedValueOnce(
+        Object.assign(new Error('Request rejected'), { code: 4001 }),
+      )
+      expect(await catchError(send())).toBeInstanceOf(UserRejectedError)
+
+      rejectNext('sdk', 4)
+      expect(await catchError(send())).toBeInstanceOf(ChainError)
+
+      await send()
+      expect(chain.accepted).toHaveLength(1)
+      expect(asked()).toBe(1)
+    })
+
+    it('counts what may have been sent as spent', async () => {
+      const { send, answer, chain } = createSponsored()
+      const { BroadcastTx } = chain.handlers
+
+      answer.current = grantOf(limitedTo(FEE))
+      chain.handlers.BroadcastTx = () => {
+        chain.handlers.BroadcastTx = BroadcastTx!
+
+        throw new RpcError('lost', 'UNAVAILABLE')
+      }
+
+      expect(await catchError(send())).toBeInstanceOf(AmbiguousBroadcastError)
+      expect(await catchError(send())).toMatchObject({ reason: 'spent' })
+      expect(chain.accepted).toHaveLength(0)
+    })
+
+    it('ignores a sequence from before the account was invalidated', async () => {
+      const { send, asked, chain, gateway } = createSponsored()
+      const { BroadcastTx } = chain.handlers
+      let finish = (_: object) => {}
+
+      gateway.handlers.PrepareTxPrerequisites = () =>
+        new Promise<object>((resolve) => {
+          finish = resolve
+        })
+      chain.handlers.BroadcastTx = (request) => {
+        BroadcastTx!(request)
+        chain.user.sequence = chain.user.pending
+        chain.handlers.BroadcastTx = BroadcastTx!
+
+        throw new RpcError('lost', 'UNAVAILABLE')
+      }
+
+      const waiting = send()
+
+      await vi.waitFor(() => expect(asked()).toBe(1))
+      expect(
+        await catchError(send({ granter: GRANTER.address })),
+      ).toBeInstanceOf(AmbiguousBroadcastError)
+      finish({
+        ...grantOf(),
+        account: { sequence: '5', accountNumber: '7', address: USER.address },
+      })
+      await waiting
+
+      expect(chain.accepted.map(sequencesOf)).toEqual([[5n], [6n]])
+      expect(chain.count('BroadcastTx')).toBe(2)
+    })
+
+    it('uses the grant that it knows when the gateway is down', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+
+      const { send, asked, chain, failGateway } = createSponsored()
+
+      await send()
+      failGateway()
+      vi.setSystemTime(Date.now() + 3_550_000)
+      await send()
+      expect(asked()).toBe(2)
+      expect(chain.accepted).toHaveLength(2)
+
+      vi.setSystemTime(Date.now() + 50_000)
+      expect(await catchError(send())).toMatchObject({ reason: 'unavailable' })
+    })
+
+    it('does not ask for messages that grants never cover', async () => {
+      const { send, asked, chain } = createSponsored()
+
+      expect(
+        await catchError(send({}, FIXED, [execMsg(), sendMsg()])),
+      ).toMatchObject({ name: 'FeeGrantError', reason: 'notCovered' })
+      expect(asked()).toBe(0)
+      expect(chain.accepted).toHaveLength(0)
+    })
+
+    it.each<[string, object]>([
+      ['unavailable', { blockers: [{ code: 'FEE_GRANT_UNAVAILABLE' }] }],
+      ['accountNotFound', { blockers: [{ code: 'ACCOUNT_NOT_FOUND' }] }],
+      ['rejected', { blockers: [{ code: 'FEE_GRANT_REJECTED_REVISION' }] }],
+      ['notCovered', { allowedMessages: ['/a.B'] }],
+      ['spent', limitedTo(1n)],
+    ])(
+      'throws that the grant is `%s`, or has any signer delegate',
+      async (reason, answered) => {
+        const signer = directSigner()
+        const { send, chain, answer, delegated } = createSponsored({ signer })
+
+        answer.current = 'blockers' in answered ? answered : grantOf(answered)
+
+        const error = await catchError(send())
+
+        expect(error).toBeInstanceOf(FeeGrantError)
+        expect(TxWriteError.isError(error)).toBe(true)
+        expect(error.reason).toBe(reason)
+        expect(signer.signDirect).not.toHaveBeenCalled()
+
+        const { txHash } = await send({ fallbackToDelegation: true })
+
+        expect(txHash).toBe('AB'.repeat(32))
+        expect(delegated()).toBe(1)
+        expect(signer.signDirect).toHaveBeenCalledOnce()
+        expect(chain.count('BroadcastTx')).toBe(0)
+      },
     )
 
-    expect(gateway.count('PrepareTxPrerequisites')).toBe(2)
-    expect(gateway.find('PrepareTxPrerequisites')).toMatchObject({
-      schemaVersion: '1',
-      requestFeeGrant: true,
-      address: USER.address,
-      chainId: NETWORK.chainId,
+    it.each(REJECTIONS)(
+      'drops a grant that CheckTx rejects with %s %i, and reports it',
+      async (codespace, code) => {
+        const signer = directSigner()
+        const { send, asked, chain, answer, gateway, rejectNext, delegated } =
+          createSponsored({ signer })
+
+        rejectNext(codespace, code)
+
+        const error = await catchError(send({ fallbackToDelegation: true }))
+
+        expect(error).toMatchObject({
+          code,
+          codespace,
+          reason: 'rejected',
+          name: 'FeeGrantError',
+          txHash: expect.any(String),
+        })
+        expect(signer.signDirect).toHaveBeenCalledOnce()
+        expect(delegated()).toBe(0)
+        expect(chain.count('BroadcastTx')).toBe(1)
+
+        expect(await catchError(send())).toMatchObject({ reason: 'rejected' })
+        expect(asked()).toBe(2)
+        expect(gateway.find('PrepareTxPrerequisites')).toMatchObject({
+          rejectedFeeGrant: {
+            revision: 'a',
+            chainCode: code,
+            transactionHash: error.txHash,
+          },
+        })
+
+        answer.current = grantOf({ revision: 'b' })
+        await send()
+        expect(chain.accepted).toHaveLength(1)
+      },
+    )
+
+    it('has a session send once more, with delegation, after a rejection', async () => {
+      const { send, chain, delegated, rejectNext } = createSponsored({
+        isSession: true,
+      })
+
+      rejectNext('feegrant', 2)
+
+      const { txHash } = await send({ fallbackToDelegation: true })
+
+      expect(txHash).toBe('AB'.repeat(32))
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(1)
     })
-    expect(feeOf(chain.accepted[0]!)?.granter).toBe(GRANTER.address)
+
+    it('does not send a third time when delegation fails too', async () => {
+      const { send, chain, gateway, delegated, rejectNext } = createSponsored({
+        isSession: true,
+      })
+
+      gateway.handlers.BroadcastCosmosTx = () => {
+        throw new RpcError('lost', 'UNAVAILABLE')
+      }
+      rejectNext('feegrant', 2)
+
+      expect(
+        await catchError(send({ fallbackToDelegation: true })),
+      ).toBeInstanceOf(AmbiguousBroadcastError)
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(1)
+    })
+
+    it('never sends again what may have been sent', async () => {
+      const { send, chain, delegated } = createSponsored({ isSession: true })
+
+      chain.handlers.BroadcastTx = () => {
+        throw new RpcError('fee limit exceeded', 'UNAVAILABLE')
+      }
+
+      expect(
+        await catchError(send({ fallbackToDelegation: true })),
+      ).toBeInstanceOf(AmbiguousBroadcastError)
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(0)
+    })
+
+    it('never delegates what the node rejected for another reason', async () => {
+      const { send, chain, delegated, rejectNext } = createSponsored({
+        isSession: true,
+      })
+
+      rejectNext('sdk', 4)
+
+      const error = await catchError(send({ fallbackToDelegation: true }))
+
+      expect(error).toBeInstanceOf(ChainError)
+      expect(error).not.toBeInstanceOf(FeeGrantError)
+      expect(chain.count('BroadcastTx')).toBe(1)
+      expect(delegated()).toBe(0)
+    })
+
+    it('has both attempts share one resync', async () => {
+      const chain = createChain()
+      const { send, gateway, delegated, rejectNext } = createSponsored({
+        chain,
+        isSession: true,
+      })
+      const mismatch = () => ({
+        code: 32,
+        codespace: 'sdk',
+        rawLog:
+          'account sequence mismatch, expected 9, got 5: incorrect account sequence',
+      })
+      const { BroadcastTx } = chain.handlers
+
+      chain.handlers.BroadcastTx = () => {
+        chain.handlers.BroadcastTx = BroadcastTx!
+        rejectNext('feegrant', 2)
+
+        return { txResponse: mismatch() }
+      }
+      gateway.handlers.BroadcastCosmosTx = () => {
+        throw new RpcError(encodeURIComponent(mismatch().rawLog), 'UNKNOWN')
+      }
+
+      await catchError(send({ fallbackToDelegation: true }))
+
+      expect(chain.count('BroadcastTx')).toBe(2)
+      expect(delegated()).toBe(1)
+    })
+
+    it.each([
+      [
+        'the rejection of the grant',
+        { name: 'FeeGrantError', reason: 'rejected', code: 2 },
+        () => ({ txResponse: { code: 2, codespace: 'feegrant' } }),
+      ],
+      [
+        'another rejection',
+        { name: 'ChainError', code: 4 },
+        () => ({ txResponse: { code: 4, codespace: 'sdk' } }),
+      ],
+      [
+        'that it may have been sent',
+        { name: 'AmbiguousBroadcastError' },
+        () => {
+          throw new RpcError('aborted', 'CANCELLED')
+        },
+      ],
+    ])(
+      'does not delegate once it was aborted, and throws %s',
+      async (_name, expected, answerBroadcast) => {
+        const { send, chain, context, delegated } = createSponsored({
+          isSession: true,
+        })
+        const { [CLIENT_INTERNAL]: internals } = context
+        const { txRouter } = internals
+        const controller = new AbortController()
+        const onBroadcast = vi.fn()
+
+        Object.assign(internals, {
+          txRouter: async (route: RoutedTx) => ({
+            ...(await txRouter!(route)),
+            onBroadcast,
+          }),
+        })
+        chain.handlers.BroadcastTx = () => {
+          controller.abort()
+
+          return answerBroadcast()
+        }
+
+        const error = await catchError(
+          send(
+            { fallbackToDelegation: true },
+            { ...FIXED, signal: controller.signal },
+          ),
+        )
+
+        expect(error).toMatchObject({ ...expected, txHash: expect.any(String) })
+        expect(onBroadcast).toHaveBeenCalledTimes(
+          error instanceof AmbiguousBroadcastError ? 1 : 0,
+        )
+        expect(chain.count('BroadcastTx')).toBe(1)
+        expect(delegated()).toBe(0)
+      },
+    )
+
+    it('keeps the rejection when it is aborted while it delegates', async () => {
+      const { send, gateway, delegated, rejectNext } = createSponsored({
+        isSession: true,
+      })
+      const controller = new AbortController()
+
+      gateway.handlers.GetFeePayer = () => {
+        controller.abort()
+
+        throw new RpcError('aborted', 'CANCELLED')
+      }
+      rejectNext('feegrant', 2)
+
+      expect(
+        await catchError(
+          send(
+            { fallbackToDelegation: true },
+            { ...FIXED, signal: controller.signal },
+          ),
+        ),
+      ).toMatchObject({ name: 'FeeGrantError', reason: 'rejected' })
+      expect(delegated()).toBe(0)
+    })
+
+    it('is only cancelled when it is aborted before anything was sent', async () => {
+      const { send, chain, answer, gateway, delegated } = createSponsored({
+        isSession: true,
+      })
+      const controller = new AbortController()
+
+      gateway.handlers.PrepareTxPrerequisites = () => {
+        controller.abort()
+
+        return answer.current
+      }
+
+      expect(
+        await catchError(
+          send(
+            { fallbackToDelegation: true },
+            { ...FIXED, signal: controller.signal },
+          ),
+        ),
+      ).toMatchObject({ name: 'GrpcTransportError', code: 'CANCELLED' })
+      expect(chain.count('BroadcastTx')).toBe(0)
+      expect(delegated()).toBe(0)
+    })
+
+    it.each([
+      'fee limit exceeded',
+      'fee allowance expired: feegrant',
+      'fee-grant not found: not found',
+    ])('recognizes that a simulation rejects it with "%s"', async (text) => {
+      const signer = directSigner()
+      const { send, chain, delegated } = createSponsored({ signer })
+
+      chain.handlers.Simulate = ({ txBytes }) => {
+        if (decodeTx(txBytes).authInfo.fee?.granter) {
+          throw new RpcError(encodeURIComponent(text), 'UNKNOWN')
+        }
+
+        return { gasInfo: { gasUsed: GAS_USED } }
+      }
+
+      expect(await catchError(send({}, {}))).toMatchObject({
+        reason: 'rejected',
+      })
+      await send({ fallbackToDelegation: true }, {})
+
+      expect(signer.signDirect).toHaveBeenCalledOnce()
+      expect(delegated()).toBe(1)
+    })
+
+    it('does not blame the grant for a message that failed', async () => {
+      const { send, chain, asked, delegated } = createSponsored({
+        isSession: true,
+      })
+      const { Simulate } = chain.handlers
+
+      chain.handlers.Simulate = () => {
+        throw new RpcError(
+          encodeURIComponent(
+            'failed to execute message; message index: 0: fee limit exceeded: insufficient funds',
+          ),
+          'UNKNOWN',
+        )
+      }
+
+      const error = await catchError(send({ fallbackToDelegation: true }, {}))
+
+      expect(error).toBeInstanceOf(ChainError)
+      expect(error).not.toBeInstanceOf(FeeGrantError)
+      expect(delegated()).toBe(0)
+
+      chain.handlers.Simulate = Simulate!
+      await send({}, {})
+      expect(asked()).toBe(1)
+    })
   })
 
   it.each([
-    ['there is none', { blockers: [{ code: 'FEE_GRANT_UNAVAILABLE' }] }],
-    [
-      'it does not cover the messages',
-      {
-        feeGrant: {
-          granterAddress: GRANTER.address,
-          allowedMessages: ['/cosmos.authz.v1beta1.MsgExec'],
-        },
-      },
-    ],
-  ])('falls back to delegation only on request, when %s', async (_, answer) => {
-    const chain = createChain()
-    const gateway = prerequisites(answer)
-    const context = createContext(chain, directSigner(), gateway.transport)
-    const options = { ...FIXED, confirm: 'broadcast' } as const
+    ['v1', { granter: GRANTER.address }],
+    ['v1', { fallbackToDelegation: true }],
+    ['v2', { granter: GRANTER.address }],
+    ['v2', { fallbackToDelegation: true }],
+  ] as const)(
+    'rejects EIP-712 %s with %o before asking for anything',
+    async (eip712Version, grant) => {
+      const chain = createChain()
+      const gateway = prerequisites({})
+      const { signer, signed } = eip712Signer({ eip712Version })
+      const context = createContext(chain, signer, gateway.transport)
+      const options = { feeMode: { type: 'feeGrant', ...grant } } as const
 
-    await expect(
-      executeTransaction(context, MSGS, {
-        ...options,
-        feeMode: { type: 'feeGrant' },
-      }),
-    ).rejects.toThrow(TransportError)
+      for (const run of [executeTransaction, simulateTransaction]) {
+        const error = await catchError(run(context, MSGS, options))
 
-    const { txHash } = await executeTransaction(context, MSGS, {
-      ...options,
-      feeMode: { type: 'feeGrant', fallbackToDelegation: true },
-    })
+        expect(error).toBeInstanceOf(ValidationError)
+        expect(error.message).toContain('feeDelegation')
+      }
 
-    expect(txHash).toBe('AB'.repeat(32))
-    expect(gateway.count('BroadcastCosmosTx')).toBe(1)
-    expect(chain.count('BroadcastTx')).toBe(0)
-  })
-
-  it('rejects EIP-712 V1 before asking for anything', async () => {
-    const chain = createChain()
-    const gateway = prerequisites({})
-    const { signer, signed } = eip712Signer({ eip712Version: 'v1' })
-
-    await expect(
-      executeTransaction(
-        createContext(chain, signer, gateway.transport),
-        MSGS,
-        { feeMode: { type: 'feeGrant', fallbackToDelegation: true } },
-      ),
-    ).rejects.toThrow(ValidationError)
-    expect([...signed, ...chain.calls, ...gateway.calls]).toEqual([])
-  })
+      expect([...signed, ...chain.calls, ...gateway.calls]).toEqual([])
+    },
+  )
 })
 
 describe('fee delegation', () => {
@@ -1449,6 +2251,36 @@ describe('fee delegation', () => {
     expect(sequencesOf(chain.accepted[0]!)).toEqual([0n, 20n])
   })
 
+  it('knows a rejection with raw bytes in its log', async () => {
+    const chain = createChain()
+    const gateway = createCosmosGateway(chain, bytesToHex(PAYER.pubKey), {
+      BroadcastCosmosTx: () =>
+        invalidateText(
+          BroadcastCosmosTxResponse.toBinary(
+            BroadcastCosmosTxResponse.create({
+              code: 5,
+              codespace: 'sdk',
+              rawLog: '@@@@ has insufficient funds',
+            }),
+          ),
+        ),
+    })
+    const error = await catchError(
+      executeTransaction(
+        createContext(chain, directSigner(), gateway.transport),
+        MSGS,
+        { ...FIXED, feeMode },
+      ),
+    )
+
+    expect(error).toBeInstanceOf(ChainError)
+    expect(error).toMatchObject({
+      code: 5,
+      codespace: 'sdk',
+      rawLog: '\ufffd\ufffd\ufffd\ufffd has insufficient funds',
+    })
+  })
+
   it('does not send again when the gateway stops answering', async () => {
     const chain = createChain()
     const gateway = createCosmosGateway(chain, bytesToHex(PAYER.pubKey), {
@@ -1470,18 +2302,32 @@ describe('fee delegation', () => {
 
   const createEvmGateway = (overrides: Record<string, Handler> = {}) =>
     createTransport({
-      PrepareTx: ({ sequence, accountNumber, chainId, eip712Wrapper }) => {
+      PrepareTx: ({
+        fee,
+        memo,
+        chainId,
+        sequence,
+        accountNumber,
+        eip712Wrapper,
+        timeoutHeight,
+      }) => {
         const build =
           eip712Wrapper === 'v1'
             ? buildEip712V1TypedData
             : buildEip712V2TypedData
         const typedData = build({
+          memo,
           sequence,
           msgs: MSGS,
           accountNumber,
+          timeoutHeight,
           chainId: NETWORK.chainId,
           typedDataChainId: Number(chainId),
-          fee: { gas: 1n, amount: [], payer: PAYER.address },
+          fee: {
+            gas: fee.gas || 123_456n,
+            amount: [{ denom: 'inj', amount: '7' }],
+            payer: PAYER.address,
+          },
         })
 
         return {
@@ -1555,53 +2401,181 @@ describe('fee delegation', () => {
     expect(gateway.find('PrepareTx').sequence).toBe(6n)
   })
 
-  it.each([
-    [{ chain_id: 'injective-1' }, 'chain id'],
-    [{ account_number: '8' }, 'account number'],
-    [{ sequence: '6' }, 'sequence'],
-  ])('signs nothing that was not asked for (%o)', async (changes, name) => {
-    const prepare = createEvmGateway()
-    const tamper = (response: any, isV1: boolean) => {
-      const typedData = JSON.parse(response.data)
-      const { message } = typedData
+  it('asks the chain when the gateway reports another sequence', async () => {
+    const chain = createChain()
+    const gateway = createEvmGateway()
+    const { PrepareTx } = gateway.handlers
+    const { signer, signed } = eip712Signer()
 
-      return {
-        ...response,
-        data: JSON.stringify({
-          ...typedData,
-          message: isV1
-            ? { ...message, ...changes }
-            : {
-                ...message,
-                context: JSON.stringify({
-                  ...JSON.parse(message.context),
-                  ...changes,
-                }),
-              },
-        }),
-      }
+    gateway.handlers.PrepareTx = () => {
+      gateway.handlers.PrepareTx = PrepareTx!
+
+      throw new RpcError(
+        'account sequence mismatch, expected 1000, got 5',
+        'UNKNOWN',
+      )
     }
 
-    for (const eip712Version of ['v1', 'v2'] as const) {
-      const chain = createChain()
-      const gateway = createEvmGateway({
-        PrepareTx: (request) =>
-          tamper(prepare.handlers.PrepareTx!(request), eip712Version === 'v1'),
-      })
+    await executeTransaction(
+      createContext(chain, signer, gateway.transport),
+      MSGS,
+      { feeMode, confirm: 'broadcast' },
+    )
+
+    expect(gateway.count('PrepareTx')).toBe(2)
+    expect(gateway.find('PrepareTx').sequence).toBe(5n)
+    expect(signed).toHaveLength(1)
+  })
+
+  const createTamperingGateway = (
+    change: (prepared: { typedData: any; context: any; response: any }) => void,
+  ) => {
+    const { handlers } = createEvmGateway()
+
+    return createEvmGateway({
+      PrepareTx: (request) => {
+        const response: any = handlers.PrepareTx!(request)
+        const typedData = JSON.parse(response.data)
+        const { message } = typedData
+        const isV2 = request.eip712Wrapper === 'v2'
+        const context = isV2 ? JSON.parse(message.context) : message
+
+        change({ typedData, context, response })
+
+        if (isV2) {
+          message.context = JSON.stringify(context)
+        }
+
+        return { ...response, data: JSON.stringify(typedData) }
+      },
+    })
+  }
+
+  describe.each(['v1', 'v2'] as const)('of EIP-712 %s', (eip712Version) => {
+    const send = async (gateway: ReturnType<typeof createTransport>) => {
       const { signer, signed } = eip712Signer({ eip712Version })
       const error = await catchError(
         executeTransaction(
-          createContext(chain, signer, gateway.transport),
+          createContext(createChain(), signer, gateway.transport),
           MSGS,
-          { ...FIXED, feeMode },
+          { ...FIXED, feeMode, memo: 'hi', confirm: 'broadcast' },
+        ),
+      )
+
+      expect(signed).toEqual([])
+      expect(gateway.count('BroadcastTx')).toBe(0)
+
+      return error
+    }
+
+    const setPayer = (context: any, payer?: string) => {
+      context.fee[eip712Version === 'v1' ? 'feePayer' : 'payer'] = payer
+    }
+
+    it.each([
+      ['chain id', { chain_id: 'injective-1' }],
+      ['account number', { account_number: 8 }],
+      ['sequence', { sequence: 6 }],
+      ['memo', { memo: 'bye' }],
+      ['timeout height', { timeout_height: 0 }],
+    ])('signs no other %s', async (name, changes) => {
+      const error = await send(
+        createTamperingGateway(({ context }) =>
+          Object.assign(context, changes),
         ),
       )
 
       expect(error).toBeInstanceOf(UnexpectedResponseError)
       expect(error.message).toContain(`another ${name}`)
-      expect(signed).toEqual([])
-      expect(gateway.count('BroadcastTx')).toBe(0)
-    }
+    })
+
+    it('signs no other gas limit than the one it was given', async () => {
+      const error = await send(
+        createTamperingGateway(({ context }) => {
+          context.fee.gas = '200001'
+        }),
+      )
+
+      expect(error).toBeInstanceOf(UnexpectedResponseError)
+      expect(error.message).toContain('another gas limit')
+    })
+
+    it('never makes the user pay the fee', async () => {
+      const without = await send(
+        createTamperingGateway(({ context }) => setPayer(context)),
+      )
+      const another = await send(
+        createTamperingGateway(({ context }) =>
+          setPayer(context, GRANTER.address),
+        ),
+      )
+      const signer = await send(
+        createTamperingGateway(({ context, response }) => {
+          setPayer(context, USER.address)
+          response.feePayer = USER.address
+        }),
+      )
+
+      expect(without).toBeInstanceOf(UnexpectedResponseError)
+      expect(without.message).toContain('without a fee payer')
+      expect(another).toBeInstanceOf(UnexpectedResponseError)
+      expect(another.message).toContain('another fee payer')
+      expect(signer).toBeInstanceOf(UnexpectedResponseError)
+      expect(signer.message).toContain('made the signer the fee payer')
+    })
+
+    it('signs no other message', async () => {
+      const drain = createTamperingGateway(({ typedData: { message } }) => {
+        const msgs = JSON.stringify(message.msgs).replaceAll(
+          GRANTER.address,
+          PAYER.address,
+        )
+
+        message.msgs = JSON.parse(msgs)
+      })
+      const error = await send(drain)
+
+      expect(error).toBeInstanceOf(UnexpectedResponseError)
+      expect(error.message).toContain('another message')
+    })
+  })
+
+  it('shows the user every field that EIP-712 V1 signs', async () => {
+    const { signer, signed } = eip712Signer({ eip712Version: 'v1' })
+    const hidden = createTamperingGateway(({ typedData: { types } }) => {
+      types.MsgValue = types.MsgValue.filter(
+        ({ name }: { name: string }) => name !== 'to_address',
+      )
+    })
+    const error = await catchError(
+      executeTransaction(
+        createContext(createChain(), signer, hidden.transport),
+        MSGS,
+        { ...FIXED, feeMode, confirm: 'broadcast' },
+      ),
+    )
+
+    expect(error).toBeInstanceOf(UnexpectedResponseError)
+    expect(signed).toEqual([])
+  })
+
+  it('does not send a signature of another account to the gateway', async () => {
+    const gateway = createEvmGateway()
+    const { signer } = eip712Signer({
+      getPubKey: async () => USER.pubKey,
+      signTypedData: async (typedData) =>
+        bytesToHex(PAYER.signRecoverable(hashTypedData(typedData))),
+    })
+    const error = await catchError(
+      executeTransaction(
+        createContext(createChain(), signer, gateway.transport),
+        MSGS,
+        { ...FIXED, feeMode },
+      ),
+    )
+
+    expect(error).toBeInstanceOf(AccountMismatchError)
+    expect(gateway.count('BroadcastTx')).toBe(0)
   })
 
   it('signs what the gateway prepared for EIP-712 V1', async () => {
@@ -1623,41 +2597,17 @@ describe('fee delegation', () => {
     })
   })
 
-  it('signs neither other messages nor with other types', async () => {
-    const chain = createChain()
-    const prepare = createEvmGateway()
-    const change = (update: (typedData: any) => object) =>
-      createEvmGateway({
-        PrepareTx: (request) => {
-          const response: any = prepare.handlers.PrepareTx!(request)
-          const typedData = JSON.parse(response.data)
-
-          return {
-            ...response,
-            data: JSON.stringify({ ...typedData, ...update(typedData) }),
-          }
-        },
-      })
+  it('signs with the types of EIP-712 V2, whatever the gateway says', async () => {
     const { signer, signed } = eip712Signer()
-    const send = (gateway: ReturnType<typeof createTransport>) =>
-      executeTransaction(
-        createContext(chain, signer, gateway.transport),
-        MSGS,
-        { ...FIXED, feeMode, confirm: 'broadcast' },
-      )
-    const drain = change(({ message }) => ({
-      message: {
-        ...message,
-        msgs: message.msgs.replace(GRANTER.address, PAYER.address),
-      },
-    }))
-    const error = await catchError(send(drain))
+    const gateway = createTamperingGateway(({ typedData }) =>
+      Object.assign(typedData, { types: {}, primaryType: 'Permit' }),
+    )
 
-    expect(error).toBeInstanceOf(UnexpectedResponseError)
-    expect(error.message).toContain('another message')
-    expect(signed).toEqual([])
-
-    await send(change(() => ({ types: {}, primaryType: 'Permit' })))
+    await executeTransaction(
+      createContext(createChain(), signer, gateway.transport),
+      MSGS,
+      { ...FIXED, feeMode, confirm: 'broadcast' },
+    )
     expect(signed[0]).toMatchObject({ primaryType: 'Tx' })
     expect(signed[0]?.types).toHaveProperty('Tx')
   })
@@ -1993,25 +2943,17 @@ describe('simulateTransaction', () => {
 
   it('rejects fee modes that can not be sent either', async () => {
     const chain = createChain()
-    const v1 = eip712Signer({ eip712Version: 'v1' }).signer
-    const cases: readonly (readonly [Signer, FeeMode])[] = [
-      [v1, { type: 'feeGrant', granter: GRANTER.address }],
-      [
-        directSigner(),
-        {
-          type: 'feePayer',
-          feePayer: USER.address,
-          coSign: () => expect.unreachable(),
-        },
-      ],
-    ]
-
-    for (const [signer, feeMode] of cases) {
-      await expect(
-        simulateTransaction(createContext(chain, signer), MSGS, { feeMode }),
-      ).rejects.toThrow(ValidationError)
+    const feeMode: FeeMode = {
+      type: 'feePayer',
+      feePayer: USER.address,
+      coSign: () => expect.unreachable(),
     }
 
+    await expect(
+      simulateTransaction(createContext(chain, directSigner()), MSGS, {
+        feeMode,
+      }),
+    ).rejects.toThrow(ValidationError)
     expect(chain.calls).toEqual([])
   })
 

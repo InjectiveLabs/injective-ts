@@ -3,8 +3,8 @@ import { MarketsRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/inj
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { createDenomSchema } from '../schemas.js'
 import { toDerivativeMarket } from './normalize.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
 import { DerivativeMarketStatusFilter } from './types.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
@@ -56,7 +56,7 @@ export const fetchMarkets = async (
   request: FetchDerivativeMarketsRequest = {},
   options?: RequestOptions,
 ): Promise<readonly DerivativeMarket[]> => {
-  const { marketStatus, marketStatuses, ...filters } = parseUserInput(
+  const { marketStatus, marketStatuses, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

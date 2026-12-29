@@ -6,8 +6,8 @@ import { CLIENT_INTERNAL } from '../../types/index.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
 } from '../../errors/index.js'
@@ -52,7 +52,7 @@ export const fetchDenomMetadata = async (
   request: FetchDenomMetadataRequest,
   options?: RequestOptions,
 ): Promise<DenomMetadata> => {
-  const { denom } = parseUserInput(createRequestSchema(), request)
+  const { denom } = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
   const { metadata } = await executeGrpcRead(

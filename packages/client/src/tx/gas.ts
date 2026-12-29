@@ -2,9 +2,9 @@ import { QueryClient as AuthClient } from '@injectivelabs/core-proto-ts-v2/gener
 import { ServiceClient as TxServiceClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb.client'
 import { QueryClient as TxFeesClient } from '@injectivelabs/core-proto-ts-v2/generated/injective/txfees/v1beta1/query_pb.client'
 import { ServiceClient as TendermintServiceClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/base/tendermint/v1beta1/query_pb.client'
-import { throwIfAborted } from './async.js'
 import { decodeAccountAny } from '../encoding/tx.js'
 import { executeGrpcRead } from '../transport/index.js'
+import { toSimulationError } from './simulationError.js'
 import { invalid, GrpcTransportError } from '../errors/index.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type {
@@ -18,7 +18,7 @@ export const FEE_DENOM = 'inj'
 export const DEFAULT_GAS_LIMIT = 400_000n
 export const DEFAULT_GAS_PRICE = 160_000_000n
 export const DEFAULT_GAS_ADJUSTMENT = 1.2
-export const DEFAULT_TIMEOUT_BLOCKS = 60n
+export const DEFAULT_TIMEOUT_BLOCKS = 60
 
 /** Fractions that the chain sends as integers have this many decimals. */
 const CHAIN_DECIMALS = 10n ** 18n
@@ -97,24 +97,17 @@ export const fetchLatestBlockHeight = async (
 
 export const fetchDynamicGasPrice = async (
   grpcTransport: RpcTransport,
-  options: RequestOptions = {},
+  options?: RequestOptions,
 ): Promise<bigint> => {
-  try {
-    const client = new TxFeesClient(grpcTransport)
-    const { baseFee } = await executeGrpcRead(
-      (rpcOptions) => client.getEipBaseFee({}, rpcOptions).response,
-      options,
-    )
+  const client = new TxFeesClient(grpcTransport)
+  const { baseFee } = await executeGrpcRead(
+    (rpcOptions) => client.getEipBaseFee({}, rpcOptions).response,
+    options,
+  )
 
-    return (
-      divideUp(BigInt(baseFee?.baseFee ?? 0), CHAIN_DECIMALS) ||
-      DEFAULT_GAS_PRICE
-    )
-  } catch {
-    throwIfAborted(options.signal)
-
-    return DEFAULT_GAS_PRICE
-  }
+  return (
+    divideUp(BigInt(baseFee?.baseFee ?? 0), CHAIN_DECIMALS) || DEFAULT_GAS_PRICE
+  )
 }
 
 export const simulateTxBytes = async (
@@ -126,7 +119,9 @@ export const simulateTxBytes = async (
   const { gasInfo } = await executeGrpcRead(
     (rpcOptions) => client.simulate({ txBytes }, rpcOptions).response,
     options,
-  )
+  ).catch((error: unknown) => {
+    throw toSimulationError(error)
+  })
 
   if (!gasInfo) {
     throw new GrpcTransportError('The simulation returned no gas usage')

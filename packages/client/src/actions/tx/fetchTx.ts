@@ -3,8 +3,8 @@ import { createTxHashSchema } from './schemas.js'
 import { fetchTxReceipt } from '../../tx/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
 } from '../../errors/index.js'
@@ -45,7 +45,7 @@ export const fetchTx = async (
   request: FetchTxRequest,
   options?: RequestOptions,
 ): Promise<TxReceipt> => {
-  const { hash } = parseUserInput(createRequestSchema(), request)
+  const { hash } = validateInput(createRequestSchema(), request)
 
   return fetchTxReceipt(context, hash, options)
 }

@@ -8,8 +8,8 @@ import { CLIENT_INTERNAL } from '../../types/index.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -68,7 +68,7 @@ export const fetchMarkets = async (
   request: FetchSpotMarketsRequest = {},
   options?: RequestOptions,
 ): Promise<readonly SpotMarket[]> => {
-  const { marketStatus, marketStatuses, ...filters } = parseUserInput(
+  const { marketStatus, marketStatuses, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

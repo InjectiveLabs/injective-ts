@@ -10,10 +10,14 @@ import type { SubscribeOptions } from '../types/index.js'
 const ADDRESS = 'inj1rfjz7r3u8t65teavh5utquj3kwvsj983f4596g'
 const marketId = `0x${'a1'.repeat(32)}`
 const marketIds = [marketId]
-const { reader } = createTestChain()
-const spotScope = spot()(reader).spot
-const portfolioScope = portfolio()(reader).portfolio
-const derivativesScope = derivatives()(reader).derivatives
+const {
+  spot: spotScope,
+  portfolio: portfolioScope,
+  derivatives: derivativesScope,
+} = createTestChain()
+  .client.extend(spot())
+  .extend(portfolio())
+  .extend(derivatives())
 
 const SUBSCRIPTIONS: readonly [
   string,

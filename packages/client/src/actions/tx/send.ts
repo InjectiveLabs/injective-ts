@@ -4,7 +4,9 @@ import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxMsgs } from './schemas.js'
 import type { TxContext } from '../../tx/index.js'
 import type {
+  TxResult,
   TxReceipt,
+  StrictTxOptions,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
@@ -41,11 +43,11 @@ export function send(
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
-export function send(
+export function send<Options extends StrictTxOptions<Options>>(
   context: TxContext,
   msgs: TxMsgs,
-  options?: ExecuteTxOptions,
-): Promise<TxReceipt | BroadcastHandle>
+  options?: Options,
+): Promise<TxResult<Options>>
 export async function send(
   context: TxContext,
   msgs: TxMsgs,

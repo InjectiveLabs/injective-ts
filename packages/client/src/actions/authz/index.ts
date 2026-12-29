@@ -1,8 +1,7 @@
-export { authz } from './decorator.js'
+export { authz } from './extension.js'
 export { exec, ExecError } from './exec.js'
 export type { TxMsgs } from '../tx/schemas.js'
 export type { TxContext } from '../../tx/index.js'
-export type { PrepareContext } from '../context.js'
 export type { AmountCoin } from '../amountCoins.js'
 export type { ListGrantsRequest } from './listGrants.js'
 export { grant, GrantAuthorizationError } from './grant.js'
@@ -31,11 +30,6 @@ export {
   ContractGrantFilterType,
 } from './types.js'
 export type {
-  ExecuteTxOptions,
-  WaitForTxOptions,
-  PaginationRequest,
-} from '../../types/index.js'
-export type {
   GrantAuthorizationRequest,
   PrepareGrantAuthorizationRequest,
 } from './prepareGrant.js'
@@ -48,7 +42,13 @@ export type {
   AuthzReadActions,
   AuthzWriteActions,
   AuthzSigningScope,
-} from './decorator.js'
+} from './extension.js'
+export type {
+  PrepareContext,
+  ExecuteTxOptions,
+  WaitForTxOptions,
+  PaginationRequest,
+} from '../../types/index.js'
 export type {
   AuthzGrant,
   MaxCallsLimit,

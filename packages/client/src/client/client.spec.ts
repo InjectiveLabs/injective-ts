@@ -4,23 +4,16 @@ import { fromPrivateKey } from '../signers/local.js'
 import { ethToInjective } from '../encoding/index.js'
 import { createTestChain } from '../actions/testing.js'
 import { fetchMarkets } from '../actions/spot/index.js'
+import { defineExtension } from '../extension/index.js'
 import { send, fetchBalance } from '../actions/bank/index.js'
 import { isSigningClient, createBaseClient } from './index.js'
 import { TimeoutError, ValidationError } from '../errors/index.js'
-import {
-  testnet,
-  forkNetwork,
-  CLIENT_PATCH,
-  CLIENT_INTERNAL,
-} from '../types/index.js'
-import type { CreateBaseClientOptions } from './index.js'
+import { testnet, forkNetwork, CLIENT_INTERNAL } from '../types/index.js'
+import { defineRoutingExtension } from '../extension/defineRoutingExtension.js'
+import type { Client, SigningClient, CreateBaseClientOptions } from './index.js'
 import type {
-  TxRoute,
   BaseClient,
-  ClientContext,
   UnroutedContext,
-  ClientDecorator,
-  TransportContext,
   SigningBaseClient,
   SigningClientContext,
 } from '../types/index.js'
@@ -36,39 +29,28 @@ const addressOf = async (context: SigningClientContext): Promise<string> => {
     : (await account.getAccount()).address
 }
 
-type ChainScope = {
-  readonly chain: { fetchChainId(): string }
-}
-
-type BankReadMethods = { fetchDenom(): string }
-
-type BankWriteMethods = BankReadMethods & { send(): Promise<string> }
-
-type BankReadScope = { readonly bank: BankReadMethods }
-
-type BankWriteScope = { readonly bank: BankWriteMethods }
-
-const chain =
-  () =>
-  (context: TransportContext): ChainScope => ({
-    chain: { fetchChainId: () => context[CLIENT_INTERNAL].network.chainId },
+const chain = () =>
+  defineExtension({
+    name: 'chain',
+    read: ({ network }) => ({ fetchChainId: () => network.chainId }),
   })
 
-const hasSigner = (context: ClientContext): context is SigningClientContext =>
-  context[CLIENT_INTERNAL].signer !== undefined
+const bank = () =>
+  defineExtension({
+    name: 'bank',
+    read: () => ({ fetchDenom: (): string => 'inj' }),
+    write: (context) => ({ send: () => addressOf(context) }),
+  })
 
-const bank = (): ClientDecorator<BankReadScope, BankWriteScope> => {
-  function decorate(context: SigningClientContext): BankWriteScope
-  function decorate(context: ClientContext): BankReadScope
-  function decorate(context: ClientContext): BankReadScope {
-    const read: BankReadMethods = { fetchDenom: () => 'inj' }
-    const write = hasSigner(context) && { send: () => addressOf(context) }
-
-    return { bank: { ...read, ...write } }
-  }
-
-  return decorate
-}
+const router = (name: string) =>
+  defineRoutingExtension({
+    name,
+    routing: () => ({
+      txRouter: async (route) => route,
+      canFallBackToWallet: true,
+      getSessionSigner: () => Promise.reject(new Error('Not used')),
+    }),
+  })
 
 const RECIPIENT = ethToInjective(`0x${'11'.repeat(20)}`)
 const BALANCE = { address: RECIPIENT, denom: 'inj' }
@@ -93,7 +75,11 @@ describe('createBaseClient', () => {
       headers: { authorization: 'secret' },
     })
 
-    expect(Object.keys(client).sort()).toEqual(['extend', 'withSigner'])
+    expect(Object.keys(client).sort()).toEqual([
+      'extend',
+      'network',
+      'withSigner',
+    ])
     expect(Object.hasOwn({ ...client }, CLIENT_INTERNAL)).toBe(false)
     expect(inspect(client, { depth: null })).not.toMatch(/internal|signDirect/)
   })
@@ -164,22 +150,35 @@ describe('extend', () => {
     expect(base.withSigner(signer)).not.toHaveProperty('chain')
   })
 
-  it.each([
-    ['chain', { chain: {} }],
-    ['extend', { extend: () => undefined }],
-    ['withSigner', { withSigner: () => undefined }],
-    ['Symbol(injective.client.internal)', { [CLIENT_INTERNAL]: {} }],
-  ])('rejects a scope named %s', (path, scope) => {
-    const client = createBaseClient().extend(chain())
-    const error = catchError(() =>
-      client.extend((_context: ClientContext) => ({ extra: {}, ...scope })),
-    )
+  it.each(['chain', 'extend', 'network', 'withSigner'])(
+    'rejects an extension named %s',
+    (name) => {
+      const client = createBaseClient().extend(chain())
+      const error = catchError(() => client.extend(defineExtension({ name })))
 
-    expect(error).toBeInstanceOf(ValidationError)
-    expect(error).toMatchObject({
-      issues: [{ path }],
-      message: `The client already has a property named "${path}"`,
-    })
+      expect(error).toBeInstanceOf(ValidationError)
+      expect(error).toMatchObject({
+        issues: [{ path: name }],
+        message: `The client already has a property named "${name}"`,
+      })
+    },
+  )
+
+  it('rejects what defineExtension did not make', () => {
+    expect(() =>
+      // @ts-expect-error not an extension
+      createBaseClient().extend(() => ({ chain: {} })),
+    ).toThrow(ValidationError)
+  })
+
+  it('takes one router only, with or without a signer', () => {
+    const client = createBaseClient().extend(router('first'))
+
+    for (const either of [client, client.withSigner(signer)]) {
+      expect(() => either.extend(router('second'))).toThrow(
+        '"first" already routes the transactions of the client',
+      )
+    }
   })
 })
 
@@ -208,16 +207,6 @@ describe('withSigner', () => {
     expect(await first.bank.send()).toBe(address)
   })
 
-  it('rejects scopes that only collide once there is a signer', () => {
-    const client = createBaseClient()
-      .extend(chain())
-      .extend((context: ClientContext) =>
-        context[CLIENT_INTERNAL].signer ? { chain: {} } : {},
-      )
-
-    expect(() => client.withSigner(signer)).toThrow(ValidationError)
-  })
-
   it('requires a signer', () => {
     // @ts-expect-error a signer is required
     expect(() => createBaseClient().withSigner(undefined)).toThrow(
@@ -226,18 +215,7 @@ describe('withSigner', () => {
   })
 })
 
-describe('patches', () => {
-  it('stay out of the client', () => {
-    const client = createBaseClient({ signer }).extend(
-      (_context: ClientContext) => ({
-        router: {},
-        [CLIENT_PATCH]: { txRouter: async (route: TxRoute) => route },
-      }),
-    )
-
-    expect(Reflect.ownKeys(client)).not.toContain(CLIENT_PATCH)
-  })
-
+describe('routing', () => {
   it('cannot route a transaction twice', () => {
     expectTypeOf<SigningClientContext>().not.toExtend<UnroutedContext>()
   })
@@ -266,16 +244,27 @@ describe('types', () => {
     // @ts-expect-error writes need a signer
     expect(() => readOnly.bank.send()).toThrow(TypeError)
 
-    expectTypeOf(readOnly.bank).toEqualTypeOf<BankReadMethods>()
+    expectTypeOf(readOnly.bank).toEqualTypeOf<{
+      fetchDenom: () => string
+    }>()
     expectTypeOf(signing.bank.send).toEqualTypeOf<() => Promise<string>>()
     expectTypeOf(signing.bank.fetchDenom).toEqualTypeOf<() => string>()
-    expectTypeOf(signing.chain).toEqualTypeOf<ChainScope['chain']>()
+    expectTypeOf(signing.chain.fetchChainId).toEqualTypeOf<() => string>()
     expectTypeOf(signing.withSigner(otherSigner).bank.send).toEqualTypeOf<
       () => Promise<string>
     >()
     expectTypeOf(
       createBaseClient({ signer }).extend(bank()).bank.send,
     ).toEqualTypeOf<() => Promise<string>>()
+  })
+
+  it('takes a signing client where a read-only one is expected', () => {
+    const readOnly = createBaseClient().extend(bank())
+    const signing = readOnly.withSigner(signer)
+
+    expectTypeOf(signing).toExtend<typeof readOnly>()
+    expectTypeOf(readOnly).not.toExtend<typeof signing>()
+    expectTypeOf<SigningClient>().toExtend<Client>()
   })
 
   it('narrows with isSigningClient', async () => {

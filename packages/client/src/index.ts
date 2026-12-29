@@ -1,4 +1,4 @@
-export type { PrepareContext } from './actions/context.js'
+export { TxWriteError } from './tx/errors.js'
 export type { RequestHeaders } from './transport/index.js'
 export type { TxContext, BroadcastRawOptions } from './tx/index.js'
 export { mainnet, testnet, devnet, forkNetwork } from './types/index.js'
@@ -8,17 +8,13 @@ export {
   createBaseClient,
 } from './client/index.js'
 export type {
-  ErrorGuard,
-  ValidationIssue,
-  AutosignVaultErrorOptions,
-} from './errors/index.js'
-export type {
   SequenceManager,
   SequenceReservation,
   SequenceFetchOptions,
 } from './tx/sequence.js'
 export {
   TxStage,
+  SignWith,
   SignerType,
   ConfirmMode,
   FeeModeType,
@@ -31,16 +27,28 @@ export type {
   CreateSigningBaseClientOptions,
   CreateReadOnlyBaseClientOptions,
 } from './client/index.js'
+export type {
+  ErrorGuard,
+  ValidationIssue,
+  FeeGrantErrorOptions,
+  WrongChainErrorOptions,
+  AutosignVaultErrorOptions,
+  AccountMismatchErrorOptions,
+} from './errors/index.js'
 export {
   ChainError,
   SignerError,
   StreamError,
   TimeoutError,
   AutosignError,
+  FeeGrantError,
   TransportError,
   ValidationError,
   makeErrorGuard,
+  MempoolFullError,
   UserRejectedError,
+  WrongChainError,
+  AccountMismatchError,
   GrpcTransportError,
   HttpTransportError,
   AutosignVaultError,
@@ -49,6 +57,7 @@ export {
   AutosignNotReadyError,
   AmbiguousBroadcastError,
   AutosignIneligibleError,
+  FeeGrantErrorReason,
   UnexpectedResponseError,
 } from './errors/index.js'
 export type {
@@ -65,6 +74,11 @@ export type {
   GasConfig,
   Paginated,
   TxOptions,
+  TypedData,
+  TypedDataTypes,
+  TxTimeout,
+  TxResult,
+  StrictTxOptions,
   TxReceipt,
   EncodedMsg,
   EvmAddress,
@@ -81,11 +95,11 @@ export type {
   NetworkConfig,
   TxStatusEvent,
   DirectFeeMode,
+  PrepareContext,
   RequestOptions,
   SimulateResult,
   AminoSignResult,
   BroadcastHandle,
-  ClientDecorator,
   FeeGrantFeeMode,
   FeePayerFeeMode,
   ClientTransports,
@@ -97,11 +111,13 @@ export type {
   TransportContext,
   TxEventAttribute,
   ExecuteTxOptions,
+  IncludedTxOptions,
   WaitForTxOptions,
   SimulateTxResult,
   CosmosAminoSigner,
   SigningBaseClient,
   Subscription,
+  SigningMethods,
   SubscribeOptions,
   SimulateTxOptions,
   PaginationRequest,

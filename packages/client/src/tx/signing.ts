@@ -1,13 +1,20 @@
 import { abortable } from './async.js'
+import { assertAccount } from '../signers/assertAccount.js'
+import {
+  recoverPubKey,
+  normalizeRecoverableSignature,
+} from '../encoding/signature.js'
 import {
   SignerError,
   mapWalletError,
+  WrongChainError,
   InjectiveClientError,
 } from '../errors/index.js'
 import {
   hexToBytes,
   buildTxBody,
   buildSignDoc,
+  hashTypedData,
   buildAuthInfo,
   ethToInjective,
   buildStdSignDoc,
@@ -15,7 +22,6 @@ import {
   encodeWeb3Extension,
   buildEip712V1TypedData,
   buildEip712V2TypedData,
-  recoverTypedDataPubKey,
   computeDirectSignDigest,
   pubKeyToInjectiveAddress,
 } from '../encoding/index.js'
@@ -109,9 +115,34 @@ const resolveTypedDataChainId = async (
   signer: Eip712Signer,
   { evmChainId, ethereumChainId }: NetworkConfig,
 ): Promise<number> => {
-  const chainId = await signer.getChainId?.()
+  if (signer.signsForAnyChain) {
+    return evmChainId
+  }
 
-  return chainId === evmChainId ? evmChainId : ethereumChainId
+  const chainId = (await signer.getChainId?.()) ?? ethereumChainId
+
+  if (chainId !== evmChainId && chainId !== ethereumChainId) {
+    throw new WrongChainError(
+      `The wallet is connected to the chain ${chainId}. Switch it to ` +
+        `${evmChainId} or ${ethereumChainId}`,
+      {
+        walletChainId: chainId,
+        supportedChainIds: [evmChainId, ethereumChainId],
+      },
+    )
+  }
+
+  return chainId
+}
+
+export const assertWalletChain = async (
+  signer: Signer,
+  network: NetworkConfig,
+  signal?: AbortSignal,
+): Promise<void> => {
+  if (signer.type === 'eip712') {
+    await askSigner(() => resolveTypedDataChainId(signer, network), signal)
+  }
 }
 
 const findPubKey = async (
@@ -120,9 +151,25 @@ const findPubKey = async (
 ): Promise<Uint8Array | undefined> => {
   const recovered = recoveredPubKeys.get(signer)
 
-  return recovered && pubKeyToInjectiveAddress(recovered) === address
-    ? recovered
-    : signer.getPubKey?.()
+  if (recovered && pubKeyToInjectiveAddress(recovered) === address) {
+    return recovered
+  }
+
+  const pubKey = await signer.getPubKey?.()
+
+  if (pubKey) {
+    assertAccount(address, pubKeyToInjectiveAddress(pubKey))
+  }
+
+  return pubKey
+}
+
+export const getSignMode = (signer: Signer): SignModeName => {
+  if (signer.type === 'eip712') {
+    return signer.eip712Version === 'v1' ? 'aminoJson' : 'eip712V2'
+  }
+
+  return signer.type === 'cosmos-amino' ? 'aminoJson' : 'direct'
 }
 
 export const resolveAccount = (
@@ -131,31 +178,31 @@ export const resolveAccount = (
   signal?: AbortSignal,
 ): Promise<TxAccount> =>
   askSigner(async () => {
+    const signMode = getSignMode(signer)
+
     if (signer.type !== 'eip712') {
       const { address, pubKey } = await signer.getAccount()
 
       return {
         signer,
         pubKey,
+        signMode,
         type: 'cosmos',
         address: normalizeAddress(address),
-        signMode: signer.type === 'cosmos-amino' ? 'aminoJson' : 'direct',
       }
     }
 
     const address = ethToInjective(await signer.getAddress())
-    const [pubKey, typedDataChainId] = await Promise.all([
-      findPubKey(signer, address),
-      resolveTypedDataChainId(signer, network),
-    ])
+    const typedDataChainId = await resolveTypedDataChainId(signer, network)
+    const pubKey = await findPubKey(signer, address)
 
     return {
       signer,
       address,
+      signMode,
       type: 'eip712',
       typedDataChainId,
       ...(pubKey && { pubKey }),
-      signMode: signer.eip712Version === 'v1' ? 'aminoJson' : 'eip712V2',
     }
   }, signal)
 
@@ -276,31 +323,47 @@ export const signCosmosTx = (
     })
   }, signal)
 
+export type RecoveredSignature = {
+  readonly signature: Hex
+  readonly pubKey: Uint8Array
+}
+
+type SignatureRequest = {
+  readonly address: string
+  readonly digest: Uint8Array
+  readonly sign: () => Promise<string>
+  readonly signal?: AbortSignal
+}
+
+export const requestSignature = async ({
+  sign,
+  digest,
+  signal,
+  address,
+}: SignatureRequest): Promise<RecoveredSignature> => {
+  const signature = await askSigner(sign, signal)
+  const pubKey = recoverPubKey(digest, signature)
+
+  assertAccount(address, pubKeyToInjectiveAddress(pubKey))
+
+  return { pubKey, signature: normalizeRecoverableSignature(signature) }
+}
+
 export const signTypedData = async (
-  { signer, address, pubKey }: Eip712Account,
+  { signer, address }: Eip712Account,
   typedData: InjectiveTypedData,
   signal?: AbortSignal,
-): Promise<{ readonly signature: Hex; readonly pubKey: Uint8Array }> => {
-  const signature = await askSigner(
-    () => signer.signTypedData(typedData),
+): Promise<RecoveredSignature> => {
+  const signed = await requestSignature({
     signal,
-  )
+    address,
+    digest: hashTypedData(typedData),
+    sign: () => signer.signTypedData(typedData),
+  })
 
-  if (pubKey) {
-    return { signature, pubKey }
-  }
+  recoveredPubKeys.set(signer, signed.pubKey)
 
-  const recovered = recoverTypedDataPubKey(typedData, signature)
-
-  if (pubKeyToInjectiveAddress(recovered) !== address) {
-    throw new SignerError(
-      `The signature is not from ${address}, or not for this transaction`,
-    )
-  }
-
-  recoveredPubKeys.set(signer, recovered)
-
-  return { signature, pubKey: recovered }
+  return signed
 }
 
 export type SignEip712Options = {

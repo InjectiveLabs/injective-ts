@@ -6,14 +6,12 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { askSigner } from '../tx/signing.js'
 import { hexToBytes } from '../encoding/hex.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
-import { createAddressSchema } from '../actions/schemas.js'
-import { resolveSignerAddress } from '../actions/context.js'
+import { assertAccount } from '../signers/assertAccount.js'
+import { resolveSignerAddress } from '../tx/signerAddress.js'
 import { recoverTypedDataPubKey } from '../encoding/eip712.js'
-import { SignerError, AutosignError, parseUserInput } from '../errors/index.js'
-import {
-  normalizeAddress,
-  pubKeyToInjectiveAddress,
-} from '../encoding/address.js'
+import { pubKeyToInjectiveAddress } from '../encoding/address.js'
+import { createAddressSchema } from '../encoding/addressSchema.js'
+import { SignerError, AutosignError, validateInput } from '../errors/index.js'
 import {
   createNameSchema,
   createDeterministicDerivationSchema,
@@ -157,7 +155,7 @@ const createDeriveRequestSchema = () =>
  * @throws `ValidationError`
  */
 export const buildAutosignPayload = (params: AutosignPayloadParams): string => {
-  const input = parseUserInput(createPayloadSchema(), params)
+  const input = validateInput(createPayloadSchema(), params)
   const { product, injectiveAddress } = input
 
   return input.version === 'v2'
@@ -179,7 +177,7 @@ export const buildAutosignPayload = (params: AutosignPayloadParams): string => {
 export const buildAutosignTypedData = (
   params: AutosignTypedDataParams,
 ): InjectiveTypedData => {
-  const { payload, version, domainName } = parseUserInput(
+  const { payload, version, domainName } = validateInput(
     createTypedDataSchema(),
     params,
   )
@@ -251,7 +249,7 @@ const findValidKey = (generate: (index: number) => Uint8Array): Uint8Array => {
 export const deriveAutosignKeyFromSignature = (
   params: AutosignSignatureParams,
 ): Uint8Array => {
-  const { payload, version } = parseUserInput(
+  const { payload, version } = validateInput(
     v.object(createSignedTextEntries()),
     params,
   )
@@ -290,30 +288,6 @@ export const generateEphemeralAutosignKey = (): Uint8Array =>
 export const toSessionAddress = (privateKey: Uint8Array): InjectiveAddress =>
   pubKeyToInjectiveAddress(secp256k1.getPublicKey(privateKey, true))
 
-const assertSignedBy = (address: string, expected: InjectiveAddress): void => {
-  if (address !== expected) {
-    throw new SignerError(
-      `Expected a signature of ${expected}, but the wallet uses ${address}. ` +
-        'Its account may have changed in the meantime',
-    )
-  }
-}
-
-const recoverSigner = (
-  typedData: InjectiveTypedData,
-  signature: string,
-): InjectiveAddress => {
-  try {
-    return pubKeyToInjectiveAddress(
-      recoverTypedDataPubKey(typedData, signature),
-    )
-  } catch (error) {
-    throw error instanceof SignerError
-      ? error
-      : new SignerError('The signature is invalid', { cause: error })
-  }
-}
-
 type SignPayloadParams = {
   readonly chainId: string
   readonly payload: string
@@ -330,7 +304,10 @@ const signPayload = async (
       const signature = await signer.signTypedData(typedData)
 
       assertSignature(signature)
-      assertSignedBy(recoverSigner(typedData, signature), injectiveAddress)
+      assertAccount(
+        injectiveAddress,
+        pubKeyToInjectiveAddress(recoverTypedDataPubKey(typedData, signature)),
+      )
 
       return signature
     }
@@ -345,13 +322,13 @@ const signPayload = async (
 
       const { address } = await signer.getAccount()
 
-      assertSignedBy(normalizeAddress(address), injectiveAddress)
+      assertAccount(injectiveAddress, address)
 
       const signature = await signer.signArbitrary(chainId, address, payload)
       const { address: currentAddress } = await signer.getAccount()
 
       assertSignature(signature)
-      assertSignedBy(normalizeAddress(currentAddress), injectiveAddress)
+      assertAccount(injectiveAddress, currentAddress)
 
       return signature
     }
@@ -366,7 +343,7 @@ const signPayload = async (
 /**
  * Asks the primary wallet for a signature and derives its session key from it.
  * Nothing is stored or sent. A wallet that signs with another account than it
- * had at first is a `SignerError`.
+ * had at first is an `AccountMismatchError`.
  *
  * @example
  * ```ts
@@ -387,7 +364,7 @@ export const deriveAutosignKey = async (
     domainName,
     derivation,
     network = config.name,
-  } = parseUserInput(createDeriveRequestSchema(), request)
+  } = validateInput(createDeriveRequestSchema(), request)
   const { chainId } = config
   const { version } = derivation
   const injectiveAddress = await resolveSignerAddress(context, 'signer', signal)

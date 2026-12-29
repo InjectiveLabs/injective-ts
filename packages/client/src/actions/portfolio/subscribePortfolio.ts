@@ -3,15 +3,16 @@ import { StreamAccountPortfolioRequest } from '@injectivelabs/indexer-proto-ts-v
 import { InjectivePortfolioRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb.client'
 import { PortfolioUpdateType } from './types.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
+import { assertSubscribeOptions } from '../schemas.js'
 import { assertOwnSubaccount } from '../trading/parties.js'
 import { createSubaccountIdSchema } from '../trading/schemas.js'
 import { toPortfolioUpdate, UPDATE_TYPE_NAMES } from './normalize.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { createGrpcStreamSubscription } from '../../transport/index.js'
-import { createAddressSchema, assertSubscribeOptions } from '../schemas.js'
 import {
   StreamError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UnexpectedResponseError,
 } from '../../errors/index.js'
@@ -110,7 +111,7 @@ export const subscribePortfolio = (
 ): Subscription<PortfolioUpdate> => {
   assertSubscribeOptions(options)
 
-  const { type, address, subaccountId } = parseUserInput(
+  const { type, address, subaccountId } = validateInput(
     createRequestSchema(),
     request,
   )

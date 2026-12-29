@@ -1,35 +1,49 @@
 import { throwIfAborted } from './async.js'
 import { TxStage } from '../types/index.js'
 import { buildTxRaw } from '../encoding/tx.js'
-import { injectiveToEth } from '../encoding/address.js'
-import { toPayerInfo, resolvePayer } from './fee-mode.js'
+import { prepareGrantedFee } from './feeGrants.js'
+import { countInvalidation } from './chainCache.js'
 import { submitOnce, submitTxBytes } from './broadcast.js'
+import { fetchAccountInfo, DEFAULT_GAS_PRICE } from './gas.js'
 import { signCosmosTx, signEip712Tx, signTypedData } from './signing.js'
-import { createFee, fetchAccountInfo, DEFAULT_GAS_PRICE } from './gas.js'
+import { injectiveToEth, normalizeAddress } from '../encoding/address.js'
+import { toPayerInfo, resolvePayer, validateFeeMode } from './fee-mode.js'
 import { emit, createContent, requireGateway, reserveSequence } from './run.js'
 import {
   findStale,
-  resolveGasLimit,
+  resolveFee,
   resolveGasPrice,
+  prepareTimeoutHeight,
   resolveTimeoutHeight,
 } from './estimate.js'
-import {
-  isNotFound,
-  SequenceMismatchError,
-  AmbiguousBroadcastError,
-  UnexpectedResponseError,
-} from '../errors/index.js'
 import {
   prepareEvmDelegatedTx,
   broadcastEvmDelegatedTx,
   broadcastCosmosDelegatedTx,
   bootstrapMissingCosmosAccount,
 } from './gateway.js'
+import {
+  ChainError,
+  isNotFound,
+  FeeGrantError,
+  TransportError,
+  COSMOS_SDK_CODESPACE,
+  INSUFFICIENT_FEE_CODE,
+  SequenceMismatchError,
+  AmbiguousBroadcastError,
+  UnexpectedResponseError,
+} from '../errors/index.js'
 import type { TxRun } from './run.js'
-import type { TxFee } from '../types/index.js'
+import type { GrantedFee } from './feeGrants.js'
 import type { SequenceReservation } from './sequence.js'
 import type { Payer, ResolvedFeeMode } from './fee-mode.js'
 import type { CosmosAccount, Eip712Account } from './signing.js'
+import type { TxFee, FeeMode, FeeGrantFeeMode } from '../types/index.js'
+
+export type Submission = {
+  readonly txHash: string
+  readonly onIncluded?: () => void
+}
 
 type Reserve = (address: string) => Promise<SequenceReservation>
 
@@ -47,14 +61,22 @@ const lockAccounts = <T>(
     run,
   )()
 
-const submitInOrder = (
+const isInsufficientFee = (error: unknown): boolean =>
+  error instanceof ChainError &&
+  error.codespace === COSMOS_SDK_CODESPACE &&
+  error.code === INSUFFICIENT_FEE_CODE
+
+export const submitInOrder = (
   run: TxRun,
   { addresses, payer }: { addresses: readonly string[]; payer?: Payer },
   submit: (reserve: Reserve) => Promise<string>,
 ): Promise<string> => {
   const { manager, network, request } = run
   const invalidate = () =>
-    addresses.forEach((address) => manager.invalidate(network.chainId, address))
+    addresses.forEach((address) => {
+      countInvalidation(address)
+      manager.invalidate(network.chainId, address)
+    })
 
   const resync = async (
     error: SequenceMismatchError,
@@ -80,12 +102,14 @@ const submitInOrder = (
   }
 
   return lockAccounts(run, addresses, async () => {
-    for (let canRetry = !payer?.isPresigned; ; canRetry = false) {
+    let rejection: SequenceMismatchError | undefined
+
+    for (;;) {
       const reservations: SequenceReservation[] = []
 
-      throwIfAborted(request.signal)
-
       try {
+        throwIfAborted(request.signal)
+
         return await submit(async (address) => {
           const reservation = await reserveSequence(run, address)
 
@@ -94,6 +118,10 @@ const submitInOrder = (
           return reservation
         })
       } catch (error) {
+        if (rejection && error instanceof TransportError) {
+          throw rejection
+        }
+
         const isMismatch = error instanceof SequenceMismatchError
 
         if (
@@ -104,11 +132,18 @@ const submitInOrder = (
           invalidate()
         }
 
-        if (!isMismatch || !canRetry) {
+        if (isInsufficientFee(error)) {
+          run.cache.gasPrice = undefined
+        }
+
+        if (!isMismatch || payer?.isPresigned || !run.takeResync()) {
           throw error
         }
 
-        await resync(error, reservations)
+        rejection = error
+        await resync(error, reservations).catch(() => {
+          throw error
+        })
       }
     }
   })
@@ -120,7 +155,7 @@ const executeEip712 = async (
   fee: TxFee,
   payer?: Payer,
 ): Promise<string> => {
-  const { grpc, manager, request } = run
+  const { manager, request } = run
   const payerAccount = payer && (await reserveSequence(run, payer.address))
 
   return submitInOrder(
@@ -145,7 +180,7 @@ const executeEip712 = async (
         },
       )
       const txHash = await submitTxBytes(
-        grpc,
+        run,
         buildTxRaw({ ...tx, signatures: [signature] }),
         request,
       )
@@ -236,7 +271,7 @@ const executeCosmos = (
         }))
 
       return submitTxBytes(
-        grpc,
+        run,
         buildTxRaw({
           ...tx,
           signatures: [signature, ...(payerSignature ? [payerSignature] : [])],
@@ -263,7 +298,10 @@ const executeEip712Delegation = async (
   const { msgs, manager, network, request, options } = run
   const { typedDataChainId } = account
   const gateway = requireGateway(run)
-  const price = await resolveGasPrice(run)
+  const [price] = await Promise.all([
+    resolveGasPrice(run),
+    prepareTimeoutHeight(run),
+  ])
 
   const reserveIfExists = async (reserve: Reserve) => {
     try {
@@ -351,7 +389,7 @@ const ensureCosmosAccountOnChain = async (run: TxRun): Promise<void> => {
   }
 }
 
-export const submitTransaction = async (
+const submitPaid = async (
   run: TxRun,
   feeMode: ResolvedFeeMode,
 ): Promise<string> => {
@@ -370,13 +408,81 @@ export const submitTransaction = async (
     payer: payer?.address,
     granter: feeMode.type === 'direct' ? feeMode.granter : undefined,
   }
-  const [price, limit] = await Promise.all([
-    resolveGasPrice(run),
-    resolveGasLimit(run, parties, payer),
-  ])
-  const fee = createFee(limit, price, parties)
+  const fee = await resolveFee(run, parties, payer)
 
   return account.type === 'eip712'
     ? executeEip712(run, account, fee, payer)
     : executeCosmos(run, account, fee, payer)
+}
+
+const submitGranted = async (
+  run: TxRun,
+  account: CosmosAccount,
+  feeMode: FeeGrantFeeMode,
+): Promise<Submission> => {
+  const canDelegate = (error: unknown): boolean =>
+    feeMode.fallbackToDelegation === true && error instanceof FeeGrantError
+
+  const delegate = async (): Promise<Submission> => {
+    throwIfAborted(run.request.signal)
+
+    const delegation = { type: 'feeDelegation' } as const
+
+    validateFeeMode(run, delegation)
+
+    return { txHash: await submitPaid(run, delegation) }
+  }
+
+  let granted: GrantedFee
+
+  try {
+    granted = await prepareGrantedFee(run, feeMode)
+  } catch (error) {
+    if (!canDelegate(error)) {
+      throw error
+    }
+
+    return delegate()
+  }
+
+  const { fee, onFailed, onAccepted, onIncluded } = granted
+
+  try {
+    const txHash = await executeCosmos(run, account, fee)
+
+    onAccepted()
+
+    return { txHash, onIncluded }
+  } catch (cause) {
+    const error = onFailed(cause)
+
+    if (!run.isSession || !canDelegate(error)) {
+      throw error
+    }
+
+    return delegate().catch((failure: unknown) => {
+      throw failure instanceof TransportError ? error : failure
+    })
+  }
+}
+
+export const submitTransaction = async (
+  run: TxRun,
+  feeMode: FeeMode,
+): Promise<Submission> => {
+  if (feeMode.type !== 'feeGrant') {
+    return { txHash: await submitPaid(run, feeMode) }
+  }
+
+  const { account } = run
+  const { granter } = feeMode
+
+  return granter || account.type === 'eip712'
+    ? {
+        txHash: await submitPaid(run, {
+          type: 'direct',
+          granter: granter && normalizeAddress(granter),
+        }),
+      }
+    : submitGranted(run, account, feeMode)
 }

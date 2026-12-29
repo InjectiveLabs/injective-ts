@@ -3,8 +3,8 @@ import { TradesRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/inje
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toDerivativeTrade } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
 import { normalizeKnownMarketItems } from '../trading/marketCache.js'
 import { DerivativeOrderSide, DerivativeExecutionSide } from './types.js'
@@ -91,7 +91,7 @@ export const listTrades = (
     subaccountId,
     subaccountIds = [],
     ...filters
-  } = parseUserInput(createRequestSchema(), request)
+  } = validateInput(createRequestSchema(), request)
   const query = {
     ...filters,
     marketIds: toMarketIds({ marketId, marketIds }),

@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { UnaryCall } from '@protobuf-ts/runtime-rpc'
+import { createClient } from '@injectivelabs/client'
+import { send } from '@injectivelabs/client/actions/tx'
+import { fromPrivateKey } from '@injectivelabs/client/local'
+import { computeTxHash } from '@injectivelabs/client/encoding'
+import {
+  encodeProtoMsg,
+  defineExtension,
+} from '@injectivelabs/client/extension'
+import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
+import {
+  TxRaw,
+  TxBody,
+} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
+import { MsgCreateDenom } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/tx_pb'
+import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/injective/tokenfactory/v1beta1/query_pb.client'
+import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
+import type {
+  TxReceipt,
+  RequestOptions,
+  IncludedTxOptions,
+} from '@injectivelabs/client'
+
+const tokenFactory = () =>
+  defineExtension({
+    name: 'tokenFactory',
+    state: () => new Map<string, readonly string[]>(),
+    read: (context) => ({
+      knownDenoms: (creator: string) => context.state.get(creator) ?? [],
+      fetchDenoms: async (creator: string, options?: RequestOptions) => {
+        const { denoms } = await context.query(
+          QueryClient,
+          (service, call) => service.denomsFromCreator({ creator }, call),
+          options,
+        )
+
+        context.state.set(creator, denoms)
+
+        return denoms
+      },
+    }),
+    write: (context) => ({
+      createDenom: async (subdenom: string, options?: IncludedTxOptions) =>
+        send(
+          context,
+          encodeProtoMsg({
+            type: MsgCreateDenom,
+            aminoType: 'injective/tokenfactory/create-denom',
+            message: { subdenom, sender: await context.getAddress() },
+          }),
+          options,
+        ),
+    }),
+  })
+
+const signer = fromPrivateKey('01'.repeat(32))
+const { address } = await signer.getAccount()
+const DENOM = `factory/${address}/gold`
+
+const sent: Uint8Array[] = []
+
+const ANSWERS: Record<string, (request: any) => object> = {
+  DenomsFromCreator: () => ({ denoms: [DENOM] }),
+  Account: () => ({
+    account: {
+      typeUrl: '/cosmos.auth.v1beta1.BaseAccount',
+      value: BaseAccount.toBinary({
+        address,
+        sequence: 5n,
+        accountNumber: 7n,
+      }),
+    },
+  }),
+  BroadcastTx: ({ txBytes }) => {
+    sent.push(txBytes)
+
+    return { txResponse: { code: 0, txhash: computeTxHash(txBytes) } }
+  },
+  GetTx: ({ hash }) => ({ txResponse: { code: 0, height: 42n, txhash: hash } }),
+}
+
+const unsupported = () => {
+  throw new Error('Only unary calls are expected')
+}
+
+const grpc: RpcTransport = {
+  duplex: unsupported,
+  serverStreaming: unsupported,
+  clientStreaming: unsupported,
+  mergeOptions: (options) => ({ ...options }),
+  unary: (method, input, options) => {
+    const answer = ANSWERS[method.name]
+
+    assert(answer, `Unexpected call: ${method.name}`)
+
+    return new UnaryCall(
+      method,
+      options.meta ?? {},
+      input,
+      Promise.resolve({}),
+      Promise.resolve(method.O.create(answer(input) as any)),
+      Promise.resolve({ code: 'OK', detail: '' }),
+      Promise.resolve({}),
+    )
+  },
+}
+
+const readOnly = createClient({ transports: { grpc } }).extend(tokenFactory())
+
+assert.deepEqual(await readOnly.tokenFactory.fetchDenoms(address), [DENOM])
+// @ts-expect-error: a client without a signer has no writes
+assert.equal(readOnly.tokenFactory.createDenom, undefined)
+
+const client = readOnly.withSigner(signer)
+
+assert.deepEqual(client.tokenFactory.knownDenoms(address), [DENOM])
+
+const { height, txHash }: TxReceipt = await client.tokenFactory.createDenom(
+  'silver',
+  {
+    timeoutHeight: 50n,
+    gas: { limit: 200_000n, price: 1n },
+  },
+)
+const [msg] = TxBody.fromBinary(TxRaw.fromBinary(sent[0]!).bodyBytes).messages
+
+assert.equal(height, 42n)
+assert.equal(txHash, computeTxHash(sent[0]!))
+assert.equal(msg?.typeUrl, '/injective.tokenfactory.v1beta1.MsgCreateDenom')
+assert.equal(MsgCreateDenom.fromBinary(msg.value).sender, address)

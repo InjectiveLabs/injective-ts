@@ -2,7 +2,6 @@ import { listOrders } from './listOrders.js'
 import { listTrades } from './listTrades.js'
 import { fetchMarket } from './fetchMarket.js'
 import { cancelOrder } from './cancelOrder.js'
-import { isSigningContext } from '../context.js'
 import { fetchMarkets } from './fetchMarkets.js'
 import { listPositions } from './listPositions.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
@@ -12,6 +11,7 @@ import { subscribeOrders } from './subscribeOrders.js'
 import { placeLimitOrder } from './placeLimitOrder.js'
 import { listFundingRates } from './listFundingRates.js'
 import { placeMarketOrder } from './placeMarketOrder.js'
+import { defineExtension } from '../../extension/index.js'
 import { batchUpdateOrders } from './batchUpdateOrders.js'
 import { subscribeOrderbook } from './subscribeOrderbook.js'
 import { subscribePositions } from './subscribePositions.js'
@@ -66,11 +66,11 @@ import type {
 import type {
   Paginated,
   TxReceipt,
+  Extension,
   EncodedMsg,
   Subscription,
   ClientContext,
   RequestOptions,
-  ClientDecorator,
   BroadcastHandle,
   SubscribeOptions,
   ExecuteTxOptions,
@@ -757,21 +757,13 @@ const bindWriteActions = (
  * const markets = await client.derivatives.fetchMarkets()
  * ```
  */
-export const derivatives = (): ClientDecorator<
-  DerivativesScope,
-  DerivativesSigningScope
-> => {
-  function decorate(context: SigningClientContext): DerivativesSigningScope
-  function decorate(context: ClientContext): DerivativesScope
-  function decorate(context: ClientContext): DerivativesScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      derivatives: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const derivatives = (): Extension<
+  'derivatives',
+  DerivativesReadActions,
+  DerivativesWriteActions
+> =>
+  defineExtension({
+    name: 'derivatives',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

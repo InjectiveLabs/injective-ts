@@ -9,8 +9,8 @@ import {
 } from '../pagination.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -55,7 +55,7 @@ export const listDenomsMetadata = (
   request: ListDenomsMetadataRequest = {},
   options?: RequestOptions,
 ): Paginated<DenomMetadata> => {
-  const { cursor, ...query } = parseUserInput(createPaginationSchema(), request)
+  const { cursor, ...query } = validateInput(createPaginationSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
 

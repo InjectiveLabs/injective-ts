@@ -3,12 +3,12 @@ import { listTrades } from './listTrades.js'
 import { fetchMarket } from './fetchMarket.js'
 import { cancelOrder } from './cancelOrder.js'
 import { fetchMarkets } from './fetchMarkets.js'
-import { isSigningContext } from '../context.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
 import { subscribeTrades } from './subscribeTrades.js'
 import { subscribeOrders } from './subscribeOrders.js'
 import { placeLimitOrder } from './placeLimitOrder.js'
 import { placeMarketOrder } from './placeMarketOrder.js'
+import { defineExtension } from '../../extension/index.js'
 import { batchUpdateOrders } from './batchUpdateOrders.js'
 import { prepareCancelOrder } from './prepareCancelOrder.js'
 import { subscribeOrderbook } from './subscribeOrderbook.js'
@@ -48,11 +48,11 @@ import type {
 import type {
   TxReceipt,
   Paginated,
+  Extension,
   EncodedMsg,
   Subscription,
   ClientContext,
   RequestOptions,
-  ClientDecorator,
   BroadcastHandle,
   SubscribeOptions,
   ExecuteTxOptions,
@@ -546,18 +546,9 @@ const bindWriteActions = (context: SigningClientContext): SpotWriteActions => ({
  * const markets = await client.spot.fetchMarkets()
  * ```
  */
-export const spot = (): ClientDecorator<SpotScope, SpotSigningScope> => {
-  function decorate(context: SigningClientContext): SpotSigningScope
-  function decorate(context: ClientContext): SpotScope
-  function decorate(context: ClientContext): SpotScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      spot: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const spot = (): Extension<'spot', SpotReadActions, SpotWriteActions> =>
+  defineExtension({
+    name: 'spot',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

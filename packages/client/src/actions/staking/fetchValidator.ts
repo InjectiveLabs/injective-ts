@@ -6,8 +6,8 @@ import { createValidatorAddressSchema } from './schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -56,7 +56,7 @@ export const fetchValidator = async (
   request: FetchValidatorRequest,
   options?: RequestOptions,
 ): Promise<ValidatorInfo> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
   const { validator } = await executeGrpcRead(

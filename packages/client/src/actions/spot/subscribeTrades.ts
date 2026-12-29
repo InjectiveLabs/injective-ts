@@ -16,8 +16,8 @@ import {
 import {
   StreamError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -86,7 +86,7 @@ export const subscribeTrades = (
 ): Subscription<SpotTrade> => {
   assertSubscribeOptions(options)
 
-  const { marketIds, subaccountIds, ...filters } = parseUserInput(
+  const { marketIds, subaccountIds, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

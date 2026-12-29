@@ -1,11 +1,14 @@
 import { prepareTransfer, PrepareFundsError } from './funds.js'
 import { encodeSubaccountTransfer } from '../../encoding/exchange-messages.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 import type {
   SenderRequest,
   TransferBetweenSubaccountsRequest,
 } from './funds.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type PrepareTransferBetweenSubaccountsRequest =
   TransferBetweenSubaccountsRequest & SenderRequest

@@ -94,16 +94,21 @@ export const normalizeAddress = (address: string): InjectiveAddress => {
   return encodeInjectiveAddress(bytes)
 }
 
-const pubKeyToAddressBytes = (pubKey: Uint8Array): Uint8Array => {
+const parsePubKey = (pubKey: Uint8Array) => {
   try {
-    const uncompressed =
-      secp256k1.ProjectivePoint.fromHex(pubKey).toRawBytes(false)
-
-    return keccak_256(uncompressed.slice(1)).slice(-ADDRESS_LENGTH)
+    return secp256k1.ProjectivePoint.fromHex(pubKey)
   } catch (error) {
     throw new ValidationError('Invalid secp256k1 public key', { cause: error })
   }
 }
+
+const pubKeyToAddressBytes = (pubKey: Uint8Array): Uint8Array =>
+  keccak_256(parsePubKey(pubKey).toRawBytes(false).slice(1)).slice(
+    -ADDRESS_LENGTH,
+  )
+
+export const compressPubKey = (pubKey: Uint8Array): Uint8Array =>
+  parsePubKey(pubKey).toRawBytes(true)
 
 /** Accepts a compressed or uncompressed secp256k1 public key. */
 export const pubKeyToEthAddress = (pubKey: Uint8Array): EvmAddress =>

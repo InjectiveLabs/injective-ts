@@ -1,12 +1,18 @@
 import { fetchAccountInfo } from './gas.js'
 import { invalid } from '../errors/index.js'
 import { resolveAccount } from './signing.js'
+import { getChainCache } from './chainCache.js'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { abortable, throwIfAborted } from './async.js'
 import { assertEip712V1Support } from '../encoding/eip712.js'
 import { notify, resolveTxOptions } from '../transport/index.js'
 import { createSequenceStore, createSequenceManager } from './sequence.js'
+import {
+  assertAminoEncoding,
+  assertProtoJsonEncoding,
+} from '../encoding/assertEncodings.js'
 import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
+import type { ChainCache } from './chainCache.js'
 import type { TxAccount, TxContent } from './signing.js'
 import type { DeadlineRequestOptions } from '../transport/index.js'
 import type {
@@ -26,6 +32,7 @@ import type {
 export type TxInternals = SigningClientInternals & {
   readonly sequenceManager?: SequenceManager
   readonly hasDefaultGrpc?: boolean
+  readonly hasDefaultGateway?: boolean
 }
 
 export type TxContext = {
@@ -36,11 +43,16 @@ export type TxRun = {
   readonly network: NetworkConfig
   readonly grpc: RpcTransport
   readonly gateway?: RpcTransport
+  readonly broadcast?: RpcTransport
   readonly manager: SequenceManager
   readonly account: TxAccount
   readonly msgs: readonly EncodedMsg[]
   readonly options: ExecuteTxOptions
   readonly request: DeadlineRequestOptions
+  readonly cache: ChainCache
+  readonly hasDefaultGateway?: boolean
+  readonly isSession?: boolean
+  readonly takeResync: () => boolean
 }
 
 const sequenceManagers = /* @__PURE__ */ new WeakMap<
@@ -84,6 +96,23 @@ const getSequenceManager = ({
   return manager
 }
 
+export const assertSignable = (
+  { type, signMode }: Pick<TxAccount, 'type' | 'signMode'>,
+  msgs: readonly EncodedMsg[],
+): void => {
+  if (signMode === 'eip712V2') {
+    assertProtoJsonEncoding(msgs)
+  }
+
+  if (signMode === 'aminoJson') {
+    if (type === 'eip712') {
+      assertEip712V1Support(msgs)
+    }
+
+    assertAminoEncoding(msgs)
+  }
+}
+
 export const createRun = async (
   context: TxContext,
   msgs: readonly EncodedMsg[],
@@ -91,6 +120,7 @@ export const createRun = async (
 ): Promise<TxRun> => {
   const internals = context[CLIENT_INTERNAL]
   const { signal, headers, timeout } = options
+  let hasResync = true
 
   if (msgs.length === 0) {
     throw invalid('msgs', 'A transaction needs at least one message')
@@ -104,23 +134,34 @@ export const createRun = async (
     signal,
   )
 
-  if (account.type === 'eip712' && account.signMode === 'aminoJson') {
-    assertEip712V1Support(msgs)
-  }
+  assertSignable(account, msgs)
 
   return {
     msgs,
     account,
     options,
     network: internals.network,
+    hasDefaultGateway: internals.hasDefaultGateway,
+    cache: getChainCache(internals.transports.grpc),
     grpc: internals.transports.grpc,
     gateway: internals.transports.web3Gateway,
+    broadcast: internals.transports.broadcast,
     manager: getSequenceManager(internals),
     request: resolveTxOptions(internals, { signal, headers, timeout }),
+    takeResync: () => {
+      const canResync = hasResync
+
+      hasResync = false
+
+      return canResync
+    },
   }
 }
 
-export const requireGateway = ({ gateway, network }: TxRun): RpcTransport => {
+export const requireGateway = ({
+  gateway,
+  network,
+}: Pick<TxRun, 'gateway' | 'network'>): RpcTransport => {
   if (!gateway) {
     throw invalid(
       'feeMode',

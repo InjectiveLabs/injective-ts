@@ -1,9 +1,9 @@
 import { execute } from './execute.js'
 import { migrate } from './migrate.js'
 import { instantiate } from './instantiate.js'
-import { isSigningContext } from '../context.js'
 import { prepareExecute } from './prepareExecute.js'
 import { prepareMigrate } from './prepareMigrate.js'
+import { defineExtension } from '../../extension/index.js'
 import { fetchContractInfo } from './fetchContractInfo.js'
 import { prepareInstantiate } from './prepareInstantiate.js'
 import { fetchRawContractState } from './fetchRawContractState.js'
@@ -20,11 +20,11 @@ import type {
 } from './prepareInstantiate.js'
 import type {
   TxReceipt,
+  Extension,
   EncodedMsg,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SigningClientContext,
 } from '../../types/index.js'
@@ -316,18 +316,9 @@ const bindWriteActions = (context: SigningClientContext): WasmWriteActions => ({
  * })
  * ```
  */
-export const wasm = (): ClientDecorator<WasmScope, WasmSigningScope> => {
-  function decorate(context: SigningClientContext): WasmSigningScope
-  function decorate(context: ClientContext): WasmScope
-  function decorate(context: ClientContext): WasmScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      wasm: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const wasm = (): Extension<'wasm', WasmReadActions, WasmWriteActions> =>
+  defineExtension({
+    name: 'wasm',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

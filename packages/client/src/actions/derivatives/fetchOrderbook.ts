@@ -7,7 +7,7 @@ import { derivativeMarkets } from './marketCache.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { toDerivativeOrderbook } from './normalize.js'
 import { DerivativesReadError } from './readErrors.js'
-import { isNotFound, parseUserInput } from '../../errors/index.js'
+import { isNotFound, validateInput } from '../../errors/index.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import type { DerivativeOrderbook } from './types.js'
@@ -43,7 +43,7 @@ export const fetchOrderbook = async (
   request: FetchDerivativeOrderbookRequest,
   options?: RequestOptions,
 ): Promise<DerivativeOrderbook> => {
-  const input = parseUserInput(createOrderbookRequestSchema(), request)
+  const input = validateInput(createOrderbookRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveDerivativeExchangeRPCClient(
     internals.transports.indexer,

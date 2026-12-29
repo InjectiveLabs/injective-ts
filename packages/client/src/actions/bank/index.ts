@@ -1,8 +1,7 @@
-export { bank } from './decorator.js'
+export { bank } from './extension.js'
 export { send, SendError } from './send.js'
 export type { CoinRequest } from './coins.js'
 export type { TxContext } from '../../tx/index.js'
-export type { PrepareContext } from '../context.js'
 export { multiSend, MultiSendError } from './multiSend.js'
 export type { FetchBalanceRequest } from './fetchBalance.js'
 export type { ListBalancesRequest } from './listBalances.js'
@@ -27,18 +26,19 @@ export {
   ListDenomsMetadataError,
 } from './listDenomsMetadata.js'
 export type {
-  ExecuteTxOptions,
-  WaitForTxOptions,
-  PaginationRequest,
-} from '../../types/index.js'
-export type {
   BankScope,
   BankReadActions,
   BankSigningScope,
   BankWriteActions,
-} from './decorator.js'
+} from './extension.js'
 export type {
   MultiSendOutput,
   MultiSendRequest,
   PrepareMultiSendRequest,
 } from './prepareMultiSend.js'
+export type {
+  PrepareContext,
+  ExecuteTxOptions,
+  WaitForTxOptions,
+  PaginationRequest,
+} from '../../types/index.js'

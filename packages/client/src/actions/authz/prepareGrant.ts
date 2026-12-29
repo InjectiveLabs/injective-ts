@@ -2,24 +2,28 @@ import * as v from 'valibot'
 import { MsgGrant } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { MSG_GRANT } from './typeUrls.js'
 import { resolveGranter } from '../grantParties.js'
-import { createAddressSchema } from '../schemas.js'
 import { encodeMsg, toProtoAny } from '../encodeMsg.js'
 import { createTimestampSchema } from '../grantSchemas.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   encodeAuthorization,
   createAuthorizationSchema,
 } from './encodeAuthorization.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { AuthorizationInput } from './types.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type GrantAuthorizationRequest = {
   /** Who can use it: an `inj1` or `0x` address. */
@@ -47,12 +51,14 @@ export type PrepareGrantAuthorizationError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareGrantAuthorizationError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -84,7 +90,7 @@ export const prepareGrant = async (
   request: PrepareGrantAuthorizationRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { expiration, authorization, ...parties } = parseUserInput(
+  const { expiration, authorization, ...parties } = validateInput(
     createRequestSchema(),
     request,
   )

@@ -3,21 +3,26 @@ import { utf8ToBytes } from '@noble/hashes/utils'
 import { MsgExecuteContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
 import { resolveFunds } from './funds.js'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { createFundsSchema, createJsonTextSchema } from './schemas.js'
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { CoinRequest } from '../bank/coins.js'
-import type { PrepareContext } from '../context.js'
-import type { Coin, EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  Coin,
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmwasm.wasm.v1.MsgExecuteContract'
 const COMPAT_TYPE_URL = '/injective.wasmx.v1.MsgExecuteContractCompat'
@@ -58,6 +63,7 @@ export type PrepareExecuteError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareExecuteError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -65,6 +71,7 @@ export const PrepareExecuteError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 type Execution = {
@@ -74,19 +81,14 @@ type Execution = {
   readonly funds: readonly Coin[]
 }
 
-const encodeCompat = ({
+export const encodeExecuteCompat = ({
   msg,
   funds,
   sender,
   contract,
-}: Execution): EncodedMsg => {
+}: Omit<Execution, 'funds'> & { readonly funds: string }): EncodedMsg => {
   // The proto fields have the same names and order as the JSON ones.
-  const toMessage = () => ({
-    sender,
-    contract,
-    msg,
-    funds: funds.map(({ denom, amount }) => amount + denom).join(',') || '0',
-  })
+  const toMessage = () => ({ sender, contract, msg, funds })
 
   return {
     typeUrl: COMPAT_TYPE_URL,
@@ -98,6 +100,12 @@ const encodeCompat = ({
     }),
   }
 }
+
+const encodeCompat = ({ funds, ...execution }: Execution): EncodedMsg =>
+  encodeExecuteCompat({
+    ...execution,
+    funds: funds.map(({ denom, amount }) => amount + denom).join(',') || '0',
+  })
 
 const encodeExecute = ({
   msg,
@@ -148,7 +156,7 @@ export const prepareExecute = async (
   request: PrepareExecuteRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { msg, funds, compat, sender, contract } = parseUserInput(
+  const { msg, funds, compat, sender, contract } = validateInput(
     createRequestSchema(),
     request,
   )

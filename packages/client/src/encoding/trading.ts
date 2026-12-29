@@ -1,15 +1,10 @@
+import { invalid, ChainError, ValidationError } from '../errors/index.js'
 import {
   parseUnits,
   formatUnits,
   RoundingMode,
   normalizeDecimalString,
 } from './decimal.js'
-import {
-  invalid,
-  ChainError,
-  ValidationError,
-  GrpcTransportError,
-} from '../errors/index.js'
 
 const DEC_PRECISION = 18
 
@@ -274,18 +269,20 @@ export const calculateDerivativeMargin = ({
 
 /**
  * Whether the chain rejected an order because of the tick sizes of its market.
- * A simulation fails with a gRPC error, which has no ABCI code.
+ * Not every node tells the code of a failed simulation, but its text does.
  */
 export const isTickSizeMismatchError = (error: unknown): boolean => {
-  if (error instanceof GrpcTransportError) {
-    return TICK_SIZE_MISMATCH.test(error.message)
+  if (
+    !(error instanceof ChainError) ||
+    !TICK_SIZE_MISMATCH.test(`${error.message}\n${error.rawLog}`)
+  ) {
+    return false
   }
 
   return (
-    error instanceof ChainError &&
-    error.codespace === EXCHANGE_CODESPACE &&
-    (error.code === INVALID_PRICE_CODE ||
-      error.code === INVALID_QUANTITY_CODE) &&
-    TICK_SIZE_MISMATCH.test(`${error.message}\n${error.rawLog}`)
+    error.code === undefined ||
+    (error.codespace === EXCHANGE_CODESPACE &&
+      (error.code === INVALID_PRICE_CODE ||
+        error.code === INVALID_QUANTITY_CODE))
   )
 }

@@ -263,7 +263,7 @@ describe('broadcastRaw', () => {
 describe('simulate', () => {
   it('estimates the gas and the fee, without sending', async () => {
     const chain = createTestChain()
-    const scope = tx()(chain.connect()).tx
+    const scope = chain.signingClient.extend(tx()).tx
     const result = await scope.simulate([MSG_1, MSG_2], {
       gas: { price: 2n },
     })
@@ -317,7 +317,7 @@ describe('simulate', () => {
 describe('send', () => {
   it('puts every message in one transaction', async () => {
     const chain = createTestChain()
-    const scope = tx()(chain.connect()).tx
+    const scope = chain.signingClient.extend(tx()).tx
     const receipt = await scope.send([MSG_1, MSG_2], FIXED_TX)
 
     expect(chain.accepted).toHaveLength(1)
@@ -366,7 +366,7 @@ describe('send', () => {
 
 describe('tx', () => {
   it('only reads and broadcasts without a signer', async () => {
-    const scope = tx()(createTestChain().reader)
+    const scope = createTestChain().client.extend(tx())
     const { txHash } = await scope.tx.broadcastRaw({ txBytes: TX_BYTES })
 
     expect(await scope.tx.fetchTx({ hash: txHash })).toMatchObject({ txHash })

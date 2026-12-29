@@ -1,21 +1,25 @@
 import * as v from 'valibot'
 import { MsgGrantAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
 import { MSG_GRANT_ALLOWANCE } from './typeUrls.js'
 import { resolveGranter } from '../grantParties.js'
 import { encodeMsg, toProtoAny } from '../encodeMsg.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { encodeAllowance, createAllowanceSchema } from './encodeAllowance.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { FeeAllowanceInput } from './types.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type GrantAllowanceRequest = {
   /** Whose fees to pay: an `inj1` or `0x` address. */
@@ -40,12 +44,14 @@ export type PrepareGrantAllowanceError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareGrantAllowanceError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -72,7 +78,7 @@ export const prepareGrant = async (
   request: PrepareGrantAllowanceRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { allowance, ...parties } = parseUserInput(
+  const { allowance, ...parties } = validateInput(
     createRequestSchema(),
     request,
   )

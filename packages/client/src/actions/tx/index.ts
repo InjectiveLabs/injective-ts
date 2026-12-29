@@ -1,4 +1,4 @@
-export { tx } from './decorator.js'
+export { tx } from './extension.js'
 export type { TxMsgs } from './schemas.js'
 export { send, SendError } from './send.js'
 export type { FetchTxRequest } from './fetchTx.js'
@@ -16,7 +16,7 @@ export type {
   TxReadActions,
   TxSigningScope,
   TxWriteActions,
-} from './decorator.js'
+} from './extension.js'
 export type {
   ExecuteTxOptions,
   SimulateTxResult,

@@ -11,8 +11,8 @@ import {
   AcceptedMessageKeysFilter,
   ContractExecutionAuthorization,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/authz_pb'
-import { createAddressSchema } from '../schemas.js'
 import { encodeMsg, toProtoAny } from '../encodeMsg.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   survivesJsonParsing,
   createContractMessageSchema,

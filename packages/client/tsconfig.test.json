@@ -6,14 +6,24 @@
       "@injectivelabs/client/actions": ["./src/actions/index.ts"],
       "@injectivelabs/client/actions/authz": ["./src/actions/authz/index.ts"],
       "@injectivelabs/client/actions/bank": ["./src/actions/bank/index.ts"],
-      "@injectivelabs/client/actions/derivatives": ["./src/actions/derivatives/index.ts"],
-      "@injectivelabs/client/actions/feegrant": ["./src/actions/feegrant/index.ts"],
-      "@injectivelabs/client/actions/portfolio": ["./src/actions/portfolio/index.ts"],
+      "@injectivelabs/client/actions/derivatives": [
+        "./src/actions/derivatives/index.ts"
+      ],
+      "@injectivelabs/client/actions/feegrant": [
+        "./src/actions/feegrant/index.ts"
+      ],
+      "@injectivelabs/client/actions/portfolio": [
+        "./src/actions/portfolio/index.ts"
+      ],
+      "@injectivelabs/client/actions/signer": ["./src/actions/signer/index.ts"],
       "@injectivelabs/client/actions/spot": ["./src/actions/spot/index.ts"],
-      "@injectivelabs/client/actions/staking": ["./src/actions/staking/index.ts"],
+      "@injectivelabs/client/actions/staking": [
+        "./src/actions/staking/index.ts"
+      ],
       "@injectivelabs/client/actions/tx": ["./src/actions/tx/index.ts"],
       "@injectivelabs/client/actions/wasm": ["./src/actions/wasm/index.ts"],
       "@injectivelabs/client/autosign": ["./src/autosign/index.ts"],
+      "@injectivelabs/client/extension": ["./src/extension/index.ts"],
       "@injectivelabs/client/viem": ["./src/signers/viem.ts"],
       "@injectivelabs/client/cosmos": ["./src/signers/cosmos.ts"],
       "@injectivelabs/client/local": ["./src/signers/local.ts"],

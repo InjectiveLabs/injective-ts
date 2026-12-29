@@ -2,8 +2,8 @@ import * as v from 'valibot'
 import { FundingRatesRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb'
 import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_derivative_exchange_rpc_pb.client'
 import { toFundingRate } from './normalize.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { parseUserInput } from '../../errors/index.js'
 import { DerivativesReadError } from './readErrors.js'
 import { createMarketIdSchema } from '../trading/schemas.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
@@ -55,7 +55,7 @@ export const listFundingRates = (
   request: ListFundingRatesRequest,
   options?: RequestOptions,
 ): Paginated<FundingRate> => {
-  const { cursor, ...query } = parseUserInput(createRequestSchema(), request)
+  const { cursor, ...query } = validateInput(createRequestSchema(), request)
   const { marketId } = query
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveDerivativeExchangeRPCClient(

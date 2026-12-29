@@ -1,19 +1,23 @@
 import * as v from 'valibot'
 import { utf8ToBytes } from '@noble/hashes/utils'
 import { MsgMigrateContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { createCodeIdSchema, createJsonTextSchema } from './schemas.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmwasm.wasm.v1.MsgMigrateContract'
 
@@ -43,12 +47,14 @@ export type PrepareMigrateError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareMigrateError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -75,7 +81,7 @@ export const prepareMigrate = async (
   request: PrepareMigrateRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { msg, codeId, contract, ...input } = parseUserInput(
+  const { msg, codeId, contract, ...input } = validateInput(
     createRequestSchema(),
     request,
   )

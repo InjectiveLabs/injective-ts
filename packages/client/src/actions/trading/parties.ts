@@ -1,13 +1,13 @@
 import { withPath } from './withPath.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
 import {
   getSubaccountId,
   assertSubaccountOwnedBy,
 } from '../../encoding/subaccount.js'
-import type { PrepareContext } from '../context.js'
 import type {
   Hex,
   RequestOptions,
+  PrepareContext,
   InjectiveAddress,
 } from '../../types/index.js'
 

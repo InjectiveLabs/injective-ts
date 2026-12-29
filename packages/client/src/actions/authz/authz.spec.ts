@@ -514,7 +514,9 @@ describe('prepareGrant', () => {
     it('writes them inline like the chain, without Amino', async () => {
       const msg = await prepareMessages(['{"claim":{}, "note":"<a>"}'])
 
-      expect(msg).not.toHaveProperty('toAmino')
+      expect(msg.toAmino).toThrow(
+        '/cosmwasm.wasm.v1.AcceptedMessagesFilter has no Amino encoding',
+      )
       expect(stringifyV2Msgs([msg])).toContain(
         '"filter":{"@type":"/cosmwasm.wasm.v1.AcceptedMessagesFilter",' +
           '"messages":[{"claim":{},"note":"\\u003ca\\u003e"}]}',
@@ -540,8 +542,8 @@ describe('prepareGrant', () => {
       async (message) => {
         const msg = await prepareMessages([message])
 
-        expect(msg).not.toHaveProperty('toProtoJson')
-        expect(msg).not.toHaveProperty('toAmino')
+        expect(msg.toProtoJson).toThrow(ValidationError)
+        expect(msg.toAmino).toThrow(ValidationError)
       },
     )
   })
@@ -738,9 +740,13 @@ describe('prepareExec', () => {
     const prepare = (msg: EncodedMsg) =>
       prepareExec(reader, { grantee: GRANTEE, msgs: [send, msg] })
 
-    expect(await prepare(withoutAmino)).not.toHaveProperty('toAmino')
-    expect(await prepare(withoutAmino)).toHaveProperty('toProtoJson')
-    expect(await prepare(withoutProtoJson)).not.toHaveProperty('toProtoJson')
+    expect((await prepare(withoutAmino)).toAmino).toThrow(
+      `${send.typeUrl} has no Amino encoding`,
+    )
+    expect((await prepare(withoutAmino)).toProtoJson).not.toThrow()
+    expect((await prepare(withoutProtoJson)).toProtoJson).toThrow(
+      `${send.typeUrl} has no proto JSON encoding`,
+    )
   })
 
   it('passes on why EIP-712 V1 does not support a message', async () => {
@@ -751,7 +757,9 @@ describe('prepareExec', () => {
       msgs: [send, { ...send, eip712V1UnsupportedReason }],
     })
 
-    expect(msg.eip712V1UnsupportedReason).toBe(eip712V1UnsupportedReason)
+    expect(msg.eip712V1UnsupportedReason).toBe(
+      `${send.typeUrl}: ${eip712V1UnsupportedReason}`,
+    )
   })
 })
 
@@ -764,7 +772,7 @@ describe('writes', () => {
 
   it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = authz()(chain.connect()).authz
+    const scope = chain.signingClient.extend(authz()).authz
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
     const authorized = { grantee: GRANTEE, authorization: GENERIC }
     const revoked = { grantee: GRANTEE, msgTypeUrl: MSG_SEND }
@@ -839,7 +847,7 @@ describe('writes', () => {
 
 describe('authz', () => {
   it('can prepare but not send without a signer', async () => {
-    const scope = authz()(createTestChain().reader)
+    const scope = createTestChain().client.extend(authz())
     const msg = await scope.authz.prepareRevoke({
       granter: GRANTER,
       grantee: GRANTEE,

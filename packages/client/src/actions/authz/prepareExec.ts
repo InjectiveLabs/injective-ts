@@ -1,21 +1,25 @@
 import * as v from 'valibot'
 import { MsgExec } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { MSG_EXEC } from './typeUrls.js'
-import { createAddressSchema } from '../schemas.js'
 import { validateMsgBatch } from '../tx/schemas.js'
-import { resolveSignerAddress } from '../context.js'
 import { encodeMsg, toProtoAny } from '../encodeMsg.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { TxMsgs } from '../tx/schemas.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type ExecRequest = {
   /**
@@ -46,12 +50,14 @@ export type PrepareExecError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareExecError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -74,7 +80,7 @@ export const prepareExec = async (
   request: PrepareExecRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { msgs, ...query } = parseUserInput(createRequestSchema(), request)
+  const { msgs, ...query } = validateInput(createRequestSchema(), request)
   const parts = validateMsgBatch(msgs)
   const grantee =
     query.grantee ??

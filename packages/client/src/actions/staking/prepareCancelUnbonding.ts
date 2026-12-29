@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import { MsgCancelUnbondingDelegation } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
 import { isValidAmount, INVALID_AMOUNT } from '../bank/coins.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   toStakeCoin,
   createStakeEntries,
@@ -10,15 +10,19 @@ import {
 } from './schemas.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { StakeRequest } from './schemas.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmos.staking.v1beta1.MsgCancelUnbondingDelegation'
 const MAX_INT64 = 2n ** 63n - 1n
@@ -54,12 +58,14 @@ export type PrepareCancelUnbondingError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareCancelUnbondingError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -84,7 +90,7 @@ export const prepareCancelUnbonding = async (
   request: PrepareCancelUnbondingRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { delegator, validator, creationHeight, ...stake } = parseUserInput(
+  const { delegator, validator, creationHeight, ...stake } = validateInput(
     createRequestSchema(),
     request,
   )

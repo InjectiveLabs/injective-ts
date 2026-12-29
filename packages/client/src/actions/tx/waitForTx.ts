@@ -4,8 +4,8 @@ import { assertWaitOptions, waitForTransaction } from '../../tx/index.js'
 import {
   ChainError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   SequenceMismatchError,
@@ -55,7 +55,7 @@ export const waitForTx = async (
   request: WaitForTxRequest,
   options?: WaitForTxOptions,
 ): Promise<TxReceipt> => {
-  const { hash } = parseUserInput(createRequestSchema(), request)
+  const { hash } = validateInput(createRequestSchema(), request)
 
   assertWaitOptions(options)
 

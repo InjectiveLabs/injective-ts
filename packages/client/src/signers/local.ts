@@ -1,7 +1,9 @@
 import { secp256k1 } from '@noble/curves/secp256k1'
+import { hexToBytes } from '../encoding/hex.js'
 import { SignerError } from '../errors/index.js'
+import { hashMessage } from '../encoding/eip191.js'
 import { hashTypedData } from '../encoding/eip712.js'
-import { bytesToHex, hexToBytes } from '../encoding/hex.js'
+import { encodeSignature } from '../encoding/signature.js'
 import { buildSignDoc, computeDirectSignDigest } from '../encoding/tx.js'
 import {
   pubKeyToEthAddress,
@@ -61,6 +63,12 @@ const parsePrivateKey = (privateKey: Uint8Array | string): Uint8Array => {
 const signCompact = (digest: Uint8Array, key: Uint8Array): Uint8Array =>
   secp256k1.sign(digest, key, { lowS: true }).toCompactRawBytes()
 
+const signRecoverable = (digest: Uint8Array, key: Uint8Array): Hex => {
+  const signature = secp256k1.sign(digest, key, { lowS: true })
+
+  return encodeSignature(signature.toCompactRawBytes(), signature.recovery)
+}
+
 const toDirectSigner = (
   key: Uint8Array,
   account: SignerAccount,
@@ -90,18 +98,9 @@ const toEip712Signer = (
     type: 'eip712',
     getPubKey: async () => pubKey,
     getAddress: async () => address,
-    signTypedData: async (payload) => {
-      const signature = secp256k1.sign(hashTypedData(payload), key, {
-        lowS: true,
-      })
-
-      return bytesToHex(
-        new Uint8Array([
-          ...signature.toCompactRawBytes(),
-          signature.recovery + 27,
-        ]),
-      )
-    },
+    signMessage: async (message) => signRecoverable(hashMessage(message), key),
+    signTypedData: async (payload) =>
+      signRecoverable(hashTypedData(payload), key),
   }
 }
 

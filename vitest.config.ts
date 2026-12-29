@@ -67,6 +67,10 @@ export default defineConfig({
         __dirname,
         'packages/client/src/actions/portfolio/index.ts',
       ),
+      '@injectivelabs/client/actions/signer': join(
+        __dirname,
+        'packages/client/src/actions/signer/index.ts',
+      ),
       '@injectivelabs/client/actions/spot': join(
         __dirname,
         'packages/client/src/actions/spot/index.ts',
@@ -90,6 +94,10 @@ export default defineConfig({
       '@injectivelabs/client/autosign': join(
         __dirname,
         'packages/client/src/autosign/index.ts',
+      ),
+      '@injectivelabs/client/extension': join(
+        __dirname,
+        'packages/client/src/extension/index.ts',
       ),
       '@injectivelabs/client/encoding': join(
         __dirname,

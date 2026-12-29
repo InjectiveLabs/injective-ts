@@ -11,8 +11,8 @@ import {
 } from '../pagination.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -73,7 +73,7 @@ export const listValidators = (
   request: ListValidatorsRequest = {},
   options?: RequestOptions,
 ): Paginated<ValidatorInfo> => {
-  const { cursor, ...query } = parseUserInput(createRequestSchema(), request)
+  const { cursor, ...query } = validateInput(createRequestSchema(), request)
   const status = query.status ? `BOND_STATUS_${query.status.toUpperCase()}` : ''
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)

@@ -14,13 +14,16 @@ export type StdSignDocParams = {
   readonly msgs: readonly EncodedMsg[]
 }
 
-export const toAminoMsg = (msg: EncodedMsg, index: number): AminoMsg => {
+export const toAminoMsg = (msg: EncodedMsg, path = ''): AminoMsg => {
   if (!msg.toAmino) {
-    throw invalid(`msgs.${index}`, `${msg.typeUrl} has no Amino encoding`)
+    throw invalid(path, `${msg.typeUrl} has no Amino encoding`)
   }
 
   return msg.toAmino()
 }
+
+export const toAminoMsgs = (msgs: readonly EncodedMsg[]): AminoMsg[] =>
+  msgs.map((msg, index) => toAminoMsg(msg, `msgs.${index}`))
 
 /** Builds the document that Amino wallets sign. */
 export const buildStdSignDoc = ({
@@ -44,7 +47,7 @@ export const buildStdSignDoc = ({
     ...(fee.payer && { payer: fee.payer }),
     ...(fee.granter && { granter: fee.granter }),
   },
-  msgs: msgs.map(toAminoMsg),
+  msgs: toAminoMsgs(msgs),
 })
 
 const sortKeys = (value: unknown): unknown => {

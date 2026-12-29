@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { parseUserInput } from '../../errors/index.js'
+import { validateInput } from '../../errors/index.js'
 import { PrepareOffchainError } from './prepareErrors.js'
 import { resolveSubaccountId } from '../trading/parties.js'
 import { createSubaccountIdSchema } from '../trading/schemas.js'
@@ -8,8 +8,11 @@ import {
   resolvePositionMargin,
   createPositionMarginEntries,
 } from './positionMargin.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type DecreaseMarginRequest = {
   readonly marketId: string
@@ -57,7 +60,7 @@ export const prepareDecreaseMargin = async (
   request: PrepareDecreaseMarginRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { destinationSubaccountId, ...input } = parseUserInput(
+  const { destinationSubaccountId, ...input } = validateInput(
     createRequestSchema(),
     request,
   )

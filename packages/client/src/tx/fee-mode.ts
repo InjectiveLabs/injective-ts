@@ -1,26 +1,20 @@
 import { askSigner } from './signing.js'
 import { requireGateway } from './run.js'
+import { getFeePayer } from './gateway.js'
 import { fetchAccountInfo } from './gas.js'
-import { throwIfAborted } from './async.js'
-import { sleep } from '../transport/index.js'
-import { toRecoveryId } from '../encoding/eip712.js'
+import { toRecoveryId } from '../encoding/signature.js'
 import { normalizeAddress } from '../encoding/address.js'
-import { getFeePayer, prepareTxPrerequisites } from './gateway.js'
-import {
-  invalid,
-  SignerError,
-  TransportError,
-  GrpcTransportError,
-} from '../errors/index.js'
+import { invalid, SignerError } from '../errors/index.js'
+import { SignerType, FeeModeType } from '../types/index.js'
+import { assertProtoJsonEncoding } from '../encoding/assertEncodings.js'
 import type { TxRun } from './run.js'
-import type { AllowedMessages } from './gateway.js'
 import type { CoSign, PayerInfo } from './signing.js'
 import type { SequenceReservation } from './sequence.js'
 import type {
+  Signer,
   FeeMode,
-  EncodedMsg,
-  FeeGrantFeeMode,
   FeePayerFeeMode,
+  ExecuteTxOptions,
   FeeDelegationFeeMode,
 } from '../types/index.js'
 
@@ -40,8 +34,6 @@ export type ResolvedFeeMode =
 const COSMOS_SIGNATURE_LENGTH = 64
 const EIP712_SIGNATURE_LENGTH = 65
 
-const MAX_FEE_GRANT_WAIT_MS = 10_000
-
 export const FEE_PAYER_NEEDS_ONE_SIGNATURE =
   'Pass either coSign or feePayerSignature, not both'
 
@@ -53,38 +45,24 @@ export const hasOneFeePayerSignature = ({
   readonly feePayerSignature?: unknown
 }): boolean => !coSign !== !feePayerSignature
 
-export const validateFeeMode = ({ account }: TxRun, feeMode: FeeMode): void => {
-  if (
-    feeMode.type === 'feeGrant' &&
-    account.type === 'eip712' &&
-    account.signMode === 'aminoJson'
-  ) {
-    throw invalid('feeMode', 'EIP-712 V1 does not support fee grants. Use V2')
+const assertSignerSupport = (
+  { type }: Signer,
+  { type: feeMode }: FeeMode,
+): void => {
+  if (feeMode === FeeModeType.feeGrant && type === SignerType.eip712) {
+    throw invalid(
+      'feeMode',
+      'The chain ignores fee grants of EIP-712 signers. Use `feeDelegation`',
+    )
   }
 
-  if (
-    feeMode.type === 'feeDelegation' &&
-    account.type === 'cosmos' &&
-    account.signMode === 'aminoJson'
-  ) {
+  if (feeMode === FeeModeType.feeDelegation && type === 'cosmos-amino') {
     throw invalid('feeMode', 'Fee delegation does not support Amino signers')
-  }
-
-  if (feeMode.type !== 'feePayer') {
-    return
-  }
-
-  if (!hasOneFeePayerSignature(feeMode)) {
-    throw invalid('feeMode', FEE_PAYER_NEEDS_ONE_SIGNATURE)
-  }
-
-  if (normalizeAddress(feeMode.feePayer) === account.address) {
-    throw invalid('feeMode.feePayer', 'The fee payer is the signer itself')
   }
 }
 
-export const validatePresignedTerms = (
-  { options: { gas, timeoutHeight } }: TxRun,
+const assertPresignedTerms = (
+  { gas, timeoutHeight }: ExecuteTxOptions,
   feeMode: FeeMode,
 ): void => {
   if (
@@ -102,81 +80,54 @@ export const validatePresignedTerms = (
   }
 }
 
-const areMessagesAllowed = (
-  allowedMessages: AllowedMessages,
-  msgs: readonly EncodedMsg[],
-): boolean =>
-  allowedMessages === 'all' ||
-  msgs.every(({ typeUrl }) => allowedMessages.includes(typeUrl))
-
-const requestGranter = async (
-  run: TxRun,
-  { fallbackToDelegation }: FeeGrantFeeMode,
-): Promise<string> => {
-  const { msgs, network, request, account } = run
-  const gateway = requireGateway(run)
-  const deadline = Date.now() + MAX_FEE_GRANT_WAIT_MS
-
-  for (;;) {
-    const { feeGrant, blockers, retryAfterMs } = await prepareTxPrerequisites(
-      gateway,
-      {
-        requestFeeGrant: true,
-        address: account.address,
-        chainId: network.chainId,
-      },
-      request,
-    )
-
-    if (feeGrant && areMessagesAllowed(feeGrant.allowedMessages, msgs)) {
-      return feeGrant.granter
-    }
-
-    const canWait =
-      !feeGrant &&
-      !fallbackToDelegation &&
-      retryAfterMs > 0 &&
-      Date.now() + retryAfterMs < deadline
-
-    if (!canWait) {
-      throw new GrpcTransportError(
-        feeGrant
-          ? 'The fee grant does not cover the messages'
-          : 'No fee grant is available',
-        { code: blockers[0] },
-      )
-    }
-
-    await sleep(retryAfterMs, request.signal)
+export const assertOtherFeePayer = (
+  signerAddress: string,
+  feeMode: FeeMode,
+): void => {
+  if (
+    feeMode.type === 'feePayer' &&
+    normalizeAddress(feeMode.feePayer) === signerAddress
+  ) {
+    throw invalid('feeMode.feePayer', 'The fee payer is the signer itself')
   }
 }
 
-export const resolveFeeMode = async (
-  run: TxRun,
+const needsGateway = (feeMode: FeeMode): boolean =>
+  feeMode.type === 'feeDelegation' ||
+  (feeMode.type === 'feeGrant' && !feeMode.granter)
+
+export const validateFeeTerms = (
+  {
+    signer,
+    options,
+    ...service
+  }: Pick<TxRun, 'network' | 'gateway' | 'options'> & {
+    readonly signer: Signer
+  },
   feeMode: FeeMode,
-): Promise<ResolvedFeeMode> => {
-  if (feeMode.type !== 'feeGrant') {
-    return feeMode
+): void => {
+  assertSignerSupport(signer, feeMode)
+  assertPresignedTerms(options, feeMode)
+
+  if (needsGateway(feeMode)) {
+    requireGateway(service)
+  }
+}
+
+export const validateFeeMode = (
+  { msgs, account }: TxRun,
+  feeMode: FeeMode,
+): void => {
+  assertSignerSupport(account.signer, feeMode)
+  assertOtherFeePayer(account.address, feeMode)
+
+  // The service takes proto JSON, also for what is signed with V1.
+  if (feeMode.type === 'feeDelegation' && account.signMode === 'aminoJson') {
+    assertProtoJsonEncoding(msgs)
   }
 
-  if (feeMode.granter) {
-    return { type: 'direct', granter: normalizeAddress(feeMode.granter) }
-  }
-
-  try {
-    return { type: 'direct', granter: await requestGranter(run, feeMode) }
-  } catch (error) {
-    throwIfAborted(run.request.signal)
-
-    if (!feeMode.fallbackToDelegation || !(error instanceof TransportError)) {
-      throw error
-    }
-
-    const delegation = { type: 'feeDelegation' } as const
-
-    validateFeeMode(run, delegation)
-
-    return delegation
+  if (feeMode.type === 'feePayer' && !hasOneFeePayerSignature(feeMode)) {
+    throw invalid('feeMode', FEE_PAYER_NEEDS_ONE_SIGNATURE)
   }
 }
 
@@ -200,6 +151,7 @@ const createCoSign =
       )
     }
 
+    // Unlike the signer, the chain recovers the payer, and only from 0 or 1.
     return account.type === 'eip712'
       ? signature.map((byte, index) =>
           index === EIP712_SIGNATURE_LENGTH - 1 ? toRecoveryId(byte) : byte,

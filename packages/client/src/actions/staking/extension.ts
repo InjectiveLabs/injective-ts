@@ -2,7 +2,6 @@ import { delegate } from './delegate.js'
 import { undelegate } from './undelegate.js'
 import { redelegate } from './redelegate.js'
 import { fetchRewards } from './fetchRewards.js'
-import { isSigningContext } from '../context.js'
 import { fetchValidator } from './fetchValidator.js'
 import { listValidators } from './listValidators.js'
 import { fetchDelegation } from './fetchDelegation.js'
@@ -10,6 +9,7 @@ import { listDelegations } from './listDelegations.js'
 import { prepareDelegate } from './prepareDelegate.js'
 import { cancelUnbonding } from './cancelUnbonding.js'
 import { withdrawRewards } from './withdrawRewards.js'
+import { defineExtension } from '../../extension/index.js'
 import { listRedelegations } from './listRedelegations.js'
 import { prepareUndelegate } from './prepareUndelegate.js'
 import { prepareRedelegate } from './prepareRedelegate.js'
@@ -53,11 +53,11 @@ import type {
 import type {
   Paginated,
   TxReceipt,
+  Extension,
   EncodedMsg,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SigningClientContext,
 } from '../../types/index.js'
@@ -545,21 +545,13 @@ const bindWriteActions = (
  * })
  * ```
  */
-export const staking = (): ClientDecorator<
-  StakingScope,
-  StakingSigningScope
-> => {
-  function decorate(context: SigningClientContext): StakingSigningScope
-  function decorate(context: ClientContext): StakingScope
-  function decorate(context: ClientContext): StakingScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      staking: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const staking = (): Extension<
+  'staking',
+  StakingReadActions,
+  StakingWriteActions
+> =>
+  defineExtension({
+    name: 'staking',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

@@ -19,8 +19,8 @@ import {
 } from '../trading/schemas.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -99,7 +99,7 @@ export const listOrders = (
   request: ListSpotOrdersRequest = {},
   options?: RequestOptions,
 ): Paginated<SpotOrder> => {
-  const { cursor, marketId, marketIds, ...filters } = parseUserInput(
+  const { cursor, marketId, marketIds, ...filters } = validateInput(
     createRequestSchema(),
     request,
   )

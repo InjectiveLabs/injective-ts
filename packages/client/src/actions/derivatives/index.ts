@@ -1,6 +1,5 @@
-export { derivatives } from './decorator.js'
+export { derivatives } from './extension.js'
 export type { TxContext } from '../../tx/index.js'
-export type { PrepareContext } from '../context.js'
 export type { CancelOrderInput } from './cancelInput.js'
 export type { ListPositionsRequest } from './listPositions.js'
 export type { ListDerivativeOrdersRequest } from './listOrders.js'
@@ -93,12 +92,6 @@ export {
   PrepareBatchUpdateDerivativeOrdersError,
 } from './prepareBatchUpdateOrders.js'
 export type {
-  Subscription,
-  SubscribeOptions,
-  WaitForTxOptions,
-  ExecuteTxOptions,
-} from '../../types/index.js'
-export type {
   PlaceDerivativeLimitOrderRequest,
   PreparePlaceDerivativeLimitOrderRequest,
 } from './preparePlaceLimitOrder.js'
@@ -111,11 +104,18 @@ export type {
   PrepareBatchUpdateDerivativeOrdersRequest,
 } from './prepareBatchUpdateOrders.js'
 export type {
+  Subscription,
+  PrepareContext,
+  SubscribeOptions,
+  WaitForTxOptions,
+  ExecuteTxOptions,
+} from '../../types/index.js'
+export type {
   DerivativesScope,
   DerivativesReadActions,
   DerivativesSigningScope,
   DerivativesWriteActions,
-} from './decorator.js'
+} from './extension.js'
 export {
   DerivativeOrderType,
   DerivativeOrderSide,

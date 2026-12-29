@@ -1,11 +1,13 @@
-import { rejectRole } from '../context.js'
+import { rejectRole } from '../rejectRole.js'
 import { assertTxOptions } from '../schemas.js'
 import { prepareExecute } from './prepareExecute.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'
 import type { TxContext } from '../../tx/index.js'
 import type { ExecuteRequest } from './prepareExecute.js'
 import type {
+  TxResult,
   TxReceipt,
+  StrictTxOptions,
   BroadcastHandle,
   ExecuteTxOptions,
 } from '../../types/index.js'
@@ -45,11 +47,11 @@ export function execute(
   options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
 ): Promise<BroadcastHandle>
 /** Resolves with what `options.confirm` asks for. */
-export function execute(
+export function execute<Options extends StrictTxOptions<Options>>(
   context: TxContext,
   request: ExecuteRequest,
-  options?: ExecuteTxOptions,
-): Promise<TxReceipt | BroadcastHandle>
+  options?: Options,
+): Promise<TxResult<Options>>
 export async function execute(
   context: TxContext,
   request: ExecuteRequest,

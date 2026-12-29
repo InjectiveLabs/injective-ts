@@ -1,10 +1,9 @@
 import * as v from 'valibot'
-import { memoryVault } from './vault.js'
 import { OnIneligible } from './types.js'
 import { FeeModeType } from '../types/index.js'
 import { DEFAULT_PRODUCT } from './derivation.js'
 import { assertTxOptions } from '../actions/schemas.js'
-import { invalid, parseUserInput } from '../errors/index.js'
+import { invalid, validateInput } from '../errors/index.js'
 import {
   createNameSchema,
   createDerivationSchema,
@@ -26,7 +25,6 @@ export type AutosignConfig = AutosignOptions &
     Pick<
       AutosignOptions,
       | 'now'
-      | 'vault'
       | 'product'
       | 'derivation'
       | 'onIneligible'
@@ -64,7 +62,6 @@ export const resolveConfig = (options: AutosignOptions): AutosignConfig => {
   const config: AutosignConfig = {
     ...options,
     now: options.now ?? Date.now,
-    vault: options.vault ?? memoryVault(),
     product: options.product ?? DEFAULT_PRODUCT,
     derivation: options.derivation ?? { version: 'v1' },
     onIneligible: options.onIneligible ?? OnIneligible.fallback,
@@ -74,7 +71,7 @@ export const resolveConfig = (options: AutosignOptions): AutosignConfig => {
       options.renewThresholdSeconds ?? DEFAULT_RENEW_THRESHOLD_SECONDS,
   }
 
-  parseUserInput(createOptionsSchema(), config)
+  validateInput(createOptionsSchema(), config)
   assertOneGrantPerSlot('grants', config.grants)
   assertSessionCanPay(options.feeMode)
   toExpiration(config.now(), config.grantDurationSeconds)

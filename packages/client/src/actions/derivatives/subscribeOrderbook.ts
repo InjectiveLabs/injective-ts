@@ -3,9 +3,9 @@ import { InjectiveDerivativeExchangeRPCClient } from '@injectivelabs/indexer-pro
 import { toOrderbookUpdate } from './normalize.js'
 import { derivativeMarkets } from './marketCache.js'
 import { fetchOrderbook } from './fetchOrderbook.js'
+import { validateInput } from '../../errors/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { assertSubscribeOptions } from '../schemas.js'
-import { parseUserInput } from '../../errors/index.js'
 import { syncOrderbook } from '../trading/syncOrderbook.js'
 import { DerivativesStreamError } from './subscriptionErrors.js'
 import { createOrderbookRequestSchema } from '../trading/schemas.js'
@@ -51,7 +51,7 @@ export const subscribeOrderbook = (
 ): Subscription<DerivativeOrderbook> => {
   assertSubscribeOptions(options)
 
-  const { depth, marketId } = parseUserInput(
+  const { depth, marketId } = validateInput(
     createOrderbookRequestSchema(),
     request,
   )

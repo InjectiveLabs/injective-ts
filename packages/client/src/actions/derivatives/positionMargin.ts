@@ -1,13 +1,16 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { resolveSender, resolveSubaccountId } from '../trading/parties.js'
 import {
   createMarketIdSchema,
   createSubaccountIdSchema,
   createPositiveDecimalSchema,
 } from '../trading/schemas.js'
-import type { PrepareContext } from '../context.js'
-import type { RequestOptions, InjectiveAddress } from '../../types/index.js'
+import type {
+  RequestOptions,
+  PrepareContext,
+  InjectiveAddress,
+} from '../../types/index.js'
 
 type PositionMargin = {
   readonly marketId: string

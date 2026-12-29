@@ -7,8 +7,11 @@ import type {
   ResolvedGrantSpec,
 } from './grants.js'
 import type {
+  Hex,
   FeeMode,
   TxReceipt,
+  TypedData,
+  EvmAddress,
   EncodedMsg,
   RequestOptions,
   BroadcastHandle,
@@ -63,6 +66,64 @@ export type AutosignOptions = {
   readonly now?: () => number
 }
 
+/** The primary wallet signs what is about the session itself. */
+export type AutosignTxOptions = ExecuteTxOptions & {
+  readonly signWith?: 'wallet'
+}
+
+export type AutosignMsgsContext = {
+  /** The `inj1` address of the primary wallet. */
+  readonly granter: InjectiveAddress
+  readonly sessionAddress: InjectiveAddress
+}
+
+/** Messages, or what makes them once there is a session key. */
+export type AutosignMsgs =
+  | readonly EncodedMsg[]
+  | ((
+      context: AutosignMsgsContext,
+    ) => readonly EncodedMsg[] | Promise<readonly EncodedMsg[]>)
+
+export type AutosignGrantOptions = AutosignTxOptions & {
+  /**
+   * What else the primary wallet approves, in the same transaction as the grants
+   * and after them. Sent also when no grant is missing.
+   */
+  readonly msgs?: AutosignMsgs
+}
+
+export type AutosignRevokeOptions = AutosignTxOptions & {
+  /**
+   * What else the primary wallet approves, in the same transaction and after what
+   * takes back the grants. Sent also when no grant is left.
+   */
+  readonly msgs?: AutosignMsgs
+}
+
+/**
+ * Signs as the session what is not a transaction. Throws an
+ * `AutosignNotReadyError` once its key is no longer on this device. Whoever has
+ * it can sign anything as the session, but not read the key.
+ */
+export type SessionSigner = {
+  readonly address: InjectiveAddress
+  readonly evmAddress: EvmAddress
+  /** Compressed secp256k1 public key (33 bytes). */
+  readonly pubKey: Uint8Array
+  /**
+   * Signs a text, or bytes as they are, with EIP-191 (`personal_sign`).
+   *
+   * @throws `SessionSignError`
+   */
+  signMessage(message: string | Uint8Array): Promise<Hex>
+  /**
+   * Signs EIP-712 typed data, whose `types` must include `EIP712Domain`.
+   *
+   * @throws `SessionSignError`
+   */
+  signTypedData(typedData: TypedData): Promise<Hex>
+}
+
 export type AutosignStatus = {
   /** There is a local key, and everything it needs is granted. */
   readonly enabled: boolean
@@ -91,7 +152,7 @@ export type AutosignSession = {
 
 export type AutosignSetup<Tx = TxReceipt | BroadcastHandle> =
   AutosignSession & {
-    /** Absent when everything was granted already. */
+    /** Absent when there was nothing to send. */
     readonly tx?: Tx
   }
 
@@ -160,8 +221,8 @@ export type AutosignReadActions = {
 
 export type AutosignWriteActions = {
   /**
-   * Gets the address of the session key of the signer, if there is one on this
-   * device.
+   * Gets the address of the session key of a primary wallet, if there is one on
+   * this device. Defaults to that of the signer.
    *
    * @example
    * ```ts
@@ -170,10 +231,13 @@ export type AutosignWriteActions = {
    *
    * @throws `GetSessionAddressError`
    */
-  getSessionAddress(): Promise<InjectiveAddress | undefined>
+  getSessionAddress(
+    primaryAddress?: string,
+  ): Promise<InjectiveAddress | undefined>
   /**
-   * Deletes the session key of the signer from this device. What it was granted
-   * stays on chain until it ends, so call `revoke` first to take it back.
+   * Deletes the session key of a primary wallet from this device, by default
+   * that of the signer. What it was granted stays on chain until it ends, so call
+   * `revoke` first to take it back.
    *
    * @example
    * ```ts
@@ -183,11 +247,11 @@ export type AutosignWriteActions = {
    *
    * @throws `ClearLocalKeyError`
    */
-  clearLocalKey(): Promise<void>
+  clearLocalKey(primaryAddress?: string): Promise<void>
   /**
-   * Compares what the signer granted to what the session needs, without sending
-   * or storing anything, or asking the wallet to sign. Without a
-   * `sessionAddress`, it needs a session key on this device.
+   * Compares what a primary wallet, by default the signer, granted to what the
+   * session needs, without sending or storing anything, or asking the wallet to
+   * sign. Without a `sessionAddress`, it needs a session key on this device.
    *
    * @example
    * ```ts
@@ -213,6 +277,34 @@ export type AutosignWriteActions = {
    */
   status(options?: RequestOptions): Promise<AutosignStatus>
   /**
+   * Gets a signer that signs as the session, for a backend that accepts its
+   * signatures. It needs a session key on this device, but no grants, and never
+   * exposes the private key.
+   *
+   * @example
+   * ```ts
+   * const session = await client.autosign.getSessionSigner()
+   * const signature = await session.signMessage(`Sign in: ${nonce}`)
+   * ```
+   *
+   * @throws `GetSessionSignerError`
+   */
+  getSessionSigner(): Promise<SessionSigner>
+  /**
+   * Fetches ahead of time what the next transaction of the session needs, e.g.
+   * when a form opens, so that it only has to be simulated and sent. It lasts
+   * for about 10 seconds. Nothing is signed, and calls at the same time share one
+   * run. A transaction works as well without it, or after it failed.
+   *
+   * @example
+   * ```ts
+   * client.autosign.warmUp().catch(reportError)
+   * ```
+   *
+   * @throws `WarmUpError`
+   */
+  warmUp(options?: RequestOptions): Promise<void>
+  /**
    * Gets the session key by asking the wallet to sign a text, or generates it
    * when it is ephemeral, and stores it on this device. Replaces the stored one.
    *
@@ -226,8 +318,8 @@ export type AutosignWriteActions = {
   deriveKey(options?: Pick<RequestOptions, 'signal'>): Promise<AutosignSession>
   /**
    * Grants the session what is missing or ends soon, in one transaction that
-   * the primary wallet signs. Resolves with nothing when nothing is missing.
-   * Needs a session key on this device.
+   * the primary wallet signs, along with `options.msgs`. Resolves with nothing
+   * when there is nothing to send. Needs a session key on this device.
    *
    * @example
    * ```ts
@@ -238,38 +330,52 @@ export type AutosignWriteActions = {
    * @throws `GrantError`
    */
   grant(
-    options?: ExecuteTxOptions & { readonly confirm?: 'included' },
+    options?: AutosignGrantOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt | undefined>
   /** Resolves with a handle once the node accepted the transaction. */
   grant(
-    options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
+    options: AutosignGrantOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle | undefined>
   /** Resolves with what `options.confirm` asks for. */
   grant(
-    options?: ExecuteTxOptions,
+    options?: AutosignGrantOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined>
   /**
    * Makes the session ready: derives its key, unless this device has one, and
    * grants it what is missing or ends soon. A corrupt key is derived again,
    * unless it was ephemeral. Calls at the same time share one setup, with the
-   * fee and gas options of the first.
+   * fee and gas options of the first. One with `msgs` waits for it instead, and
+   * then does its own.
    *
    * @example
    * ```ts
    * const { sessionAddress } = await client.autosign.setup()
    * ```
    *
+   * @example
+   * ```ts
+   * await client.autosign.setup({
+   *   msgs: async ({ granter, sessionAddress }) => [
+   *     await client.feegrant.prepareGrant({
+   *       granter,
+   *       grantee: sessionAddress,
+   *       allowance: { type: 'basic' },
+   *     }),
+   *   ],
+   * })
+   * ```
+   *
    * @throws `SetupError`
    */
   setup(
-    options?: ExecuteTxOptions & { readonly confirm?: 'included' },
+    options?: AutosignGrantOptions & { readonly confirm?: 'included' },
   ): Promise<AutosignSetup<TxReceipt>>
   /** Resolves with a handle once the node accepted the transaction. */
   setup(
-    options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
+    options: AutosignGrantOptions & { readonly confirm: 'broadcast' },
   ): Promise<AutosignSetup<BroadcastHandle>>
   /** Resolves with what `options.confirm` asks for. */
-  setup(options?: ExecuteTxOptions): Promise<AutosignSetup>
+  setup(options?: AutosignGrantOptions): Promise<AutosignSetup>
   /**
    * Grants again what ends soon, in one transaction that the primary wallet
    * signs. Resolves with nothing when nothing does. What is not granted at all
@@ -287,21 +393,26 @@ export type AutosignWriteActions = {
    * @throws `RenewError`
    */
   renew(
-    options?: ExecuteTxOptions & { readonly confirm?: 'included' },
+    options?: AutosignTxOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt | undefined>
   /** Resolves with a handle once the node accepted the transaction. */
   renew(
-    options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
+    options: AutosignTxOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle | undefined>
   /** Resolves with what `options.confirm` asks for. */
   renew(
-    options?: ExecuteTxOptions,
+    options?: AutosignTxOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined>
   /**
    * Takes back everything that the session was granted, also what the options no
    * longer ask for, and what they ask for other grantees. It is one transaction
-   * that the primary wallet signs. Resolves with nothing when nothing is
-   * granted. The key stays on this device until `clearLocalKey`.
+   * that the primary wallet signs, along with `options.msgs`. Resolves with
+   * nothing when there is nothing to send. The key stays on this device until
+   * `clearLocalKey`.
+   *
+   * Only grants are taken back. What else the session may do, such as signing
+   * for the wallet, takes `msgs`. Without a session key on this device, pass the
+   * `sessionAddress`, also for those.
    *
    * Grants with an authorization of type `unknown` are left as they are: take
    * those back by message type with `client.authz.revoke`.
@@ -312,21 +423,29 @@ export type AutosignWriteActions = {
    * await client.autosign.revoke({ sessionAddress: 'inj1...' })
    * ```
    *
+   * @example
+   * ```ts
+   * await client.autosign.revoke(undefined, {
+   *   msgs: ({ sessionAddress }) =>
+   *     client.rfq.prepareRevoke({ sessionAddress }),
+   * })
+   * ```
+   *
    * @throws `RevokeError`
    */
   revoke(
     request?: AutosignRevokeRequest,
-    options?: ExecuteTxOptions & { readonly confirm?: 'included' },
+    options?: AutosignRevokeOptions & { readonly confirm?: 'included' },
   ): Promise<TxReceipt | undefined>
   /** Resolves with a handle once the node accepted the transaction. */
   revoke(
     request: AutosignRevokeRequest | undefined,
-    options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
+    options: AutosignRevokeOptions & { readonly confirm: 'broadcast' },
   ): Promise<BroadcastHandle | undefined>
   /** Resolves with what `options.confirm` asks for. */
   revoke(
     request?: AutosignRevokeRequest,
-    options?: ExecuteTxOptions,
+    options?: AutosignRevokeOptions,
   ): Promise<TxReceipt | BroadcastHandle | undefined>
 }
 
@@ -335,5 +454,5 @@ export type AutosignReadScope = {
 }
 
 export type AutosignSigningScope = {
-  readonly autosign: AutosignReadActions & AutosignWriteActions
+  readonly autosign: AutosignWriteActions
 }

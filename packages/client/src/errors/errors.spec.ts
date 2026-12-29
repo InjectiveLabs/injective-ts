@@ -7,7 +7,7 @@ import {
   SignerError,
   TimeoutError,
   mapGrpcError,
-  parseUserInput,
+  validateInput,
   decodeResponse,
   TransportError,
   makeErrorGuard,
@@ -19,6 +19,7 @@ import {
   parseSequenceMismatch,
   UnexpectedResponseError,
 } from './index.js'
+import type { StandardSchema } from './index.js'
 
 const catchError = (run: () => unknown): unknown => {
   try {
@@ -48,7 +49,7 @@ describe('makeErrorGuard', () => {
   })
 })
 
-describe('parseUserInput', () => {
+describe('validateInput', () => {
   const schema = v.object({
     to: v.pipe(v.string(), v.minLength(1, 'Required')),
     coins: v.array(v.object({ amount: v.string() })),
@@ -60,20 +61,49 @@ describe('parseUserInput', () => {
       v.transform((value) => BigInt(value)),
     )
 
-    expect(parseUserInput(v.object({ amount }), { amount: '5' })).toEqual({
+    expect(validateInput(v.object({ amount }), { amount: '5' })).toEqual({
       amount: 5n,
     })
   })
 
   it('lists every issue with its path', () => {
     const error = catchError(() =>
-      parseUserInput(schema, { to: '', coins: [{ amount: 1 }] }),
+      validateInput(schema, { to: '', coins: [{ amount: 1 }] }),
     )
 
     expect(error).toBeInstanceOf(ValidationError)
     expect(error).toMatchObject({
       issues: [{ path: 'to', message: 'Required' }, { path: 'coins.0.amount' }],
     })
+  })
+
+  it('takes a Standard Schema of any library', () => {
+    const anySchema: StandardSchema<{ denom: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'spec',
+        validate: (value) =>
+          value === 'inj'
+            ? { value: { denom: 'inj' } }
+            : { issues: [{ message: 'Unknown', path: ['coins', { key: 0 }] }] },
+      },
+    }
+
+    expect(validateInput(anySchema, 'inj').denom).toBe('inj')
+    expect(() => validateInput(anySchema, 'usdt')).toThrow('coins.0: Unknown')
+  })
+
+  it('refuses an asynchronous schema', () => {
+    const asyncSchema = v.pipeAsync(
+      v.string(),
+      v.checkAsync(async () => {
+        throw new Error('Not awaited')
+      }),
+    )
+
+    expect(() => validateInput(asyncSchema, 'inj')).toThrow(
+      'The schema is asynchronous',
+    )
   })
 })
 

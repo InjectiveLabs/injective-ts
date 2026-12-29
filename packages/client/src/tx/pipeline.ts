@@ -1,10 +1,17 @@
 import { emit, createRun } from './run.js'
+import { missingSession } from './session.js'
 import { notify } from '../transport/index.js'
 import { submitTransaction } from './submit.js'
 import { normalizeAddress } from '../encoding/address.js'
 import { simulate, resolveGasPrice } from './estimate.js'
 import { confirmInclusion, createBroadcastHandle } from './broadcast.js'
-import { TxStage, ConfirmMode, CLIENT_INTERNAL } from '../types/index.js'
+import { resolvePayer, validateFeeMode, validateFeeTerms } from './fee-mode.js'
+import {
+  TxStage,
+  SignWith,
+  ConfirmMode,
+  CLIENT_INTERNAL,
+} from '../types/index.js'
 import {
   adjustGas,
   createFee,
@@ -12,12 +19,12 @@ import {
   DEFAULT_GAS_PRICE,
 } from './gas.js'
 import {
-  resolvePayer,
-  resolveFeeMode,
-  validateFeeMode,
-  validatePresignedTerms,
-} from './fee-mode.js'
-import type { TxContext } from './run.js'
+  ChainError,
+  AmbiguousBroadcastError,
+  UnexpectedResponseError,
+} from '../errors/index.js'
+import type { Submission } from './submit.js'
+import type { TxRun, TxContext } from './run.js'
 import type {
   TxRoute,
   RoutedTx,
@@ -44,10 +51,17 @@ type TxRequest<Options> = [
 ]
 
 const resolveRoute = async (
-  ...[context, msgs, options = {}]: TxRequest<ExecuteTxOptions>
+  [context, msgs, options = {}]: TxRequest<ExecuteTxOptions>,
+  kind?: Pick<TxRoute, 'isSimulation'>,
 ): Promise<RoutedTx> => {
   const { txRouter, ...internals } = context[CLIENT_INTERNAL]
+
+  if (!txRouter && options.signWith === SignWith.session) {
+    throw missingSession()
+  }
+
   const route: TxRoute = {
+    ...kind,
     msgs,
     options,
     context: { [CLIENT_INTERNAL]: internals },
@@ -59,7 +73,9 @@ const resolveRoute = async (
 export const simulateTransaction = async (
   ...request: TxRequest<SimulateTxOptions>
 ): Promise<SimulateTxResult> => {
-  const { context, msgs, options } = await resolveRoute(...request)
+  const { context, msgs, options } = await resolveRoute(request, {
+    isSimulation: true,
+  })
   const run = await createRun(context, msgs, options)
   const feeMode = options.feeMode ?? context[CLIENT_INTERNAL].feeMode
 
@@ -96,38 +112,58 @@ export const simulateTransaction = async (
   }
 }
 
-export function executeTransaction(
-  context: TxContext,
-  msgs: readonly EncodedMsg[],
-  options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
-): Promise<BroadcastHandle>
-export function executeTransaction(
-  context: TxContext,
-  msgs: readonly EncodedMsg[],
-  options?: ExecuteTxOptions & { readonly confirm?: 'included' },
-): Promise<TxReceipt>
-export function executeTransaction(
-  context: TxContext,
-  msgs: readonly EncodedMsg[],
-  options?: ExecuteTxOptions,
-): Promise<TxReceipt | BroadcastHandle>
-export async function executeTransaction(
-  ...request: TxRequest<ExecuteTxOptions>
-): Promise<TxReceipt | BroadcastHandle> {
-  const { context, msgs, options, onOutcome } = await resolveRoute(...request)
+type Submit = (run: TxRun, context: TxContext) => Promise<Submission>
+
+const submitMsgs: Submit = async (run, context) => {
+  const feeMode = run.options.feeMode ?? context[CLIENT_INTERNAL].feeMode
+
+  validateFeeMode(run, feeMode)
+  validateFeeTerms({ ...run, signer: run.account.signer }, feeMode)
+
+  return submitTransaction(run, feeMode)
+}
+
+const submitAndNotify = async (
+  submit: () => Promise<Submission>,
+  onBroadcast: RoutedTx['onBroadcast'],
+): Promise<Submission> => {
+  try {
+    const submission = await submit()
+
+    notify(onBroadcast)
+
+    return submission
+  } catch (error) {
+    if (
+      error instanceof AmbiguousBroadcastError ||
+      error instanceof UnexpectedResponseError
+    ) {
+      notify(onBroadcast)
+    }
+
+    throw error
+  }
+}
+
+export const executeRouted = async (
+  request: TxRequest<ExecuteTxOptions>,
+  submit: Submit,
+): Promise<TxReceipt | BroadcastHandle> => {
+  const { context, msgs, options, isSession, ...listeners } =
+    await resolveRoute(request)
+  const { onOutcome, onSettled, onBroadcast } = listeners
 
   try {
     const { confirm, headers, signal, timeout, pollIntervalMs } = options
-    const run = await createRun(context, msgs, options)
-    const feeMode = options.feeMode ?? context[CLIENT_INTERNAL].feeMode
-
-    validateFeeMode(run, feeMode)
-    validatePresignedTerms(run, feeMode)
-
-    const txHash = await submitTransaction(
-      run,
-      await resolveFeeMode(run, feeMode),
+    const run = { ...(await createRun(context, msgs, options)), isSession }
+    const { txHash, onIncluded } = await submitAndNotify(
+      () => submit(run, context),
+      onBroadcast,
     )
+    const settle = () => {
+      notify(onIncluded)
+      notify(onSettled)
+    }
 
     emit(run, { stage: TxStage.broadcast, txHash })
 
@@ -138,11 +174,20 @@ export async function executeTransaction(
     const waitForInclusion = async (
       waitOptions?: WaitForTxOptions,
     ): Promise<TxReceipt> => {
-      const receipt = await handle.waitForInclusion(waitOptions)
+      try {
+        const receipt = await handle.waitForInclusion(waitOptions)
 
-      emit(run, { stage: TxStage.included, txHash })
+        settle()
+        emit(run, { stage: TxStage.included, txHash })
 
-      return receipt
+        return receipt
+      } catch (error) {
+        if (error instanceof ChainError) {
+          settle()
+        }
+
+        throw error
+      }
     }
 
     if (confirm === ConfirmMode.broadcast) {
@@ -164,4 +209,25 @@ export async function executeTransaction(
 
     throw error
   }
+}
+
+export function executeTransaction(
+  context: TxContext,
+  msgs: readonly EncodedMsg[],
+  options: ExecuteTxOptions & { readonly confirm: 'broadcast' },
+): Promise<BroadcastHandle>
+export function executeTransaction(
+  context: TxContext,
+  msgs: readonly EncodedMsg[],
+  options?: ExecuteTxOptions & { readonly confirm?: 'included' },
+): Promise<TxReceipt>
+export function executeTransaction(
+  context: TxContext,
+  msgs: readonly EncodedMsg[],
+  options?: ExecuteTxOptions,
+): Promise<TxReceipt | BroadcastHandle>
+export function executeTransaction(
+  ...request: TxRequest<ExecuteTxOptions>
+): Promise<TxReceipt | BroadcastHandle> {
+  return executeRouted(request, submitMsgs)
 }

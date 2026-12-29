@@ -5,6 +5,7 @@ import { Query as AuthQuery } from '@injectivelabs/core-proto-ts-v2/generated/co
 import { MsgGrantAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
 import { Service as TxService } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/service_pb'
 import { Query as AuthzQuery } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/query_pb'
+import { InjectiveExchangeRPC } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_exchange_rpc_pb'
 import { GenericAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 import { PubKey } from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import {
@@ -35,6 +36,7 @@ import type { Any } from '@injectivelabs/core-proto-ts-v2/generated/google/proto
 import type { GrantAuthorization } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/authz_pb'
 
 export const HEIGHT = 1_000n
+export const SPONSOR = ethToInjective(`0x${'99'.repeat(20)}`)
 export const PRIVATE_KEY = '01'.repeat(32)
 const PRIMARY_ACCOUNT_NUMBER = 7n
 const SESSION_ACCOUNT_NUMBER = 8n
@@ -50,7 +52,14 @@ export const EXECUTE_COMPAT = '/injective.wasmx.v1.MsgExecuteContractCompat'
 export const GRANT_ALLOWANCE = '/cosmos.feegrant.v1beta1.MsgGrantAllowance'
 const GENERIC_AUTHORIZATION = '/cosmos.authz.v1beta1.GenericAuthorization'
 
-const SERVICES = [AuthQuery, AuthzQuery, TxService, TxFeesQuery, BlockService]
+const SERVICES = [
+  AuthQuery,
+  AuthzQuery,
+  TxService,
+  TxFeesQuery,
+  BlockService,
+  InjectiveExchangeRPC,
+]
 
 let nodes = 0
 
@@ -89,6 +98,7 @@ const toGrantedTypeUrl = ({ authorization }: GrantAuthorization): string =>
     : EXECUTE_COMPAT
 
 export const createNode = () => {
+  const calls: string[] = []
   const accepted: DecodedTx[] = []
   const allowances = new Set<string>()
   const grants = new Map<string, GrantAuthorization>()
@@ -134,7 +144,28 @@ export const createNode = () => {
   const fetch = createGrpcWebFetch({
     endpoint,
     services: SERVICES,
+    onCall: (method) => calls.push(method),
     handlers: {
+      PrepareTxPrerequisites: ({ address }) => {
+        allowances.add(`${SPONSOR} ${address}`)
+
+        return {
+          schemaVersion: '1',
+          account: {
+            address,
+            sequence: String(countTxs(address)),
+            accountNumber: String(toAccountNumber(address)),
+          },
+          transactionContext: { block: { height: String(HEIGHT) } },
+          feeGrant: {
+            revision: 'a',
+            granterAddress: SPONSOR,
+            granteeAddress: address,
+            expiresAtMs: String(Date.now() + 3_600_000),
+            allowedMessages: [MSG_EXEC, EXECUTE_COMPAT],
+          },
+        }
+      },
       GranterGrants: ({ granter }) => ({
         grants: [...grants.values()].filter(
           (grant) => grant.granter === granter,
@@ -178,6 +209,7 @@ export const createNode = () => {
 
   return {
     fetch,
+    calls,
     grants,
     accepted,
     endpoint,
@@ -185,7 +217,11 @@ export const createNode = () => {
     options: {
       fetch,
       network: forkNetwork(testnet, {
-        endpoints: { grpc: endpoint, indexer: 'https://indexer.test' },
+        endpoints: {
+          grpc: endpoint,
+          web3Gateway: endpoint,
+          indexer: 'https://indexer.test',
+        },
       }),
     },
   }

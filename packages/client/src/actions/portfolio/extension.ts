@@ -1,10 +1,10 @@
 import { deposit } from './deposit.js'
 import { withdraw } from './withdraw.js'
-import { isSigningContext } from '../context.js'
 import { fetchPortfolio } from './fetchPortfolio.js'
 import { prepareDeposit } from './prepareDeposit.js'
 import { prepareWithdraw } from './prepareWithdraw.js'
 import { fetchSubaccounts } from './fetchSubaccounts.js'
+import { defineExtension } from '../../extension/index.js'
 import { subscribePortfolio } from './subscribePortfolio.js'
 import { transferToSubaccount } from './transferToSubaccount.js'
 import { fetchSubaccountBalances } from './fetchSubaccountBalances.js'
@@ -34,11 +34,11 @@ import type { PrepareTransferBetweenSubaccountsRequest } from './prepareTransfer
 import type {
   Hex,
   TxReceipt,
+  Extension,
   EncodedMsg,
   Subscription,
   ClientContext,
   RequestOptions,
-  ClientDecorator,
   BroadcastHandle,
   SubscribeOptions,
   ExecuteTxOptions,
@@ -420,21 +420,13 @@ const bindWriteActions = (
  * })
  * ```
  */
-export const portfolio = (): ClientDecorator<
-  PortfolioScope,
-  PortfolioSigningScope
-> => {
-  function decorate(context: SigningClientContext): PortfolioSigningScope
-  function decorate(context: ClientContext): PortfolioScope
-  function decorate(context: ClientContext): PortfolioScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      portfolio: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const portfolio = (): Extension<
+  'portfolio',
+  PortfolioReadActions,
+  PortfolioWriteActions
+> =>
+  defineExtension({
+    name: 'portfolio',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

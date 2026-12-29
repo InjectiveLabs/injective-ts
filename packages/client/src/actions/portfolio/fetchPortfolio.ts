@@ -2,13 +2,13 @@ import * as v from 'valibot'
 import { AccountPortfolioRequest } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb'
 import { InjectivePortfolioRPCClient } from '@injectivelabs/indexer-proto-ts-v2/generated/injective_portfolio_rpc_pb.client'
 import { toAccountPortfolio } from './normalize.js'
-import { createAddressSchema } from '../schemas.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -62,7 +62,7 @@ export const fetchPortfolio = async (
   request: FetchPortfolioRequest,
   options?: RequestOptions,
 ): Promise<AccountPortfolio> => {
-  const { address } = parseUserInput(createRequestSchema(), request)
+  const { address } = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectivePortfolioRPCClient(internals.transports.indexer)
   const message = AccountPortfolioRequest.create({ accountAddress: address })

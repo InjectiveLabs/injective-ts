@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { resolveSender, resolveSubaccountId } from '../trading/parties.js'
 import { encodeCancelSpotOrder } from '../../encoding/exchange-messages.js'
 import {
@@ -9,15 +9,19 @@ import {
 } from './cancellations.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
 import type { SpotOrderToCancel } from './cancellations.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 /** Needs an `orderHash` or a `cid`. */
 export type CancelSpotOrderRequest = SpotOrderToCancel
@@ -44,12 +48,14 @@ export type PrepareCancelSpotOrderError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareCancelSpotOrderError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -72,7 +78,7 @@ export const prepareCancelOrder = async (
   request: PrepareCancelSpotOrderRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { sender: from, ...order } = parseUserInput(
+  const { sender: from, ...order } = validateInput(
     createRequestSchema(),
     request,
   )

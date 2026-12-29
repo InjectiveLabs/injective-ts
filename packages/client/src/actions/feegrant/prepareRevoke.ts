@@ -1,19 +1,23 @@
 import * as v from 'valibot'
 import { MsgRevokeAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
 import { encodeMsg } from '../encodeMsg.js'
-import { createAddressSchema } from '../schemas.js'
 import { resolveGranter } from '../grantParties.js'
 import { MSG_REVOKE_ALLOWANCE } from './typeUrls.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type RevokeAllowanceRequest = {
   /** Whose fees are paid now: an `inj1` or `0x` address. */
@@ -36,12 +40,14 @@ export type PrepareRevokeAllowanceError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareRevokeAllowanceError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -64,7 +70,7 @@ export const prepareRevoke = async (
   request: PrepareRevokeAllowanceRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const parties = parseUserInput(createRequestSchema(), request)
+  const parties = validateInput(createRequestSchema(), request)
   const { grantee } = parties
   const granter = await resolveGranter(context, parties, options?.signal)
 

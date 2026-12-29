@@ -3,10 +3,10 @@ import { multiSend } from './multiSend.js'
 import { prepareSend } from './prepareSend.js'
 import { fetchBalance } from './fetchBalance.js'
 import { listBalances } from './listBalances.js'
-import { isSigningContext } from '../context.js'
 import { fetchSupplyOf } from './fetchSupplyOf.js'
 import { listTotalSupply } from './listTotalSupply.js'
 import { prepareMultiSend } from './prepareMultiSend.js'
+import { defineExtension } from '../../extension/index.js'
 import { fetchDenomMetadata } from './fetchDenomMetadata.js'
 import { listDenomsMetadata } from './listDenomsMetadata.js'
 import type { BankBalance, DenomMetadata } from './types.js'
@@ -24,11 +24,11 @@ import type {
 import type {
   Paginated,
   TxReceipt,
+  Extension,
   EncodedMsg,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SigningClientContext,
 } from '../../types/index.js'
@@ -273,7 +273,6 @@ const bindReadActions = (context: ClientContext): BankReadActions => ({
     prepareMultiSend(context, request, options),
 })
 
-// `any`, because an arrow function can't have the overloads of the method.
 const bindWriteActions = (context: SigningClientContext): BankWriteActions => ({
   send: (request: SendRequest, options?: ExecuteTxOptions): Promise<any> =>
     send(context, request, options),
@@ -296,18 +295,9 @@ const bindWriteActions = (context: SigningClientContext): BankWriteActions => ({
  * })
  * ```
  */
-export const bank = (): ClientDecorator<BankScope, BankSigningScope> => {
-  function decorate(context: SigningClientContext): BankSigningScope
-  function decorate(context: ClientContext): BankScope
-  function decorate(context: ClientContext): BankScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      bank: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const bank = (): Extension<'bank', BankReadActions, BankWriteActions> =>
+  defineExtension({
+    name: 'bank',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

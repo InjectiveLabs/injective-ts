@@ -4,7 +4,7 @@ import { simulate } from './simulate.js'
 import { waitForTx } from './waitForTx.js'
 import { fetchAccount } from './fetchAccount.js'
 import { broadcastRaw } from './broadcastRaw.js'
-import { isSigningContext } from '../context.js'
+import { defineExtension } from '../../extension/index.js'
 import type { TxMsgs } from './schemas.js'
 import type { FetchTxRequest } from './fetchTx.js'
 import type { WaitForTxRequest } from './waitForTx.js'
@@ -13,11 +13,11 @@ import type { BroadcastRawRequest } from './broadcastRaw.js'
 import type { BroadcastRawOptions } from '../../tx/index.js'
 import type {
   TxReceipt,
+  Extension,
   AccountInfo,
   ClientContext,
   RequestOptions,
   BroadcastHandle,
-  ClientDecorator,
   ExecuteTxOptions,
   SimulateTxResult,
   WaitForTxOptions,
@@ -108,7 +108,7 @@ export type TxReadActions = {
 export type TxWriteActions = {
   /**
    * Estimates the gas and the fee of the messages in one transaction, without
-   * signing it. Messages that would fail are a `GrpcTransportError`.
+   * signing it. Messages that would fail are a `ChainError`, with a `code` if the node tells it.
    *
    * @example
    * ```ts
@@ -159,7 +159,6 @@ export type TxSigningScope = {
   readonly tx: TxReadActions & TxWriteActions
 }
 
-// `any`, because an arrow function can't have the overloads of the method.
 const bindReadActions = (context: ClientContext): TxReadActions => ({
   fetchAccount: (request, options) => fetchAccount(context, request, options),
   fetchTx: (request, options) => fetchTx(context, request, options),
@@ -186,18 +185,9 @@ const bindWriteActions = (context: SigningClientContext): TxWriteActions => ({
  * const { txHash } = await client.tx.send([msg1, msg2])
  * ```
  */
-export const tx = (): ClientDecorator<TxScope, TxSigningScope> => {
-  function decorate(context: SigningClientContext): TxSigningScope
-  function decorate(context: ClientContext): TxScope
-  function decorate(context: ClientContext): TxScope {
-    const readActions = bindReadActions(context)
-
-    return {
-      tx: isSigningContext(context)
-        ? { ...readActions, ...bindWriteActions(context) }
-        : readActions,
-    }
-  }
-
-  return decorate
-}
+export const tx = (): Extension<'tx', TxReadActions, TxWriteActions> =>
+  defineExtension({
+    name: 'tx',
+    read: bindReadActions,
+    write: bindWriteActions,
+  })

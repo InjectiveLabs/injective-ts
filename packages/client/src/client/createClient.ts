@@ -5,6 +5,7 @@ import {
   spot,
   wasm,
   authz,
+  signer,
   staking,
   feegrant,
   portfolio,
@@ -22,6 +23,7 @@ import type {
   SpotScope,
   WasmScope,
   AuthzScope,
+  SignerScope,
   StakingScope,
   FeegrantScope,
   TxSigningScope,
@@ -31,6 +33,7 @@ import type {
   WasmSigningScope,
   DerivativesScope,
   AuthzSigningScope,
+  SignerSigningScope,
   StakingSigningScope,
   FeegrantSigningScope,
   PortfolioSigningScope,
@@ -43,6 +46,7 @@ type ClientScopes = BankScope &
   FeegrantScope &
   WasmScope &
   TxScope &
+  SignerScope &
   SpotScope &
   DerivativesScope &
   PortfolioScope
@@ -53,6 +57,7 @@ type ClientSigningScopes = BankSigningScope &
   FeegrantSigningScope &
   WasmSigningScope &
   TxSigningScope &
+  SignerSigningScope &
   SpotSigningScope &
   DerivativesSigningScope &
   PortfolioSigningScope
@@ -65,8 +70,8 @@ export type SigningClient = SigningBaseClient<ClientScopes, ClientSigningScopes>
 
 /**
  * Creates a client with every scope: `bank`, `staking`, `authz`, `feegrant`,
- * `wasm`, `tx`, `spot`, `derivatives` and `portfolio`. It can only read until
- * `withSigner` gives it a signer. For the smallest bundle, use
+ * `wasm`, `tx`, `signer`, `spot`, `derivatives` and `portfolio`. It can only read
+ * until `withSigner` gives it a signer. For the smallest bundle, use
  * `createBaseClient` and attach only the scopes you need.
  *
  * @example
@@ -84,9 +89,9 @@ export type SigningClient = SigningBaseClient<ClientScopes, ClientSigningScopes>
 export function createClient(options?: CreateReadOnlyBaseClientOptions): Client
 /**
  * Creates a client with a signer and every scope: `bank`, `staking`, `authz`,
- * `feegrant`, `wasm`, `tx`, `spot`, `derivatives` and `portfolio`, with their
- * write methods. For the smallest bundle, use `createBaseClient` and attach only
- * the scopes you need.
+ * `feegrant`, `wasm`, `tx`, `signer`, `spot`, `derivatives` and `portfolio`, with
+ * their write methods. For the smallest bundle, use `createBaseClient` and attach
+ * only the scopes you need.
  *
  * @example
  * ```ts
@@ -126,6 +131,7 @@ export function createClient(
     .extend(feegrant())
     .extend(wasm())
     .extend(tx())
+    .extend(signer())
     .extend(spot())
     .extend(derivatives())
     .extend(portfolio())

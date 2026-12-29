@@ -1,135 +1,81 @@
-import type { RpcTransport } from '@protobuf-ts/runtime-rpc'
 import type { Signer } from './signer.js'
-import type { EncodedMsg } from './common.js'
 import type { NetworkConfig } from './network.js'
-import type { FeeMode, ExecuteTxOptions } from './tx.js'
-
-export const CLIENT_INTERNAL: unique symbol = /* @__PURE__ */ Symbol(
-  'injective.client.internal',
-)
-
-export const CLIENT_PATCH: unique symbol = /* @__PURE__ */ Symbol(
-  'injective.client.patch',
-)
-
-export type ClientTransports = {
-  readonly grpc: RpcTransport
-  readonly indexer: RpcTransport
-  readonly web3Gateway?: RpcTransport
-}
-
-export type TransportInternals = {
-  readonly network: NetworkConfig
-  readonly transports: ClientTransports
-  readonly retries?: number
-  readonly timeout?: number
-}
-
-export type ClientInternals = TransportInternals & {
-  readonly signer?: Signer
-  readonly feeMode: FeeMode
-  readonly decorators: readonly ClientDecorator[]
-  readonly txRouter?: TxRouter
-}
-
-export type SigningClientInternals = ClientInternals & {
-  readonly signer: Signer
-}
-
-/** All a read action needs. */
-export type TransportContext = {
-  readonly [CLIENT_INTERNAL]: TransportInternals
-}
-
-/** What decorators receive, with or without a signer. */
-export type ClientContext = {
-  readonly [CLIENT_INTERNAL]: ClientInternals
-}
-
-/** All a write action needs. */
-export type SigningClientContext = {
-  readonly [CLIENT_INTERNAL]: SigningClientInternals
-}
-
-export type UnroutedContext = {
-  readonly [CLIENT_INTERNAL]: SigningClientInternals & {
-    readonly txRouter?: never
-  }
-}
-
-export type TxRoute = {
-  readonly context: UnroutedContext
-  readonly msgs: readonly EncodedMsg[]
-  readonly options: ExecuteTxOptions
-}
-
-export type TxOutcome = 'accepted' | 'failed'
-
-export type RoutedTx = TxRoute & {
-  readonly onOutcome?: (outcome: TxOutcome, error?: unknown) => void
-}
-
-export type TxRouter = (route: TxRoute) => Promise<RoutedTx>
-
-export type ClientPatch = {
-  readonly [CLIENT_PATCH]?: Partial<Pick<ClientInternals, 'txRouter'>>
-}
-
-/**
- * Attaches scopes to a client. `Read` is what a client without a signer gets,
- * `Write` what one with a signer gets.
- */
-export type ClientDecorator<
-  Read extends object = object,
-  Write extends Read = Read,
-> = {
-  (context: SigningClientContext): Write & ClientPatch
-  (context: ClientContext): Read & ClientPatch
-}
+import type { Extension, SigningMethods } from './extension.js'
+import type { ClientContext, SigningClientContext } from './context.js'
 
 type NoScopes = Record<never, never>
 
+type Scope<Name extends string, Methods extends object> = {
+  readonly [Key in Name]: Methods
+}
+
 export type BaseClient<
   Read extends object = NoScopes,
-  Write extends Read = Read,
+  Write extends object = Read,
 > = ClientContext &
   Read & {
+    readonly network: NetworkConfig
     /**
-     * Returns a new client with the decorator's scopes attached.
+     * Returns a new client with the methods of the extension under its name.
      *
-     * @throws `ValidationError` when the client already has a property with the
-     * name of a scope
+     * @throws `ValidationError` when the client already has a property with that
+     * name, or when both route transactions, like `autosign` does
      */
-    extend<NewRead extends object, NewWrite extends NewRead>(
-      decorator: ClientDecorator<NewRead, NewWrite>,
-    ): BaseClient<Read & NewRead, Write & NewWrite>
+    extend<
+      Name extends string,
+      NewRead extends object,
+      NewWrite extends object,
+    >(
+      extension: Extension<Name, NewRead, NewWrite>,
+    ): BaseClient<
+      Read & Scope<Name, NewRead>,
+      Write & Scope<Name, SigningMethods<NewRead, NewWrite>>
+    >
     /**
-     * Returns a new client that can sign, with the same scopes attached.
+     * Returns a new client that can sign, with the same extensions attached.
      *
-     * @throws `ValidationError` without a signer, or when scopes collide once
-     * there is one
+     * @throws `ValidationError` without a signer
      */
     withSigner(signer: Signer): SigningBaseClient<Read, Write>
   }
 
 export type SigningBaseClient<
   Read extends object = NoScopes,
-  Write extends Read = Read,
+  Write extends object = Read,
 > = SigningClientContext &
   Write & {
+    readonly network: NetworkConfig
     /**
-     * Returns a new client with the decorator's scopes attached.
+     * Returns a new client with the methods of the extension under its name.
      *
-     * @throws `ValidationError` when the client already has a property with the
-     * name of a scope
+     * @throws `ValidationError` when the client already has a property with that
+     * name, or when both route transactions, like `autosign` does
      */
-    extend<NewRead extends object, NewWrite extends NewRead>(
-      decorator: ClientDecorator<NewRead, NewWrite>,
-    ): SigningBaseClient<Read & NewRead, Write & NewWrite>
+    extend<
+      Name extends string,
+      NewRead extends object,
+      NewWrite extends object,
+    >(
+      extension: Extension<Name, NewRead, NewWrite>,
+    ): SigningBaseClient<
+      Read & Scope<Name, NewRead>,
+      Write & Scope<Name, SigningMethods<NewRead, NewWrite>>
+    >
+    /** Lets a client with a signer be passed where one without is expected. */
+    extend<
+      Name extends string,
+      NewRead extends object,
+      NewWrite extends object,
+    >(
+      extension: Extension<Name, NewRead, NewWrite>,
+    ): BaseClient<
+      Read & Scope<Name, NewRead>,
+      Write & Scope<Name, SigningMethods<NewRead, NewWrite>>
+    >
     /**
      * Returns a new client that signs with another signer.
      *
-     * @throws `ValidationError` without a signer, or when scopes collide with it
+     * @throws `ValidationError` without a signer
      */
     withSigner(signer: Signer): SigningBaseClient<Read, Write>
   }

@@ -43,6 +43,10 @@
       "types": "./dist/actions/portfolio/index.d.ts",
       "import": "./dist/actions/portfolio/index.js"
     },
+    "./actions/signer": {
+      "types": "./dist/actions/signer/index.d.ts",
+      "import": "./dist/actions/signer/index.js"
+    },
     "./actions/spot": {
       "types": "./dist/actions/spot/index.d.ts",
       "import": "./dist/actions/spot/index.js"
@@ -62,6 +66,10 @@
     "./autosign": {
       "types": "./dist/autosign/index.d.ts",
       "import": "./dist/autosign/index.js"
+    },
+    "./extension": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js"
     },
     "./viem": {
       "types": "./dist/viem.d.ts",
@@ -108,5 +116,16 @@
     "@protobuf-ts/runtime-rpc": "^2.11.1",
     "@scure/base": "catalog:",
     "valibot": "^1.6.0"
+  },
+  "peerDependencies": {
+    "viem": "^2"
+  },
+  "peerDependenciesMeta": {
+    "viem": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "viem": "catalog:"
   }
 }

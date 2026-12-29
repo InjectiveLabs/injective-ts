@@ -19,11 +19,15 @@ describe('forkNetwork', () => {
   })
 
   it('removes the optional endpoints that are null', () => {
-    const { endpoints } = forkNetwork(mainnet, {
-      endpoints: { web3Gateway: null, rest: null, ws: null },
+    const relayed = forkNetwork(mainnet, {
+      endpoints: { broadcast: 'https://relay.test' },
+    })
+    const { endpoints } = forkNetwork(relayed, {
+      endpoints: { web3Gateway: null, broadcast: null, rest: null, ws: null },
     })
 
     expect(Object.keys(endpoints).sort()).toEqual(['grpc', 'indexer'])
+    expect(relayed.endpoints.broadcast).toBe('https://relay.test')
     expect(mainnet.endpoints.web3Gateway).toBeDefined()
 
     // @ts-expect-error every client needs it

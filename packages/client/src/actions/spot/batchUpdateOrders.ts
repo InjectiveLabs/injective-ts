@@ -1,4 +1,4 @@
-import { rejectRole } from '../context.js'
+import { rejectRole } from '../rejectRole.js'
 import { spotMarkets } from './marketCache.js'
 import { assertTxOptions } from '../schemas.js'
 import { TxWriteError } from '../../tx/index.js'

@@ -1,7 +1,7 @@
 import * as v from 'valibot'
-import { parseUserInput } from '../errors/index.js'
-import { normalizeAddress } from '../encoding/address.js'
-import { ConfirmMode, FeeModeType } from '../types/index.js'
+import { validateInput } from '../errors/index.js'
+import { createAddressSchema } from '../encoding/addressSchema.js'
+import { SignWith, ConfirmMode, FeeModeType } from '../types/index.js'
 import {
   createWaitOptionsEntries,
   createPositiveNumberSchema,
@@ -10,30 +10,12 @@ import {
   hasOneFeePayerSignature,
   FEE_PAYER_NEEDS_ONE_SIGNATURE,
 } from '../tx/fee-mode.js'
-import type {
-  InjectiveAddress,
-  ExecuteTxOptions,
-  SubscribeOptions,
-} from '../types/index.js'
+import type { ExecuteTxOptions, SubscribeOptions } from '../types/index.js'
 
 /*
  * Schemas are created by functions because bundlers can't always tell that an
  * unused one is safe to remove.
  */
-
-export const createAddressSchema = () =>
-  v.pipe(
-    v.string(),
-    v.rawTransform<string, InjectiveAddress>(({ dataset, addIssue, NEVER }) => {
-      try {
-        return normalizeAddress(dataset.value)
-      } catch {
-        addIssue({ message: `Invalid address: ${dataset.value}` })
-
-        return NEVER
-      }
-    }),
-  )
 
 export const createDenomSchema = () =>
   v.pipe(v.string(), v.nonEmpty('Expected a denom'))
@@ -66,27 +48,41 @@ const createFeeModeSchema = () =>
     ),
   ])
 
-export const createTxOptionsSchema = () =>
-  v.object({
-    ...createWaitOptionsEntries(),
-    memo: v.optional(v.string()),
-    onStatus: v.optional(v.function()),
-    feeMode: v.optional(createFeeModeSchema()),
-    timeoutHeight: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
-    confirm: v.optional(
-      v.picklist([ConfirmMode.included, ConfirmMode.broadcast]),
+const createTxOptionsSchema = () =>
+  v.pipe(
+    v.object({
+      ...createWaitOptionsEntries(),
+      memo: v.optional(v.string()),
+      onStatus: v.optional(v.function()),
+      feeMode: v.optional(createFeeModeSchema()),
+      signWith: v.optional(v.picklist([SignWith.session, SignWith.wallet])),
+      timeoutHeight: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
+      timeoutBlocks: v.optional(
+        v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+      ),
+      confirm: v.optional(
+        v.picklist([ConfirmMode.included, ConfirmMode.broadcast]),
+      ),
+      gas: v.optional(
+        v.object({
+          limit: v.optional(v.pipe(v.bigint(), v.gtValue(0n))),
+          price: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
+          adjustment: v.optional(createPositiveNumberSchema()),
+        }),
+      ),
+    }),
+    v.forward(
+      v.check(
+        ({ timeoutBlocks, timeoutHeight }) =>
+          timeoutBlocks === undefined || timeoutHeight === undefined,
+        'Pass either timeoutBlocks or timeoutHeight, not both',
+      ),
+      ['timeoutBlocks'],
     ),
-    gas: v.optional(
-      v.object({
-        limit: v.optional(v.pipe(v.bigint(), v.gtValue(0n))),
-        price: v.optional(v.pipe(v.bigint(), v.minValue(0n))),
-        adjustment: v.optional(createPositiveNumberSchema()),
-      }),
-    ),
-  })
+  )
 
 export const assertTxOptions = (options?: ExecuteTxOptions): void => {
-  parseUserInput(createTxOptionsSchema(), options ?? {})
+  validateInput(createTxOptionsSchema(), options ?? {})
 }
 
 const createSubscribeOptionsSchema = () =>
@@ -102,5 +98,5 @@ const createSubscribeOptionsSchema = () =>
   })
 
 export const assertSubscribeOptions = (options?: SubscribeOptions): void => {
-  parseUserInput(createSubscribeOptionsSchema(), options ?? {})
+  validateInput(createSubscribeOptionsSchema(), options ?? {})
 }

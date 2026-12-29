@@ -2,8 +2,8 @@ import * as v from 'valibot'
 import { utf8ToBytes } from '@noble/hashes/utils'
 import { MsgInstantiateContract } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/tx_pb'
 import { resolveFunds } from './funds.js'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   createFundsSchema,
   createCodeIdSchema,
@@ -12,15 +12,19 @@ import {
 import {
   SignerError,
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { CoinRequest } from '../bank/coins.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmwasm.wasm.v1.MsgInstantiateContract'
 const MAX_LABEL_BYTES = 128
@@ -75,6 +79,7 @@ export type PrepareInstantiateError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareInstantiateError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -82,6 +87,7 @@ export const PrepareInstantiateError = /* @__PURE__ */ makeErrorGuard(
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -107,7 +113,7 @@ export const prepareInstantiate = async (
   request: PrepareInstantiateRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { msg, label, admin, codeId, ...input } = parseUserInput(
+  const { msg, label, admin, codeId, ...input } = validateInput(
     createRequestSchema(),
     request,
   )

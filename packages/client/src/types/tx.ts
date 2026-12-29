@@ -13,15 +13,23 @@ export type DirectFeeMode = {
   readonly type: 'direct'
 }
 
-/** An `x/feegrant` allowance pays the fee. */
+/**
+ * An `x/feegrant` allowance pays the fee. Not for EIP-712 signers, for which the
+ * chain ignores the allowance: use `feeDelegation` with those.
+ */
 export type FeeGrantFeeMode = {
   readonly type: 'feeGrant'
-  /** When omitted, an allowance is provisioned automatically. */
+  /**
+   * When omitted, an allowance is provisioned automatically. It only pays for
+   * `MsgExec`, which is what an `autosign` session sends, and for
+   * `MsgExecuteContractCompat`.
+   */
   readonly granter?: string
   /**
-   * Sends with `feeDelegation` instead when no allowance can be provisioned, or
-   * when it does not cover the messages. Has no effect with a `granter`.
-   * Defaults to `false`, which throws.
+   * Sends with `feeDelegation` instead of throwing a `FeeGrantError`. Once the
+   * transaction is signed, only an `autosign` session does so, because a wallet
+   * would have to sign again. Has no effect with a `granter`. Defaults to
+   * `false`.
    */
   readonly fallbackToDelegation?: boolean
 }
@@ -85,6 +93,13 @@ export const ConfirmMode = {
   broadcast: 'broadcast',
 } as const satisfies Record<ConfirmMode, ConfirmMode>
 
+export type SignWith = 'session' | 'wallet'
+
+export const SignWith = {
+  session: 'session',
+  wallet: 'wallet',
+} as const satisfies Record<SignWith, SignWith>
+
 export type GasConfig = {
   /** Skips the simulation. */
   readonly limit?: bigint
@@ -94,19 +109,44 @@ export type GasConfig = {
   readonly adjustment?: number
 }
 
+/** Until when the transaction can be included: one or the other. */
+export type TxTimeout =
+  | {
+      /**
+       * How many blocks after the latest one, counted right before signing.
+       * Defaults to `60`.
+       */
+      readonly timeoutBlocks?: number
+      readonly timeoutHeight?: never
+    }
+  | {
+      /** The last block that can include it. `0n` never times out. */
+      readonly timeoutHeight?: bigint
+      readonly timeoutBlocks?: never
+    }
+
 /**
  * Broadcasts are never retried, so there is no `retries`. The reads that prepare
  * one use the default of the client.
  */
-export type TxOptions = Omit<RequestOptions, 'retries'> & {
-  readonly feeMode?: FeeMode
-  /** Defaults to `included`. */
-  readonly confirm?: ConfirmMode
-  readonly gas?: GasConfig
-  readonly memo?: string
-  readonly timeoutHeight?: bigint
-  readonly onStatus?: (event: TxStatusEvent) => void
-}
+export type TxOptions = Omit<RequestOptions, 'retries'> &
+  TxTimeout & {
+    readonly feeMode?: FeeMode
+    /**
+     * Who signs on a client with `autosign`. By default the session does when it
+     * can, and `onIneligible` decides about the rest. `session` throws an
+     * `AutosignError` instead of asking the wallet: `AutosignNotReadyError` when
+     * it needs a setup, `AutosignIneligibleError` when it is not allowed to.
+     * `wallet` always asks the wallet. Without `autosign`, the wallet signs and
+     * `session` is a `ValidationError`.
+     */
+    readonly signWith?: SignWith
+    /** Defaults to `included`. */
+    readonly confirm?: ConfirmMode
+    readonly gas?: GasConfig
+    readonly memo?: string
+    readonly onStatus?: (event: TxStatusEvent) => void
+  }
 
 /** `timeout` applies to each request, and to the wait for inclusion. */
 export type ExecuteTxOptions = TxOptions & {
@@ -114,9 +154,17 @@ export type ExecuteTxOptions = TxOptions & {
   readonly pollIntervalMs?: number
 }
 
+/**
+ * The options of a write that always resolves with a receipt, once the
+ * transaction is in a block. The first choice for the writes of an extension.
+ */
+export type IncludedTxOptions = ExecuteTxOptions & {
+  readonly confirm?: 'included'
+}
+
 export type SimulateTxOptions = Pick<
   TxOptions,
-  'gas' | 'memo' | 'signal' | 'timeout' | 'headers' | 'feeMode'
+  'gas' | 'memo' | 'signal' | 'timeout' | 'headers' | 'feeMode' | 'signWith'
 >
 
 export type WaitForTxOptions = {
@@ -168,6 +216,52 @@ export type BroadcastHandle = {
    */
   waitForInclusion(options?: WaitForTxOptions): Promise<TxReceipt>
 }
+
+type KeyOfUnion<T> = T extends unknown ? keyof T : never
+
+type NoOtherKeys<Given, Known> = {
+  readonly [Key in Exclude<KeyOfUnion<Given>, KeyOfUnion<Known>>]?: never
+}
+
+type OptionOf<Options, Name extends string> = NonNullable<
+  Options[Name & keyof Options]
+>
+
+/**
+ * The constraint of the options that a write is generic over, for `TxResult`.
+ * `extends ExecuteTxOptions` would also accept misspelled options, which are then
+ * ignored.
+ *
+ * Only for an extension's write that also offers `confirm: 'broadcast'`, as
+ * precisely typed as the built-in ones. Take `IncludedTxOptions` otherwise. The
+ * default is what counts without options, and what types an inline `onStatus`:
+ * next to `confirm: 'broadcast'`, annotate the event as `TxStatusEvent`.
+ *
+ * @example
+ * ```ts
+ * const burn = <Options extends StrictTxOptions<Options> = IncludedTxOptions>(
+ *   request: BurnRequest,
+ *   options?: Options,
+ * ): Promise<TxResult<Options>> => send(context, encodeBurn(request), options)
+ * ```
+ */
+export type StrictTxOptions<Options> = ExecuteTxOptions &
+  NoOtherKeys<Options, ExecuteTxOptions> & {
+    readonly gas?: NoOtherKeys<OptionOf<Options, 'gas'>, GasConfig>
+    readonly feeMode?: NoOtherKeys<OptionOf<Options, 'feeMode'>, FeeMode>
+  }
+
+/**
+ * What sending a transaction with these options resolves with: a receipt, or a
+ * handle with `confirm: 'broadcast'`. Without known options it is either.
+ */
+export type TxResult<Options extends ExecuteTxOptions> = Options extends {
+  readonly confirm: 'broadcast'
+}
+  ? BroadcastHandle
+  : 'broadcast' extends Options['confirm' & keyof Options]
+    ? TxReceipt | BroadcastHandle
+    : TxReceipt
 
 export type SimulateResult = {
   readonly gasUsed: bigint

@@ -61,17 +61,30 @@ export type Eip712Domain = {
   readonly salt?: string
 }
 
+export type TypedDataTypes = Eip712Types & {
+  readonly EIP712Domain: readonly Eip712TypedDataField[]
+}
+
 /**
  * Injective's domain is not standard (`salt` is a `string`), so `types` always
  * includes `EIP712Domain`. Pass it on to the wallet as is.
  */
 export type InjectiveTypedData = {
-  readonly types: Eip712Types & {
-    readonly EIP712Domain: readonly Eip712TypedDataField[]
-  }
+  readonly types: TypedDataTypes
   readonly primaryType: string
   readonly domain: Eip712Domain
   readonly message: Record<string, unknown>
+}
+
+/**
+ * Any EIP-712 payload. `types` includes `EIP712Domain`, which says what fields
+ * `domain` has.
+ */
+export type TypedData = {
+  readonly types: TypedDataTypes
+  readonly primaryType: string
+  readonly domain: Readonly<Record<string, unknown>>
+  readonly message: Readonly<Record<string, unknown>>
 }
 
 export type Eip712Version = 'v1' | 'v2'
@@ -85,11 +98,13 @@ export type CosmosDirectSigner = {
   readonly type: 'cosmos-direct'
   getAccount(): Promise<SignerAccount>
   signDirect(address: string, signDoc: SignDocBytes): Promise<DirectSignResult>
-  /** Signs a text that is not a transaction (ADR-36), returning base64. */
+  /**
+   * Signs a text or bytes that are not a transaction (ADR-36), returning base64.
+   */
   signArbitrary?(
     chainId: string,
     address: string,
-    data: string,
+    data: string | Uint8Array,
   ): Promise<string>
 }
 
@@ -97,11 +112,13 @@ export type CosmosAminoSigner = {
   readonly type: 'cosmos-amino'
   getAccount(): Promise<SignerAccount>
   signAmino(address: string, signDoc: StdSignDoc): Promise<AminoSignResult>
-  /** Signs a text that is not a transaction (ADR-36), returning base64. */
+  /**
+   * Signs a text or bytes that are not a transaction (ADR-36), returning base64.
+   */
   signArbitrary?(
     chainId: string,
     address: string,
-    data: string,
+    data: string | Uint8Array,
   ): Promise<string>
 }
 
@@ -115,10 +132,18 @@ export type Eip712Signer = {
   /**
    * The chain the wallet is connected to. Wallets reject typed data made for
    * another chain, so it selects the domain's `chainId`: Injective EVM or
-   * Ethereum. Defaults to the network's `ethereumChainId`.
+   * Ethereum. Any other is a `WrongChainError`. Defaults to the network's
+   * `ethereumChainId`.
    */
   getChainId?(): Promise<number>
-  signTypedData(payload: InjectiveTypedData): Promise<Hex>
+  /**
+   * Set it for a key that is not bound to a chain, such as a local one. Its
+   * transactions are for the network's `evmChainId`, without asking for a chain.
+   */
+  readonly signsForAnyChain?: boolean
+  signTypedData(payload: TypedData): Promise<Hex>
+  /** Signs a text or bytes that are not a transaction (EIP-191). */
+  signMessage?(message: string | Uint8Array): Promise<Hex>
 }
 
 export type DigestSigner = {

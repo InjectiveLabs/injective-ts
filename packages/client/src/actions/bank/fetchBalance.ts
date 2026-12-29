@@ -1,13 +1,14 @@
 import * as v from 'valibot'
 import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/query_pb.client'
 import { toBankBalance } from './normalize.js'
+import { createDenomSchema } from '../schemas.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
-import { createDenomSchema, createAddressSchema } from '../schemas.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -59,7 +60,7 @@ export const fetchBalance = async (
   request: FetchBalanceRequest,
   options?: RequestOptions,
 ): Promise<BankBalance> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
   const { balance } = await executeGrpcRead(

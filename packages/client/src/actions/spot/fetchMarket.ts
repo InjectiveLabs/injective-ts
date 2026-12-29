@@ -8,8 +8,8 @@ import { isUnknownMarket } from '../trading/isUnknownMarket.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -54,7 +54,7 @@ export const fetchMarket = async (
   request: FetchSpotMarketRequest,
   options?: RequestOptions,
 ): Promise<SpotMarket | undefined> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new InjectiveSpotExchangeRPCClient(
     internals.transports.indexer,

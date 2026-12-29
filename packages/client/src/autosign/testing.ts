@@ -1,13 +1,15 @@
-import {
-  MsgGrant,
-  MsgRevoke,
-} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
+import { RpcError } from '@protobuf-ts/runtime-rpc'
 import { PubKey } from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
 import {
   TxRaw,
   TxBody,
   AuthInfo,
 } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/tx/v1beta1/tx_pb'
+import {
+  MsgExec,
+  MsgGrant,
+  MsgRevoke,
+} from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/tx_pb'
 import { CLIENT_INTERNAL } from '../types/index.js'
 import { isGrantFor, toMsgTypeUrl } from './grants.js'
 import { createTestChain } from '../actions/testing.js'
@@ -30,6 +32,7 @@ export type GrantSeed = {
   readonly expiration?: Date
 }
 
+const MSG_EXEC = '/cosmos.authz.v1beta1.MsgExec'
 const MSG_GRANT = '/cosmos.authz.v1beta1.MsgGrant'
 const MSG_REVOKE = '/cosmos.authz.v1beta1.MsgRevoke'
 
@@ -60,6 +63,7 @@ export const createAuthzChain = ({
   readonly handlers?: Record<string, RpcHandler>
 } = {}) => {
   let grants: RawGrant[] = []
+  let mempool: (() => void)[] | undefined
   const sent: ReturnType<typeof decodeTx>[] = []
 
   const remove = (
@@ -83,6 +87,25 @@ export const createAuthzChain = ({
 
     grants.push(grant)
   }
+  const applyMsgs = (msgs: TxBody['messages']): void => {
+    for (const { typeUrl, value } of msgs) {
+      if (typeUrl === MSG_GRANT) {
+        const msg = MsgGrant.fromBinary(value)
+
+        add({ ...msg.grant!, ...msg })
+      }
+
+      if (typeUrl === MSG_REVOKE) {
+        const msg = MsgRevoke.fromBinary(value)
+
+        remove(msg.granter, msg.grantee, msg.msgTypeUrl)
+      }
+
+      if (typeUrl === MSG_EXEC) {
+        applyMsgs(MsgExec.fromBinary(value).msgs)
+      }
+    }
+  }
 
   const chain = createTestChain({
     GranterGrants: ({ granter, pagination }) => {
@@ -97,6 +120,13 @@ export const createAuthzChain = ({
         },
       }
     },
+    GetTx: ({ hash }) => {
+      if (mempool) {
+        throw new RpcError(`tx not found: ${hash}`, 'NOT_FOUND')
+      }
+
+      return { txResponse: { txhash: hash, height: 1n } }
+    },
     ...handlers,
   })
   const { grpc: transport } = chain.reader[CLIENT_INTERNAL].transports
@@ -110,6 +140,15 @@ export const createAuthzChain = ({
       }
     },
     live: () => grants.map(toAuthzGrant),
+    pauseBlocks: () => {
+      mempool = []
+    },
+    resumeBlocks: () => {
+      const delivered = mempool ?? []
+
+      mempool = undefined
+      delivered.forEach((deliver) => deliver())
+    },
     countGrantReads: () =>
       chain.methods().filter((method) => method === 'GranterGrants').length,
     transports: {
@@ -121,18 +160,12 @@ export const createAuthzChain = ({
 
             sent.push(tx)
 
-            for (const { typeUrl, value } of tx.msgs) {
-              if (typeUrl === MSG_GRANT) {
-                const msg = MsgGrant.fromBinary(value)
+            const deliver = () => applyMsgs(tx.msgs)
 
-                add({ ...msg.grant!, ...msg })
-              }
-
-              if (typeUrl === MSG_REVOKE) {
-                const msg = MsgRevoke.fromBinary(value)
-
-                remove(msg.granter, msg.grantee, msg.msgTypeUrl)
-              }
+            if (mempool) {
+              mempool.push(deliver)
+            } else {
+              deliver()
             }
           }
 

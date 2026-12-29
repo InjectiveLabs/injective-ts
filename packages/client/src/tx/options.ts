@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { parseUserInput } from '../errors/index.js'
+import { validateInput } from '../errors/index.js'
 import type { WaitForTxOptions } from '../types/index.js'
 
 export const createPositiveNumberSchema = () =>
@@ -11,5 +11,5 @@ export const createWaitOptionsEntries = () => ({
 })
 
 export const assertWaitOptions = (options: WaitForTxOptions = {}): void => {
-  parseUserInput(v.object(createWaitOptionsEntries()), options)
+  validateInput(v.object(createWaitOptionsEntries()), options)
 }

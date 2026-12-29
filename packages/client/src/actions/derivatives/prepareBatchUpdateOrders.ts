@@ -1,10 +1,10 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { derivativeMarkets } from './marketCache.js'
+import { validateInput } from '../../errors/index.js'
 import { needsLookup } from '../trading/orderTicks.js'
-import { parseUserInput } from '../../errors/index.js'
 import { PrepareOrderError } from './prepareErrors.js'
 import { prepareOrderPlan } from '../trading/marketRefresh.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { toOrderToCancel, createCancelSchema } from './cancelInput.js'
 import { resolveSender, resolveSubaccountId } from '../trading/parties.js'
 import { encodeBatchUpdateOrders } from '../../encoding/exchange-messages.js'
@@ -17,15 +17,18 @@ import {
   createLimitOrderSchema,
   createMarketOrderSchema,
 } from './orderInput.js'
-import type { PrepareContext } from '../context.js'
 import type { CancelOrderInput } from './cancelInput.js'
 import type { OrderPlan } from '../trading/marketRefresh.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 import type {
   ParsedOrder,
   LimitOrderInput,
   MarketOrderInput,
 } from './orderInput.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type BatchUpdateDerivativeOrdersRequest = {
   /**
@@ -90,7 +93,7 @@ export const planBatchUpdateOrders = async (
   request: PrepareBatchUpdateDerivativeOrdersRequest,
   options?: RequestOptions,
 ): Promise<OrderPlan> => {
-  const input = parseUserInput(createRequestSchema(), request)
+  const input = validateInput(createRequestSchema(), request)
   const sender = await resolveSender(context, input.sender, options)
   const subaccountId = resolveSubaccountId(sender, input.subaccountId)
   const derivativeOrdersToCancel = input.cancelOrders.map((order, index) =>

@@ -751,7 +751,7 @@ describe('writes', () => {
 
   it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = staking()(chain.connect()).staking
+    const scope = chain.signingClient.extend(staking()).staking
     const from = { delegator: DELEGATOR }
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
     const handles = [
@@ -821,7 +821,7 @@ describe('writes', () => {
 
 describe('staking', () => {
   it('can prepare but not write without a signer', async () => {
-    const scope = staking()(createTestChain().reader)
+    const scope = createTestChain().client.extend(staking())
     const msg = await scope.staking.prepareDelegate({
       delegator: DELEGATOR,
       validator: VALIDATOR,

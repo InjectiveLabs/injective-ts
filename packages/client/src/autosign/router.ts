@@ -1,14 +1,14 @@
 import { OnIneligible } from './types.js'
 import { spendGrants } from './eligibility.js'
 import { prepareExec } from '../actions/authz/index.js'
-import { resolveSignerAddress } from '../actions/context.js'
-import { FeeModeType, CLIENT_INTERNAL } from '../types/index.js'
+import { resolveSignerAddress } from '../tx/signerAddress.js'
+import { SignWith, FeeModeType, CLIENT_INTERNAL } from '../types/index.js'
 import { AutosignError, AutosignIneligibleError } from '../errors/index.js'
+import { MSG_EXEC, MSG_GRANT, MSG_REVOKE } from '../actions/authz/typeUrls.js'
 import type { AutosignConfig } from './config.js'
 import type { GrantSnapshot } from './grantCache.js'
 import type { Session, AutosignReader } from './reader.js'
 import type {
-  TxRoute,
   RoutedTx,
   TxRouter,
   EncodedMsg,
@@ -22,8 +22,14 @@ export const toRequestOptions = ({
   timeout,
 }: ExecuteTxOptions = {}): RequestOptions => ({ signal, headers, timeout })
 
+const mayChangeGrants = (msgs: readonly EncodedMsg[]): boolean =>
+  msgs.some(
+    ({ typeUrl }) =>
+      typeUrl === MSG_GRANT || typeUrl === MSG_REVOKE || typeUrl === MSG_EXEC,
+  )
+
 export const createTxRouter = (
-  { cache, requireSession }: AutosignReader,
+  { cache, fetchSnapshot, requireSession }: AutosignReader,
   { now, feeMode: sessionFeeMode, onIneligible }: AutosignConfig,
 ): TxRouter => {
   const findUsableSession = async (
@@ -62,26 +68,39 @@ export const createTxRouter = (
 
     return known?.eligibility.eligible
       ? known
-      : spend(await cache.fetch(primaryAddress, options))
+      : spend(await fetchSnapshot(primaryAddress, options))
   }
 
   return async (route): Promise<RoutedTx> => {
     const { msgs, options, context } = route
-    const internals = context[CLIENT_INTERNAL]
-    const feeMode = sessionFeeMode ?? internals.feeMode
-    const decline = (error: Error): TxRoute => {
-      if (onIneligible === OnIneligible.throw) {
-        throw error
-      }
-
-      return route
-    }
 
     const primaryAddress = await resolveSignerAddress(
       context,
       'signer',
       options.signal,
     )
+    const change = mayChangeGrants(msgs)
+      ? cache.trackChange(primaryAddress)
+      : undefined
+    const primaryRoute: RoutedTx = { ...route, ...change }
+
+    if (options.signWith === SignWith.wallet) {
+      return primaryRoute
+    }
+
+    const internals = context[CLIENT_INTERNAL]
+    const feeMode = sessionFeeMode ?? internals.feeMode
+    const decline = (error: AutosignError): RoutedTx => {
+      if (
+        options.signWith === SignWith.session ||
+        onIneligible === OnIneligible.throw
+      ) {
+        throw error
+      }
+
+      return primaryRoute
+    }
+
     const session = await findUsableSession(primaryAddress)
 
     if (session instanceof AutosignError) {
@@ -109,13 +128,19 @@ export const createTxRouter = (
       return decline(new AutosignIneligibleError(eligibility.reason))
     }
 
-    const lease = cache.startSend(rest)
+    if (route.isSimulation) {
+      cache.keep(snapshot)
+    }
+
+    const lease = route.isSimulation ? undefined : cache.startSend(rest)
 
     return {
+      ...change,
       options,
+      isSession: true,
       msgs: [await prepareExec(context, { msgs, grantee: session.address })],
       onOutcome: (outcome) =>
-        outcome === 'accepted' ? lease.finish() : lease.invalidate(),
+        outcome === 'accepted' ? lease?.finish() : lease?.invalidate(),
       context: {
         [CLIENT_INTERNAL]: {
           ...internals,

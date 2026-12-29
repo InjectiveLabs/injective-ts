@@ -1,14 +1,17 @@
 import { TxWriteError } from '../tx/errors.js'
+import { SignError } from '../actions/signer/errors.js'
 import { PrepareRevokeAuthorizationError } from '../actions/authz/index.js'
 import {
   SignerError,
   TimeoutError,
   AutosignError,
+  FeeGrantError,
   makeErrorGuard,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
   AutosignNotReadyError,
   UnexpectedResponseError,
 } from '../errors/index.js'
@@ -19,6 +22,7 @@ export type GetSessionAddressError =
   | UserRejectedError
   | GrpcTransportError
   | AutosignVaultError
+  | AccountMismatchError
 
 export const GetSessionAddressError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -26,6 +30,7 @@ export const GetSessionAddressError = /* @__PURE__ */ makeErrorGuard(
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
 )
 
 export type ClearLocalKeyError = GetSessionAddressError
@@ -39,6 +44,7 @@ export type DeriveKeyError =
   | UserRejectedError
   | GrpcTransportError
   | AutosignVaultError
+  | AccountMismatchError
 
 export const DeriveKeyError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
@@ -47,6 +53,7 @@ export const DeriveKeyError = /* @__PURE__ */ makeErrorGuard(
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
 )
 
 export type StatusError =
@@ -56,6 +63,7 @@ export type StatusError =
   | UserRejectedError
   | GrpcTransportError
   | AutosignVaultError
+  | AccountMismatchError
   | UnexpectedResponseError
 
 export const StatusError = /* @__PURE__ */ makeErrorGuard(
@@ -65,6 +73,7 @@ export const StatusError = /* @__PURE__ */ makeErrorGuard(
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
   UnexpectedResponseError,
 )
 
@@ -75,6 +84,7 @@ export type PlanGrantsError =
   | UserRejectedError
   | GrpcTransportError
   | AutosignVaultError
+  | AccountMismatchError
   | AutosignNotReadyError
   | UnexpectedResponseError
 
@@ -85,9 +95,44 @@ export const PlanGrantsError = /* @__PURE__ */ makeErrorGuard(
   UserRejectedError,
   GrpcTransportError,
   AutosignVaultError,
+  AccountMismatchError,
   AutosignNotReadyError,
   UnexpectedResponseError,
 )
+
+export type WarmUpError =
+  | SignerError
+  | TimeoutError
+  | FeeGrantError
+  | ValidationError
+  | UserRejectedError
+  | GrpcTransportError
+  | AutosignVaultError
+  | AccountMismatchError
+  | AutosignNotReadyError
+  | UnexpectedResponseError
+
+export const WarmUpError = /* @__PURE__ */ makeErrorGuard(
+  SignerError,
+  TimeoutError,
+  FeeGrantError,
+  ValidationError,
+  UserRejectedError,
+  GrpcTransportError,
+  AutosignVaultError,
+  AccountMismatchError,
+  AutosignNotReadyError,
+  UnexpectedResponseError,
+)
+
+export type GetSessionSignerError = SignError
+
+export const GetSessionSignerError = SignError
+
+/** Of the signer that `getSessionSigner` resolves with. */
+export type SessionSignError = SignError
+
+export const SessionSignError = SignError
 
 export type PrepareRevokesError = PrepareRevokeAuthorizationError
 

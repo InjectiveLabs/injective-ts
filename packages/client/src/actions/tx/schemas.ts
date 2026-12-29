@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { parseUserInput } from '../../errors/index.js'
+import { validateInput } from '../../errors/index.js'
 import type { EncodedMsg } from '../../types/index.js'
 
 /** One message, or several that succeed or fail together. */
@@ -36,7 +36,7 @@ const isBatch = (msgs: TxMsgs): msgs is readonly EncodedMsg[] =>
 export const validateMsgBatch = (msgs: TxMsgs): readonly EncodedMsg[] => {
   const batch = isBatch(msgs) ? msgs : [msgs]
 
-  parseUserInput(createMsgsSchema(), { msgs: batch })
+  validateInput(createMsgsSchema(), { msgs: batch })
 
   return batch
 }

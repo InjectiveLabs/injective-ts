@@ -13,7 +13,7 @@ import {
   MsgCreateDerivativeLimitOrder,
   MsgCreateDerivativeMarketOrder,
 } from '@injectivelabs/core-proto-ts-v2/generated/injective/exchange/v2/tx_pb'
-import { derivatives } from './decorator.js'
+import { derivatives } from './extension.js'
 import { listOrders } from './listOrders.js'
 import { listTrades } from './listTrades.js'
 import { fetchMarket } from './fetchMarket.js'
@@ -78,6 +78,7 @@ const STRANGER = `0x${'22'.repeat(20)}`
 const { address: SENDER } = await signer.getAccount()
 const SUBACCOUNT_ID = getSubaccountId(SENDER)
 const TICK_MISMATCH =
+  'failed to execute message; message index: 0: ' +
   'price 25.55 must be a multiple of the minimum price tick size 0.1'
 
 const wireMarket = {
@@ -1369,8 +1370,8 @@ describe('subscribeOrders', () => {
 describe('derivatives', () => {
   it('can send only with a signer', async () => {
     const chain = createChain()
-    const { derivatives: reader } = derivatives()(chain.reader)
-    const { derivatives: trader } = derivatives()(chain.connect())
+    const { derivatives: reader } = chain.client.extend(derivatives())
+    const { derivatives: trader } = chain.signingClient.extend(derivatives())
     const writes = [
       'cancelOrder',
       'increaseMargin',

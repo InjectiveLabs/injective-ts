@@ -1,12 +1,12 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { fetchAccountInfo } from '../../tx/index.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
 import { resolveReadOptions } from '../../transport/index.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -58,7 +58,7 @@ export const fetchAccount = async (
   request: FetchAccountRequest,
   options?: RequestOptions,
 ): Promise<AccountInfo> => {
-  const { address } = parseUserInput(createRequestSchema(), request)
+  const { address } = validateInput(createRequestSchema(), request)
 
   const internals = context[CLIENT_INTERNAL]
 

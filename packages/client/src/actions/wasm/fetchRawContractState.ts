@@ -1,13 +1,13 @@
 import * as v from 'valibot'
 import { utf8ToBytes } from '@noble/hashes/utils'
 import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmwasm/wasm/v1/query_pb.client'
-import { createAddressSchema } from '../schemas.js'
 import { CLIENT_INTERNAL } from '../../types/index.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
 } from '../../errors/index.js'
@@ -59,7 +59,7 @@ export const fetchRawContractState = async (
   request: FetchRawContractStateRequest,
   options?: RequestOptions,
 ): Promise<Uint8Array> => {
-  const { key, contract } = parseUserInput(createRequestSchema(), request)
+  const { key, contract } = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
   const { data } = await executeGrpcRead(

@@ -1,3 +1,5 @@
+import type { InjectiveAddress } from '../types/index.js'
+
 export type InjectiveClientErrorOptions = {
   readonly cause?: unknown
   /** ABCI result code (number) or gRPC status name (string). */
@@ -27,11 +29,50 @@ export type SequenceMismatchErrorOptions = ChainErrorOptions & {
   readonly gotSequence?: bigint
 }
 
+/** Why no fee grant pays for the transaction. */
+export type FeeGrantErrorReason =
+  | 'spent'
+  | 'rejected'
+  | 'notCovered'
+  | 'unavailable'
+  | 'accountNotFound'
+
+export const FeeGrantErrorReason = {
+  /** Too little is left of it for the fee. */
+  spent: 'spent',
+  /** The chain did not accept it. */
+  rejected: 'rejected',
+  /** Fee grants are not for these messages. */
+  notCovered: 'notCovered',
+  /** None could be provisioned. */
+  unavailable: 'unavailable',
+  /** The chain does not know the signer's account yet. */
+  accountNotFound: 'accountNotFound',
+} as const satisfies Record<FeeGrantErrorReason, FeeGrantErrorReason>
+
+export type FeeGrantErrorOptions = InjectiveClientErrorOptions & {
+  readonly reason: FeeGrantErrorReason
+}
+
 export type AutosignVaultErrorOptions = InjectiveClientErrorOptions & {
   readonly isCorrupt?: boolean
 }
 
-type SignerErrorName = 'SignerError' | 'UserRejectedError'
+export type AccountMismatchErrorOptions = InjectiveClientErrorOptions & {
+  readonly expectedAddress: InjectiveAddress
+  readonly actualAddress: InjectiveAddress
+}
+
+export type WrongChainErrorOptions = InjectiveClientErrorOptions & {
+  readonly walletChainId: number
+  readonly supportedChainIds: readonly number[]
+}
+
+type SignerErrorName =
+  | 'SignerError'
+  | 'WrongChainError'
+  | 'UserRejectedError'
+  | 'AccountMismatchError'
 
 type TransportErrorName =
   | 'StreamError'
@@ -40,7 +81,10 @@ type TransportErrorName =
   | 'GrpcTransportError'
   | 'HttpTransportError'
 
-type ChainErrorName = 'ChainError' | 'SequenceMismatchError'
+type ChainErrorName =
+  | 'ChainError'
+  | 'MempoolFullError'
+  | 'SequenceMismatchError'
 
 type AutosignErrorName =
   | 'AutosignError'
@@ -98,6 +142,40 @@ export class UserRejectedError extends SignerError {
   override readonly name = 'UserRejectedError' as const
 }
 
+/**
+ * The wallet uses another account than expected, or signed with one. What it
+ * signed is discarded.
+ */
+export class AccountMismatchError extends SignerError {
+  override readonly name = 'AccountMismatchError' as const
+  readonly expectedAddress: InjectiveAddress
+  readonly actualAddress: InjectiveAddress
+
+  constructor(message: string, options: AccountMismatchErrorOptions) {
+    super(message, options)
+
+    this.expectedAddress = options.expectedAddress
+    this.actualAddress = options.actualAddress
+  }
+}
+
+/**
+ * The wallet is connected to a chain for which it can't sign transactions of the
+ * network. Switch it to one of `supportedChainIds`.
+ */
+export class WrongChainError extends SignerError {
+  override readonly name = 'WrongChainError' as const
+  readonly walletChainId: number
+  readonly supportedChainIds: readonly number[]
+
+  constructor(message: string, options: WrongChainErrorOptions) {
+    super(message, options)
+
+    this.walletChainId = options.walletChainId
+    this.supportedChainIds = options.supportedChainIds
+  }
+}
+
 /** The request did not complete because of the network or the server. */
 export class TransportError extends InjectiveClientError {
   override readonly name: TransportErrorName = 'TransportError'
@@ -140,6 +218,14 @@ export class ChainError extends InjectiveClientError {
   }
 }
 
+/**
+ * The node has no room for the transaction, and did not take it. Nothing sends
+ * it again on its own.
+ */
+export class MempoolFullError extends ChainError {
+  override readonly name = 'MempoolFullError' as const
+}
+
 /** The transaction was signed with a stale or a future account sequence. */
 export class SequenceMismatchError extends ChainError {
   override readonly name = 'SequenceMismatchError' as const
@@ -163,6 +249,21 @@ export class SequenceMismatchError extends ChainError {
  */
 export class AmbiguousBroadcastError extends InjectiveClientError {
   override readonly name = 'AmbiguousBroadcastError' as const
+}
+
+/**
+ * No automatic fee grant pays for the transaction. The chain did not take it, so
+ * it is safe to send it again, e.g. with `feeDelegation`.
+ */
+export class FeeGrantError extends InjectiveClientError {
+  override readonly name = 'FeeGrantError' as const
+  readonly reason: FeeGrantErrorReason
+
+  constructor(message: string, options: FeeGrantErrorOptions) {
+    super(message, options)
+
+    this.reason = options.reason
+  }
 }
 
 export class AutosignError extends InjectiveClientError {

@@ -413,7 +413,7 @@ describe('prepareRevoke', () => {
 describe('writes', () => {
   it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = feegrant()(chain.connect()).feegrant
+    const scope = chain.signingClient.extend(feegrant()).feegrant
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
     const request = { grantee: GRANTEE, allowance: BASIC }
     const from = { granter: SENDER }
@@ -476,7 +476,7 @@ describe('writes', () => {
 
 describe('feegrant', () => {
   it('can prepare but not send without a signer', async () => {
-    const scope = feegrant()(createTestChain().reader)
+    const scope = createTestChain().client.extend(feegrant())
     const msg = await scope.feegrant.prepareRevoke(PARTIES)
 
     expect(msg.typeUrl).toBe('/cosmos.feegrant.v1beta1.MsgRevokeAllowance')

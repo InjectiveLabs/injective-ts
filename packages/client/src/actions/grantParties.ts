@@ -1,7 +1,6 @@
 import { invalid } from '../errors/index.js'
-import { resolveSignerAddress } from './context.js'
-import type { PrepareContext } from './context.js'
-import type { InjectiveAddress } from '../types/index.js'
+import { resolveSignerAddress } from '../tx/signerAddress.js'
+import type { PrepareContext, InjectiveAddress } from '../types/index.js'
 
 export type GrantParties = {
   readonly granter?: InjectiveAddress

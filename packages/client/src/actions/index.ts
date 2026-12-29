@@ -1,63 +1,69 @@
-export { tx } from './tx/decorator.js'
-export { bank } from './bank/decorator.js'
-export { wasm } from './wasm/decorator.js'
-export { spot } from './spot/decorator.js'
-export { authz } from './authz/decorator.js'
-export { staking } from './staking/decorator.js'
-export { feegrant } from './feegrant/decorator.js'
-export { portfolio } from './portfolio/decorator.js'
-export { derivatives } from './derivatives/decorator.js'
+export { tx } from './tx/extension.js'
+export { bank } from './bank/extension.js'
+export { wasm } from './wasm/extension.js'
+export { spot } from './spot/extension.js'
+export { authz } from './authz/extension.js'
+export { signer } from './signer/extension.js'
+export { staking } from './staking/extension.js'
+export { feegrant } from './feegrant/extension.js'
+export { portfolio } from './portfolio/extension.js'
+export { derivatives } from './derivatives/extension.js'
+export type {
+  SignerScope,
+  SignerSigningScope,
+  SignerWriteActions,
+} from './signer/extension.js'
 export type {
   TxScope,
   TxReadActions,
   TxSigningScope,
   TxWriteActions,
-} from './tx/decorator.js'
+} from './tx/extension.js'
 export type {
   SpotScope,
   SpotReadActions,
   SpotSigningScope,
   SpotWriteActions,
-} from './spot/decorator.js'
+} from './spot/extension.js'
 export type {
   BankScope,
   BankReadActions,
   BankSigningScope,
   BankWriteActions,
-} from './bank/decorator.js'
+} from './bank/extension.js'
 export type {
   WasmScope,
   WasmReadActions,
   WasmSigningScope,
   WasmWriteActions,
-} from './wasm/decorator.js'
+} from './wasm/extension.js'
 export type {
   AuthzScope,
   AuthzReadActions,
   AuthzSigningScope,
   AuthzWriteActions,
-} from './authz/decorator.js'
+} from './authz/extension.js'
 export type {
   StakingScope,
   StakingReadActions,
   StakingSigningScope,
   StakingWriteActions,
-} from './staking/decorator.js'
+} from './staking/extension.js'
 export type {
   FeegrantScope,
   FeegrantReadActions,
   FeegrantSigningScope,
   FeegrantWriteActions,
-} from './feegrant/decorator.js'
+} from './feegrant/extension.js'
 export type {
   PortfolioScope,
   PortfolioReadActions,
   PortfolioSigningScope,
   PortfolioWriteActions,
-} from './portfolio/decorator.js'
+} from './portfolio/extension.js'
 export type {
   DerivativesScope,
   DerivativesReadActions,
   DerivativesSigningScope,
   DerivativesWriteActions,
-} from './derivatives/decorator.js'
+} from './derivatives/extension.js'

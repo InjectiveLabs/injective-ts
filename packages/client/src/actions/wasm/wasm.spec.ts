@@ -484,7 +484,7 @@ describe('writes', () => {
 
   it('send as the signer, with the given options', async () => {
     const chain = createTestChain()
-    const scope = wasm()(chain.connect()).wasm
+    const scope = chain.signingClient.extend(wasm()).wasm
     const from = { sender: SENDER }
     const plain = { ...run, compat: false }
     const options = { ...FIXED_TX, confirm: 'broadcast' } as const
@@ -539,10 +539,10 @@ describe('writes', () => {
 
 describe('wasm', () => {
   it('can query but not write without a signer', async () => {
-    const { reader } = createTestChain({
+    const { client } = createTestChain({
       SmartContractState: () => ({ data: utf8ToBytes('{"count":1}') }),
     })
-    const scope = wasm()(reader)
+    const scope = client.extend(wasm())
 
     expect(
       await scope.wasm.fetchSmartContractState({

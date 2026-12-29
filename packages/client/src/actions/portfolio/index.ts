@@ -1,7 +1,6 @@
-export { portfolio } from './decorator.js'
+export { portfolio } from './extension.js'
 export type { TxContext } from '../../tx/index.js'
 export type { BankBalance } from '../bank/types.js'
-export type { PrepareContext } from '../context.js'
 export type { CoinRequest } from '../bank/coins.js'
 export { deposit, DepositError } from './deposit.js'
 export { withdraw, WithdrawError } from './withdraw.js'
@@ -42,17 +41,11 @@ export {
   PrepareTransferToSubaccountError,
 } from './prepareTransferToSubaccount.js'
 export type {
-  Subscription,
-  SubscribeOptions,
-  WaitForTxOptions,
-  ExecuteTxOptions,
-} from '../../types/index.js'
-export type {
   PortfolioScope,
   PortfolioReadActions,
   PortfolioSigningScope,
   PortfolioWriteActions,
-} from './decorator.js'
+} from './extension.js'
 export {
   prepareTransferBetweenSubaccounts,
   PrepareTransferBetweenSubaccountsError,
@@ -64,6 +57,13 @@ export type {
   SubaccountBalance,
   PortfolioPosition,
 } from './types.js'
+export type {
+  Subscription,
+  PrepareContext,
+  SubscribeOptions,
+  WaitForTxOptions,
+  ExecuteTxOptions,
+} from '../../types/index.js'
 export type {
   SenderRequest,
   SubaccountFundsRequest,

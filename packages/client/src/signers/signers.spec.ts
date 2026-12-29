@@ -326,6 +326,16 @@ describe('fromViem', () => {
     ['message', new Error('MetaMask: User denied message signature.')],
     ['string', 'Rejected by the user'],
     ['cause', new Error('Failed', { cause: { code: 4001 } })],
+    [
+      'original error',
+      { code: -32603, data: { originalError: { code: 4001 } } },
+    ],
+    [
+      'Ledger status',
+      Object.assign(new Error('Denied'), { statusCode: 27013 }),
+    ],
+    ['Ledger status in hex', { statusCode: '0x6985' }],
+    ['Ledger message', new Error('Ledger device: UNKNOWN_ERROR (0x6985)')],
   ])('recognizes a rejection by its %s', async (_, cause) => {
     const signTypedData = throwing(cause)
 
@@ -364,6 +374,19 @@ describe('fromViem', () => {
       expect(error).not.toBeInstanceOf(UserRejectedError)
       expect(error).toMatchObject({ cause, message: cause.message })
     }
+  })
+
+  it.each([
+    new Error('Reverted in 0x6985aa'),
+    new Error('Order 27013 not found'),
+    { code: 27013, message: 'Unknown' },
+    Object.assign(new Error('Blind signing is off'), { statusCode: 0x6a80 }),
+    { code: -32603, data: { originalError: { code: -32000 } } },
+  ])('does not take %o for a rejection', async (cause) => {
+    const signer = fromViem(localAccount(throwing(cause)))
+    const error = await catchError(() => signer.signTypedData(TYPED_DATA))
+
+    expect(error).toMatchObject({ cause, name: 'SignerError' })
   })
 
   it('stops at a circular cause', async () => {

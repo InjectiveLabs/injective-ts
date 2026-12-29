@@ -5,6 +5,8 @@ export type NetworkEndpoints = {
   readonly indexer: string
   /** Fee delegation and fee grant provisioning. */
   readonly web3Gateway?: string
+  /** Chain gRPC-web that transactions are sent to. Defaults to `grpc`. */
+  readonly broadcast?: string
   readonly rest?: string
   readonly ws?: string
 }
@@ -25,6 +27,7 @@ export type NetworkEndpointOverrides = {
   readonly grpc?: string
   readonly indexer?: string
   readonly web3Gateway?: string | null
+  readonly broadcast?: string | null
   readonly rest?: string | null
   readonly ws?: string | null
 }
@@ -65,7 +68,7 @@ export const devnet: NetworkConfig = {
   name: 'devnet',
   chainId: 'injective-777',
   ethereumChainId: 11155111,
-  evmChainId: 1337,
+  evmChainId: 1439,
   endpoints: {
     grpc: 'https://devnet.grpc.injective.dev',
     indexer: 'https://devnet.api.injective.dev',

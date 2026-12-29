@@ -1,8 +1,8 @@
 import * as v from 'valibot'
 import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
-import { createAddressSchema } from '../schemas.js'
-import { resolveSignerAddress } from '../context.js'
 import { isValidAmount, INVALID_AMOUNT } from '../bank/coins.js'
+import { resolveSignerAddress } from '../../tx/signerAddress.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   toStakeCoin,
   createStakeEntries,
@@ -10,15 +10,19 @@ import {
 } from './schemas.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
 import type { StakeRequest } from './schemas.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 const TYPE_URL = '/cosmos.staking.v1beta1.MsgDelegate'
 
@@ -50,12 +54,14 @@ export type PrepareDelegateError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareDelegateError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -79,7 +85,7 @@ export const prepareDelegate = async (
   request: PrepareDelegateRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { delegator, validator, ...stake } = parseUserInput(
+  const { delegator, validator, ...stake } = validateInput(
     createRequestSchema(),
     request,
   )

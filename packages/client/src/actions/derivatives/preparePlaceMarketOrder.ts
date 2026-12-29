@@ -1,17 +1,20 @@
 import * as v from 'valibot'
-import { createAddressSchema } from '../schemas.js'
 import { derivativeMarkets } from './marketCache.js'
 import { resolveSender } from '../trading/parties.js'
-import { parseUserInput } from '../../errors/index.js'
+import { validateInput } from '../../errors/index.js'
 import { PrepareOrderError } from './prepareErrors.js'
 import { needsLookup } from '../trading/orderTicks.js'
 import { prepareOrderPlan } from '../trading/marketRefresh.js'
 import { planOrder, createMarketOrderSchema } from './orderInput.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { encodeCreateDerivativeMarketOrder } from '../../encoding/exchange-messages.js'
-import type { PrepareContext } from '../context.js'
 import type { MarketOrderInput } from './orderInput.js'
 import type { OrderPlan } from '../trading/marketRefresh.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type PlaceDerivativeMarketOrderRequest = MarketOrderInput
 
@@ -36,7 +39,7 @@ export const planMarketOrder = async (
   request: PreparePlaceDerivativeMarketOrderRequest,
   options?: RequestOptions,
 ): Promise<OrderPlan> => {
-  const { sender: from, ...order } = parseUserInput(
+  const { sender: from, ...order } = validateInput(
     createRequestSchema(),
     request,
   )

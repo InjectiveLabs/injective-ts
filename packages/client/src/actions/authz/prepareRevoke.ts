@@ -3,18 +3,22 @@ import { MsgRevoke } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth
 import { MSG_REVOKE } from './typeUrls.js'
 import { encodeMsg } from '../encodeMsg.js'
 import { resolveGranter } from '../grantParties.js'
-import { createAddressSchema } from '../schemas.js'
 import { createMsgTypeUrlSchema } from '../grantSchemas.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import {
   SignerError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 } from '../../errors/index.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type RevokeAuthorizationRequest = {
   /** Who can use it now: an `inj1` or `0x` address. */
@@ -40,12 +44,14 @@ export type PrepareRevokeAuthorizationError =
   | ValidationError
   | UserRejectedError
   | GrpcTransportError
+  | AccountMismatchError
 
 export const PrepareRevokeAuthorizationError = /* @__PURE__ */ makeErrorGuard(
   SignerError,
   ValidationError,
   UserRejectedError,
   GrpcTransportError,
+  AccountMismatchError,
 )
 
 /**
@@ -69,7 +75,7 @@ export const prepareRevoke = async (
   request: PrepareRevokeAuthorizationRequest,
   options?: RequestOptions,
 ): Promise<EncodedMsg> => {
-  const { msgTypeUrl, ...parties } = parseUserInput(
+  const { msgTypeUrl, ...parties } = validateInput(
     createRequestSchema(),
     request,
   )

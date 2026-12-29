@@ -1,8 +1,11 @@
 import { prepareFunds, PrepareFundsError } from './funds.js'
 import { encodeWithdraw } from '../../encoding/exchange-messages.js'
-import type { PrepareContext } from '../context.js'
-import type { EncodedMsg, RequestOptions } from '../../types/index.js'
 import type { SenderRequest, SubaccountFundsRequest } from './funds.js'
+import type {
+  EncodedMsg,
+  RequestOptions,
+  PrepareContext,
+} from '../../types/index.js'
 
 export type WithdrawRequest = SubaccountFundsRequest
 

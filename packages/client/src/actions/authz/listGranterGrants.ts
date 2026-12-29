@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { QueryClient } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/authz/v1beta1/query_pb.client'
-import { createAddressSchema } from '../schemas.js'
 import { toAuthzGrant } from './decodeAuthorization.js'
+import { createAddressSchema } from '../../encoding/addressSchema.js'
 import { CLIENT_INTERNAL, createPaginated } from '../../types/index.js'
 import { executeGrpcRead, resolveReadOptions } from '../../transport/index.js'
 import {
@@ -11,8 +11,8 @@ import {
 } from '../pagination.js'
 import {
   TimeoutError,
+  validateInput,
   makeErrorGuard,
-  parseUserInput,
   ValidationError,
   GrpcTransportError,
   UnexpectedResponseError,
@@ -68,7 +68,7 @@ export const listGranterGrants = (
   request: ListGranterGrantsRequest,
   options?: RequestOptions,
 ): Paginated<AuthzGrant> => {
-  const { cursor, ...query } = parseUserInput(createRequestSchema(), request)
+  const { cursor, ...query } = validateInput(createRequestSchema(), request)
   const internals = context[CLIENT_INTERNAL]
   const client = new QueryClient(internals.transports.grpc)
 

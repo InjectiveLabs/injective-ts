@@ -1,4 +1,4 @@
-import { rejectRole } from '../context.js'
+import { rejectRole } from '../rejectRole.js'
 import { assertTxOptions } from '../schemas.js'
 import { prepareDelegate } from './prepareDelegate.js'
 import { TxWriteError, executeTransaction } from '../../tx/index.js'

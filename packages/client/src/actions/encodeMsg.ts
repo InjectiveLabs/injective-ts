@@ -1,3 +1,5 @@
+import { toAminoMsg } from '../encoding/amino.js'
+import { toProtoJsonMsg } from '../encoding/eip712.js'
 import {
   formatAminoDuration,
   formatProtoDuration,
@@ -11,7 +13,7 @@ import type { ProtoDuration, ProtoTimestamp } from '../encoding/time.js'
 type JsonFields = Record<string, unknown>
 
 export type JsonFormat = {
-  nest(part: EncodedMsg): JsonFields | undefined
+  nest(part: EncodedMsg): JsonFields
   duration(duration: ProtoDuration): string
   timestampField(name: string, timestamp?: ProtoTimestamp): JsonFields
 }
@@ -27,10 +29,7 @@ export type EncodeMsgParams = {
 }
 
 const protoFormat: JsonFormat = {
-  nest: ({ typeUrl, toProtoJson }) => ({
-    '@type': typeUrl,
-    ...toProtoJson?.(),
-  }),
+  nest: (part) => toProtoJsonMsg(part),
   duration: formatProtoDuration,
   timestampField: (name, timestamp) => ({
     [name]: timestamp ? formatProtoTimestamp(timestamp) : null,
@@ -38,7 +37,7 @@ const protoFormat: JsonFormat = {
 }
 
 const aminoFormat: JsonFormat = {
-  nest: ({ toAmino }) => toAmino?.(),
+  nest: (part) => toAminoMsg(part),
   duration: formatAminoDuration,
   timestampField: (name, timestamp) =>
     timestamp ? { [name]: formatAminoTimestamp(timestamp) } : {},
@@ -46,9 +45,13 @@ const aminoFormat: JsonFormat = {
 
 const findUnsupportedReason = (
   parts: readonly EncodedMsg[],
-): string | undefined =>
-  parts.find(({ eip712V1UnsupportedReason: reason }) => reason !== undefined)
-    ?.eip712V1UnsupportedReason
+): string | undefined => {
+  const part = parts.find(
+    ({ eip712V1UnsupportedReason: reason }) => reason !== undefined,
+  )
+
+  return part && `${part.typeUrl}: ${part.eip712V1UnsupportedReason}`
+}
 
 export const toProtoAny = ({ typeUrl, value }: EncodedMsg): ProtoAny => ({
   typeUrl,
@@ -65,12 +68,9 @@ export const encodeMsg = ({
 }: EncodeMsgParams): EncodedMsg => ({
   typeUrl,
   value,
-  ...(parts.every(({ toProtoJson }) => toProtoJson) && {
-    toProtoJson: () => ({ '@type': typeUrl, ...toFields(protoFormat) }),
+  toProtoJson: () => ({ '@type': typeUrl, ...toFields(protoFormat) }),
+  ...(aminoType !== undefined && {
+    toAmino: () => ({ type: aminoType, value: toFields(aminoFormat) }),
   }),
-  ...(aminoType !== undefined &&
-    parts.every(({ toAmino }) => toAmino) && {
-      toAmino: () => ({ type: aminoType, value: toFields(aminoFormat) }),
-    }),
   ...(eip712V1UnsupportedReason !== undefined && { eip712V1UnsupportedReason }),
 })
