@@ -60,6 +60,16 @@ const CASES = [
     `,
     optional: FEE_DELEGATION_CHUNK_PATTERN,
   },
+  {
+    name: 'accounts, with viem',
+    budget: 60 * KIB,
+    code: `export * from '@injectivelabs/client/accounts'`,
+  },
+  {
+    name: 'wagmi, with viem',
+    budget: 75 * KIB,
+    code: `export * from '@injectivelabs/client/wagmi'`,
+  },
 ]
 
 const formatSize = (bytes) => `${(bytes / KIB).toFixed(2)} KB (${bytes} bytes)`
@@ -257,6 +267,14 @@ const PROBES = {
         getWallet: () => 'keplr',
         getAddresses: async () => [],
       }).getAccount(),
+  ],
+  './accounts': [
+    'ValidationError',
+    ({ derivationPaths }) => derivationPaths.ledgerLive(-1),
+  ],
+  './wagmi': [
+    'ValidationError',
+    ({ createAccountProvider }) => createAccountProvider({ chains: [] }),
   ],
   './encoding': ['ValidationError', ({ hexToBytes }) => hexToBytes('invalid')],
 }

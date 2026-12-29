@@ -87,6 +87,14 @@
       "types": "./dist/legacy-wallet.d.ts",
       "import": "./dist/legacy-wallet.js"
     },
+    "./accounts": {
+      "types": "./dist/accounts/index.d.ts",
+      "import": "./dist/accounts/index.js"
+    },
+    "./wagmi": {
+      "types": "./dist/wagmi/index.d.ts",
+      "import": "./dist/wagmi/index.js"
+    },
     "./encoding": {
       "types": "./dist/encoding/index.d.ts",
       "import": "./dist/encoding/index.js"
@@ -118,14 +126,19 @@
     "valibot": "^1.6.0"
   },
   "peerDependencies": {
+    "@wagmi/core": "^3",
     "viem": "^2"
   },
   "peerDependenciesMeta": {
+    "@wagmi/core": {
+      "optional": true
+    },
     "viem": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@wagmi/core": "^3.6.10",
     "viem": "catalog:"
   }
 }

@@ -99,6 +99,14 @@ export default defineConfig({
         __dirname,
         'packages/client/src/extension/index.ts',
       ),
+      '@injectivelabs/client/accounts': join(
+        __dirname,
+        'packages/client/src/accounts/index.ts',
+      ),
+      '@injectivelabs/client/wagmi': join(
+        __dirname,
+        'packages/client/src/wagmi/index.ts',
+      ),
       '@injectivelabs/client/encoding': join(
         __dirname,
         'packages/client/src/encoding/index.ts',

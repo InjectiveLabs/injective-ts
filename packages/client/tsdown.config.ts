@@ -21,6 +21,8 @@ const shared: UserConfig = {
     cosmos: './src/signers/cosmos.ts',
     local: './src/signers/local.ts',
     'legacy-wallet': './src/signers/legacy-wallet.ts',
+    'accounts/index': './src/accounts/index.ts',
+    'wagmi/index': './src/wagmi/index.ts',
     'encoding/index': './src/encoding/index.ts',
   },
   format: ['esm'],
