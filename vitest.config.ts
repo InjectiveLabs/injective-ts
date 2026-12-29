@@ -107,6 +107,14 @@ export default defineConfig({
         __dirname,
         'packages/client/src/wagmi/index.ts',
       ),
+      '@injectivelabs/client/referral': join(
+        __dirname,
+        'packages/client/src/referral/index.ts',
+      ),
+      '@injectivelabs/client/rfq': join(
+        __dirname,
+        'packages/client/src/rfq/index.ts',
+      ),
       '@injectivelabs/client/encoding': join(
         __dirname,
         'packages/client/src/encoding/index.ts',

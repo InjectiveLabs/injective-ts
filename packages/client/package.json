@@ -71,6 +71,14 @@
       "types": "./dist/extension/index.d.ts",
       "import": "./dist/extension/index.js"
     },
+    "./referral": {
+      "types": "./dist/referral/index.d.ts",
+      "import": "./dist/referral/index.js"
+    },
+    "./rfq": {
+      "types": "./dist/rfq/index.d.ts",
+      "import": "./dist/rfq/index.js"
+    },
     "./viem": {
       "types": "./dist/viem.d.ts",
       "import": "./dist/viem.js"

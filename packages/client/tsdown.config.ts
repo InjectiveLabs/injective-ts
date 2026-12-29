@@ -17,6 +17,8 @@ const shared: UserConfig = {
     'actions/wasm/index': './src/actions/wasm/index.ts',
     'autosign/index': './src/autosign/index.ts',
     'extension/index': './src/extension/index.ts',
+    'referral/index': './src/referral/index.ts',
+    'rfq/index': './src/rfq/index.ts',
     viem: './src/signers/viem.ts',
     cosmos: './src/signers/cosmos.ts',
     local: './src/signers/local.ts',

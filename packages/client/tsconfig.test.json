@@ -24,6 +24,8 @@
       "@injectivelabs/client/actions/wasm": ["./src/actions/wasm/index.ts"],
       "@injectivelabs/client/autosign": ["./src/autosign/index.ts"],
       "@injectivelabs/client/extension": ["./src/extension/index.ts"],
+      "@injectivelabs/client/referral": ["./src/referral/index.ts"],
+      "@injectivelabs/client/rfq": ["./src/rfq/index.ts"],
       "@injectivelabs/client/viem": ["./src/signers/viem.ts"],
       "@injectivelabs/client/cosmos": ["./src/signers/cosmos.ts"],
       "@injectivelabs/client/local": ["./src/signers/local.ts"],

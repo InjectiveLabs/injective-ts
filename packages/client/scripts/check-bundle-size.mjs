@@ -70,6 +70,24 @@ const CASES = [
     budget: 75 * KIB,
     code: `export * from '@injectivelabs/client/wagmi'`,
   },
+  {
+    name: 'createBaseClient + referral',
+    budget: 101 * KIB,
+    code: `
+      export { createBaseClient } from '@injectivelabs/client'
+      export { referral } from '@injectivelabs/client/referral'
+    `,
+    optional: FEE_DELEGATION_CHUNK_PATTERN,
+  },
+  {
+    name: 'createBaseClient + rfq',
+    budget: 137 * KIB,
+    code: `
+      export { createBaseClient } from '@injectivelabs/client'
+      export { rfq, parseRfqFills } from '@injectivelabs/client/rfq'
+    `,
+    optional: FEE_DELEGATION_CHUNK_PATTERN,
+  },
 ]
 
 const formatSize = (bytes) => `${(bytes / KIB).toFixed(2)} KB (${bytes} bytes)`
@@ -256,6 +274,14 @@ const PROBES = {
     'ValidationError',
     ({ validateInput, createAddressSchema }) =>
       validateInput(createAddressSchema(), 'invalid'),
+  ],
+  './referral': [
+    'ValidationError',
+    ({ fetchCode }, client) => fetchCode(client, {}),
+  ],
+  './rfq': [
+    'ValidationError',
+    ({ prepareSetup }, client) => prepareSetup(client, {}),
   ],
   './viem': ['SignerError', ({ fromViem }) => fromViem({})],
   './cosmos': ['SignerError', ({ fromOfflineSigner }) => fromOfflineSigner({})],
