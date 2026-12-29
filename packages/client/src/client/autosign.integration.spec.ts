@@ -1,11 +1,17 @@
-import { bech32 } from '@scure/base'
+import { base64, bech32 } from '@scure/base'
+import { keccak_256 } from '@noble/hashes/sha3'
+import { utf8ToBytes } from '@noble/hashes/utils'
 import { tx, authz } from '@injectivelabs/client/actions'
 import { it, vi, expect, describe, afterEach } from 'vitest'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { encodeProtoMsg } from '@injectivelabs/client/extension'
 import { SendPreparedError } from '@injectivelabs/client/actions/tx'
-import { autosign, memoryVault } from '@injectivelabs/client/autosign'
 import { MsgSend } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/bank/v1beta1/tx_pb'
+import {
+  autosign,
+  memoryVault,
+  indexedDbVault,
+} from '@injectivelabs/client/autosign'
 import { MsgDelegate } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/staking/v1beta1/tx_pb'
 import { MsgGrantAllowance } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/feegrant/v1beta1/tx_pb'
 import { MsgExecuteContractCompat } from '@injectivelabs/core-proto-ts-v2/generated/injective/wasmx/v1/tx_pb'
@@ -14,15 +20,20 @@ import {
   buildTxBody,
   buildAuthInfo,
   ethToInjective,
+  serializeStdSignDoc,
 } from '@injectivelabs/client/encoding'
 import {
   forkNetwork,
+  createClient,
   ValidationError,
   createBaseClient,
+  createLazySigner,
+  AccountMismatchError,
   AutosignNotReadyError,
   AutosignIneligibleError,
 } from '@injectivelabs/client'
 import { encodeTransfer } from './testing.js'
+import { createFakeIndexedDb } from '../autosign/testing.js'
 import {
   HEIGHT,
   PRIMARY,
@@ -47,6 +58,7 @@ import type {
   FeeMode,
   OnTxRecovery,
   NetworkOverrides,
+  LazySignerOptions,
 } from '@injectivelabs/client'
 
 const CONTRACT = ethToInjective(`0x${'33'.repeat(20)}`)
@@ -717,5 +729,221 @@ describe('the requests of a transaction', () => {
     expect(
       await countCalls(() => client.tx.send(TRANSFER, BROADCAST)),
     ).not.toContain('GranterGrants')
+  })
+})
+
+describe('a lazy signer', () => {
+  const LOGIN = {
+    message: { nonce: '1' },
+    primaryType: 'Login',
+    domain: { name: 'App' },
+    types: { Login: [{ name: 'nonce', type: 'string' }] },
+  }
+  /** Not granted, and with an encoding for every type of signer. */
+  const INELIGIBLE = encodeProtoMsg({
+    type: MsgDelegate,
+    aminoType: 'cosmos-sdk/MsgDelegate',
+    message: {
+      delegatorAddress: PRIMARY,
+      validatorAddress: VALIDATOR,
+      amount: { denom: 'inj', amount: '2' },
+    },
+  })
+
+  const direct = fromPrivateKey(PRIVATE_KEY)
+  const digest = fromPrivateKey(PRIVATE_KEY, { mode: 'digest' })
+  const eip712 = fromPrivateKey(PRIVATE_KEY, { mode: 'eip712' })
+  const { getPubKey: _getPubKey, ...eip712WithoutKey } = eip712
+
+  const signArbitrary = async (
+    _chainId: string,
+    signer: string,
+    data: string | Uint8Array,
+  ): Promise<string> => {
+    const bytes = typeof data === 'string' ? utf8ToBytes(data) : data
+    const document = serializeStdSignDoc({
+      memo: '',
+      chain_id: '',
+      sequence: '0',
+      account_number: '0',
+      fee: { gas: '0', amount: [] },
+      msgs: [
+        {
+          type: 'sign/MsgSignData',
+          value: { signer, data: base64.encode(bytes) },
+        },
+      ],
+    })
+
+    return base64.encode(await digest.signDigest(keccak_256(document)))
+  }
+  const amino: Signer = {
+    signArbitrary,
+    type: 'cosmos-amino',
+    getAccount: direct.getAccount,
+    signAmino: async (_address, signed) => ({
+      signed,
+      signature: await digest.signDigest(
+        keccak_256(serializeStdSignDoc(signed)),
+      ),
+    }),
+  }
+
+  const createLazy = (
+    wallet: Signer,
+    options: Partial<LazySignerOptions> = {},
+  ) => {
+    const resolve = vi.fn(async () => wallet)
+
+    return {
+      resolve,
+      signer: createLazySigner({
+        resolve,
+        address: PRIMARY,
+        type: wallet.type,
+        ...options,
+      } as LazySignerOptions),
+    }
+  }
+
+  it.each<[string, Signer]>([
+    ['eip712', eip712],
+    ['cosmos-direct', { ...direct, signArbitrary }],
+    ['cosmos-amino', amino],
+    ['digest', digest],
+  ])(
+    'goes on with the stored session of a %s wallet without waking it up',
+    async (type, wallet) => {
+      const node = createNode()
+      const { factory } = createFakeIndexedDb()
+      const load = (signer: Signer) =>
+        createClient({ ...node.options, signer }).extend(
+          autosign({
+            grants: GRANTS,
+            vault: indexedDbVault({ indexedDB: factory }),
+            ...(type === 'digest' && { derivation: { version: 'ephemeral' } }),
+          }),
+        )
+      const { sessionAddress } = await load(wallet).autosign.setup()
+
+      const { signer, resolve } = createLazy(wallet)
+      const client = load(signer)
+
+      expect(await client.signer.getAddress()).toBe(PRIMARY)
+      await client.autosign.warmUp()
+      expect(await client.autosign.status()).toMatchObject({
+        enabled: true,
+        sessionAddress,
+      })
+
+      const session = await client.autosign.getSessionSigner()
+
+      expect(session.address).toBe(sessionAddress)
+
+      await client.tx.send(TRANSFER)
+
+      expect(decodeExec(node.last()).grantee).toBe(sessionAddress)
+      expect(isSignedDirectly(node.last())).toBe(true)
+
+      const exec = await client.authz.prepareExec({
+        msgs: [TRANSFER],
+        grantee: sessionAddress,
+      })
+
+      await client.tx.sendPrepared(
+        {
+          txBytes: buildTxRaw({
+            signatures: [],
+            bodyBytes: buildTxBody({ msgs: [exec] }),
+            authInfoBytes: buildAuthInfo({
+              fee: { amount: [], gas: 200_000n },
+              signerInfos: [
+                { sequence: 1n, signMode: 'direct', pubKey: session.pubKey },
+              ],
+            }),
+          }),
+        },
+        { signWith: 'session' },
+      )
+
+      expect(node.last()).toMatchObject({
+        sequence: 1n,
+        signedBy: sessionAddress,
+      })
+      expect(isSignedDirectly(node.last())).toBe(true)
+      expect(resolve).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each<[string, Signer, Partial<LazySignerOptions>?]>([
+    ['eip712', eip712],
+    ['eip712 without a key', eip712WithoutKey],
+    ['eip712 for any chain', eip712, { signsForAnyChain: true }],
+    ['cosmos-direct', { ...direct, signArbitrary }],
+    ['cosmos-amino', amino],
+    ['digest', digest],
+  ])(
+    'wakes up the wallet for what only it can sign: %s',
+    async (_name, wallet, options) => {
+      const node = createNode()
+      const { signer, resolve } = createLazy(wallet, options)
+      const client = createClient({ ...node.options, signer }).extend(
+        autosign({
+          grants: GRANTS,
+          ...(wallet.type === 'digest' && {
+            derivation: { version: 'ephemeral' },
+          }),
+        }),
+      )
+      const expectWallet = async (run: () => Promise<unknown>) => {
+        resolve.mockClear()
+
+        const result = await run()
+
+        expect(resolve).toHaveBeenCalled()
+
+        return result
+      }
+
+      expect(
+        await expectWallet(() =>
+          client.signer.signMessage({ message: 'Sign in' }),
+        ),
+      ).toMatchObject({ address: PRIMARY })
+
+      if (wallet.type === 'eip712' || wallet.type === 'digest') {
+        expect(
+          await expectWallet(() => client.signer.signTypedData(LOGIN)),
+        ).toMatchObject({ address: PRIMARY })
+      }
+
+      await expectWallet(() => client.autosign.setup())
+      await expectWallet(() => client.tx.send(INELIGIBLE))
+      await expectWallet(() => client.tx.send(TRANSFER, { signWith: 'wallet' }))
+
+      expect(
+        node.accepted.map(({ msgs, signedBy }) => [
+          signedBy,
+          ...toTypeUrls(msgs),
+        ]),
+      ).toEqual([
+        [PRIMARY, MSG_GRANT, MSG_GRANT],
+        [PRIMARY, MSG_DELEGATE],
+        [PRIMARY, MSG_SEND],
+      ])
+    },
+  )
+
+  it('sends nothing with another account than the one it was made for', async () => {
+    const node = createNode()
+    const other = fromPrivateKey('02'.repeat(32), { mode: 'eip712' })
+    const signTypedData = vi.spyOn(other, 'signTypedData')
+    const { signer } = createLazy(other)
+    const client = connect(node).withSigner(signer)
+
+    await expect(client.autosign.setup()).rejects.toThrow(AccountMismatchError)
+    await expect(client.tx.send(TRANSFER)).rejects.toThrow(AccountMismatchError)
+    expect(signTypedData).not.toHaveBeenCalled()
+    expect(node.accepted).toEqual([])
   })
 })

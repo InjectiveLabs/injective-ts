@@ -290,12 +290,14 @@ Zero runtime peer dependencies on any wallet library. Every signer carries an ex
 ```ts
 export type CosmosDirectSigner = {
   readonly type: 'cosmos-direct'
+  getAddress?(): Promise<string> // when known without asking the wallet
   getAccount(): Promise<{ readonly address: string; readonly pubKey: Uint8Array }>
   signDirect(address: string, signDoc: SignDocBytes): Promise<DirectSignResult>
 }
 
 export type CosmosAminoSigner = {
   readonly type: 'cosmos-amino'
+  getAddress?(): Promise<string> // when known without asking the wallet
   getAccount(): Promise<{ readonly address: string; readonly pubKey: Uint8Array }>
   signAmino(address: string, signDoc: StdSignDoc): Promise<AminoSignResult>
 }
@@ -304,8 +306,8 @@ export type Eip712Signer = {
   readonly type: 'eip712'
   readonly eip712Version?: 'v2' | 'v1' // default: 'v2'
   getAddress(): Promise<`0x${string}`>
-  getPubKey?(): Promise<Uint8Array>
-  getChainId?(): Promise<number>
+  getPubKey?(): Promise<Uint8Array | undefined>
+  getChainId?(): Promise<number | undefined>
   /** Such as a key held by the app: the client then uses `evmChainId` without asking for the chain. */
   readonly signsForAnyChain?: boolean
   signTypedData(payload: TypedData): Promise<`0x${string}`>
@@ -314,6 +316,7 @@ export type Eip712Signer = {
 
 export type DigestSigner = {
   readonly type: 'digest'
+  getAddress?(): Promise<string> // when known without asking the wallet
   getAccount(): Promise<{ readonly address: string; readonly pubKey: Uint8Array }>
   signDigest(digest: Uint8Array): Promise<Uint8Array>
 }
@@ -330,7 +333,25 @@ Both Cosmos signers may also have `signArbitrary(chainId, address, data)` (ADR-3
 - **`@injectivelabs/client/local` (`fromPrivateKey`):** A key held by the app, as `cosmos-direct` (default, works with `x/feegrant`), `eip712` or `digest`.
 - **`@injectivelabs/client/legacy-wallet` (`fromWalletStrategy`):** Bridges existing `@injectivelabs/wallet-core` `BaseWalletStrategy` instances for incremental app migration. `address` pins an account that the app has already listed, which hardware wallets need because each `getAddresses()` call of theirs returns the next page. An unknown wallet needs an explicit `type`.
 - **Explicit `EIP712Domain` in transactions:** Injective's V1 and V2 EIP-712 domains define `salt: "0"` typed as `string` (and V1 defines `verifyingContract: "cosmos"` as `string`). Every `InjectiveTypedData` payload explicitly includes `types.EIP712Domain` so viem/wagmi produce exact matching signatures.
-- **Default EIP-712 V2 & Pubkey Recovery:** EVM signers default to `SIGN_MODE_EIP712_V2`. When `getPubKey` is omitted, the client recovers the compressed secp256k1 pubkey from the EIP-712 signature and caches it internally per signer/address.
+- **Default EIP-712 V2 & Pubkey Recovery:** EVM signers default to `SIGN_MODE_EIP712_V2`. When `getPubKey` is omitted or has no key, the client recovers the compressed secp256k1 pubkey from the EIP-712 signature and caches it internally per signer/address.
+
+### Lazy Signers
+
+```ts
+const signer = createLazySigner({
+  type: 'eip712', // or 'cosmos-direct' | 'cosmos-amino' | 'digest'
+  address: '0x...', // of the last visit, as inj1 or 0x
+  resolve: async () => fromViem(await getWalletClient(config)),
+})
+```
+
+`createLazySigner` (in the root export) is for an account that is known before its wallet is connected, as after a reload.
+
+- **What works without the wallet:** `getAddress()` answers with `address`. That is all that a stored autosign session needs of the primary signer, so `warmUp()`, `status()`, `getSessionSigner()`, transactions of the session, and `sendPrepared` with `signWith: 'session'` never call `resolve`.
+- **`resolve` runs for every request to the wallet.** Neither its result nor its failure is kept, so an unlocked wallet, a replugged device or another chain counts from the next request on. One transaction can call it several times (chain, key, signature), so the app should make it cheap once connected.
+- **Checked each time, before the request:** `type` and `eip712Version` (default `v2`), where a difference is a `SignerError`, and the account, where it is an `AccountMismatchError`. For Cosmos and digest signers the account is that of `getAccount()`, not of the optional `getAddress()`, which may be a pinned one.
+- **Optional methods:** whether the resolved signer has them isn't known in advance. `signMessage` and `signArbitrary` always exist and throw a `SignerError` when it has none. `getPubKey` and `getChainId` then resolve with `undefined`, which counts as omitted: the key is recovered, and the chain is `ethereumChainId`.
+- **`signsForAnyChain`** has to be passed for a resolved signer that has it, since the client reads it without resolving. There is no `getChainId` then, so only set it for chain-independent signers (setting it for an injected wallet skips the `WrongChainError` check).
 
 ### Signing What Is Not a Transaction
 

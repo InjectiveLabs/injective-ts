@@ -1,4 +1,5 @@
 export { TxWriteError } from './tx/errors.js'
+export { createLazySigner } from './signers/lazy.js'
 export type { RequestHeaders } from './transport/index.js'
 export type { TxContext, BroadcastRawOptions } from './tx/index.js'
 export { mainnet, testnet, devnet, forkNetwork } from './types/index.js'
@@ -27,6 +28,13 @@ export type {
   CreateSigningBaseClientOptions,
   CreateReadOnlyBaseClientOptions,
 } from './client/index.js'
+export type {
+  LazySignerOptions,
+  LazyDigestSignerOptions,
+  LazyEip712SignerOptions,
+  LazyCosmosAminoSignerOptions,
+  LazyCosmosDirectSignerOptions,
+} from './signers/lazy.js'
 export type {
   ErrorGuard,
   ValidationIssue,

@@ -96,6 +96,11 @@ export const Eip712Version = {
 
 export type CosmosDirectSigner = {
   readonly type: 'cosmos-direct'
+  /**
+   * The `inj1` or `0x` address, when it is known without asking the wallet for
+   * its account. Defaults to the one of `getAccount`.
+   */
+  getAddress?(): Promise<string>
   getAccount(): Promise<SignerAccount>
   signDirect(address: string, signDoc: SignDocBytes): Promise<DirectSignResult>
   /**
@@ -110,6 +115,11 @@ export type CosmosDirectSigner = {
 
 export type CosmosAminoSigner = {
   readonly type: 'cosmos-amino'
+  /**
+   * The `inj1` or `0x` address, when it is known without asking the wallet for
+   * its account. Defaults to the one of `getAccount`.
+   */
+  getAddress?(): Promise<string>
   getAccount(): Promise<SignerAccount>
   signAmino(address: string, signDoc: StdSignDoc): Promise<AminoSignResult>
   /**
@@ -127,15 +137,15 @@ export type Eip712Signer = {
   /** Defaults to `v2`. */
   readonly eip712Version?: Eip712Version
   getAddress(): Promise<Hex>
-  /** When omitted, the key is recovered from the first signature. */
-  getPubKey?(): Promise<Uint8Array>
+  /** Without a key, it is recovered from the first signature. */
+  getPubKey?(): Promise<Uint8Array | undefined>
   /**
    * The chain the wallet is connected to. Wallets reject typed data made for
    * another chain, so it selects the domain's `chainId`: Injective EVM or
    * Ethereum. Any other is a `WrongChainError`. Defaults to the network's
    * `ethereumChainId`.
    */
-  getChainId?(): Promise<number>
+  getChainId?(): Promise<number | undefined>
   /**
    * Set it for a key that is not bound to a chain, such as a local one. Its
    * transactions are for the network's `evmChainId`, without asking for a chain.
@@ -149,6 +159,11 @@ export type Eip712Signer = {
 
 export type DigestSigner = {
   readonly type: 'digest'
+  /**
+   * The `inj1` or `0x` address, when it is known without asking the wallet for
+   * its account. Defaults to the one of `getAccount`.
+   */
+  getAddress?(): Promise<string>
   getAccount(): Promise<SignerAccount>
   /** Signs a 32-byte digest as is, returning the 64-byte `r || s`. */
   signDigest(digest: Uint8Array): Promise<Uint8Array>

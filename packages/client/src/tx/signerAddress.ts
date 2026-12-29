@@ -12,13 +12,17 @@ export const fetchSignerAddress = (
   signer: Signer,
   signal?: AbortSignal,
 ): Promise<InjectiveAddress> =>
-  askSigner(
-    async () =>
-      signer.type === 'eip712'
-        ? ethToInjective(await signer.getAddress())
-        : normalizeAddress((await signer.getAccount()).address),
-    signal,
-  )
+  askSigner(async () => {
+    if (signer.type === 'eip712') {
+      return ethToInjective(await signer.getAddress())
+    }
+
+    return normalizeAddress(
+      signer.getAddress
+        ? await signer.getAddress()
+        : (await signer.getAccount()).address,
+    )
+  }, signal)
 
 export const resolveSignerAddress = async (
   { [CLIENT_INTERNAL]: { signer } }: PrepareContext,

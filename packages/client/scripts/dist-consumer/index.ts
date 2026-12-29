@@ -3,12 +3,16 @@ import { UnaryCall } from '@protobuf-ts/runtime-rpc'
 import { fromPrivateKey } from '@injectivelabs/client/local'
 import { computeTxHash } from '@injectivelabs/client/encoding'
 import { send, sendPrepared } from '@injectivelabs/client/actions/tx'
-import { createClient, createBaseClient } from '@injectivelabs/client'
 import { tx, authz, signer as signerScope } from '@injectivelabs/client/actions'
 import {
   encodeProtoMsg,
   defineExtension,
 } from '@injectivelabs/client/extension'
+import {
+  createClient,
+  createBaseClient,
+  createLazySigner,
+} from '@injectivelabs/client'
 import { BaseAccount } from '@injectivelabs/core-proto-ts-v2/generated/cosmos/auth/v1beta1/auth_pb'
 import {
   TxRaw,
@@ -22,6 +26,7 @@ import type {
   RequestOptions,
   TxRecoveryEvent,
   IncludedTxOptions,
+  CosmosDirectSigner,
 } from '@injectivelabs/client'
 
 const tokenFactory = () =>
@@ -190,3 +195,26 @@ assert.equal(recoveries.length, 1)
 assert(recovery?.type === 'sequenceResync')
 assert.equal(recovery.address, address)
 assert.equal(recovery.expectedSequence, 9n)
+
+let resolved = 0
+
+const lazySigner: CosmosDirectSigner = createLazySigner({
+  address,
+  type: 'cosmos-direct',
+  resolve: async () => {
+    resolved += 1
+
+    return signer
+  },
+})
+const lazy = createClient({ signer: lazySigner, transports: { grpc } })
+
+assert.equal(await lazy.signer.getAddress(), address)
+assert.equal(resolved, 0)
+
+await lazy.tx.send(grant, {
+  timeoutHeight: 50n,
+  gas: { limit: 200_000n, price: 1n },
+})
+
+assert(resolved > 0)
