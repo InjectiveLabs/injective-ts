@@ -212,15 +212,14 @@ export async function fetchAllWithPagination<
 
   result.push(...(response[valueKey] as Array<unknown>))
 
-  const paginationOption = args as PaginationOption
-
   if (response.pagination.next) {
-    return fetchAllWithPagination(
-      { ...paginationOption, key: response.pagination.next } as T,
-      method,
-      result,
-      options,
-    )
+    const key = response.pagination.next
+    const nextArgs =
+      'pagination' in args
+        ? { ...args, pagination: { ...args.pagination, key } }
+        : { ...args, key }
+
+    return fetchAllWithPagination(nextArgs as T, method, result, options)
   }
 
   return { [valueKey]: result, pagination: response.pagination } as Q

@@ -4,6 +4,7 @@ import {
   fetchAllWithPagination,
   fetchAllWithTokenPagination,
 } from './pagination.js'
+import type { PaginationOption } from '../types/pagination.js'
 
 describe('fetchAllWithTokenPagination', () => {
   test.each([false, true])(
@@ -153,6 +154,36 @@ describe('fetchAllWithPagination', () => {
       pagination: { next: '', total: 2 },
     })
   })
+
+  test.each([{ limit: 2 }, undefined])(
+    'passes the next key inside nested pagination %o',
+    async (pagination) => {
+      const method = vi.fn(
+        async (args: { voter: string; pagination?: PaginationOption }) =>
+          args.pagination?.key === 'next-key'
+            ? { items: [3], pagination: { next: '', total: 3 } }
+            : {
+                items: [1, 2],
+                // stop after the second call so a lost key can not loop forever
+                pagination: {
+                  next: method.mock.calls.length < 2 ? 'next-key' : '',
+                  total: 3,
+                },
+              },
+      )
+
+      const response = await fetchAllWithPagination(
+        { voter: 'inj1', pagination },
+        method,
+      )
+
+      expect(response.items).toEqual([1, 2, 3])
+      expect(method).toHaveBeenNthCalledWith(2, {
+        voter: 'inj1',
+        pagination: { ...pagination, key: 'next-key' },
+      })
+    },
+  )
 
   test('an abort observed after a page prevents the next request', async () => {
     const controller = new AbortController()
