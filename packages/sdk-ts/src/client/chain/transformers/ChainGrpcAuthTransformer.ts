@@ -1,6 +1,5 @@
 import * as InjectiveTypesV1Beta1AccountPb from '@injectivelabs/core-proto-ts-v2/generated/injective/types/v1beta1/account_pb'
 import * as InjectiveCryptoV1Beta1Ethsecp256k1KeysPb from '@injectivelabs/core-proto-ts-v2/generated/injective/crypto/v1beta1/ethsecp256k1/keys_pb'
-import { uint8ArrayToString } from '../../../utils/index.js'
 import { uint8ArrayToBase64 } from '../../../utils/encoding.js'
 import { ChainGrpcCommonTransformer } from './ChainGrpcCommonTransformer.js'
 import type * as GoogleProtobufAnyPbPb from '@injectivelabs/core-proto-ts-v2/generated/google/protobuf/any_pb'
@@ -33,7 +32,7 @@ export class ChainGrpcAuthTransformer {
     const pubKey = baseAccount.pubKey
 
     return {
-      codeHash: uint8ArrayToString(account.codeHash),
+      codeHash: uint8ArrayToBase64(account.codeHash),
       baseAccount: {
         address: baseAccount.address,
         pubKey: pubKey
